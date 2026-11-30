@@ -170,3 +170,14 @@ Mission `vintalyze-20261130T141621Z-398f29d3` — statut global `partial` (honn�
 - Build production + démarrage unifié (script lancement backend+frontend)
 - Lancement de missions Devin depuis le dashboard (specifié "dans un second temps" par le cahier)
 - Vérification finale complète des 7 écrans en navigation réelle
+
+### Phase 5 — clôture (2026-12-01)
+
+- **Service unifié** : `start-dashboard.bat` / `.sh` — une commande sert API + interface sur
+  http://127.0.0.1:8765 (FastAPI sert le build React en statique). Vérifié en navigateur.
+- **Striking distance réel** : 9 requêtes en positions 4-20 calculées sur données réelles —
+  confirme `vinted crm` (pos 7.4, 131 imp, CTR 0% vs 3% attendu) comme priorité n°1.
+- **Portage CrawlSEO** : badges position, fraîcheur données, heuristique striking-distance.
+- Build production vérifié ; navigation réelle testée (Overview, Mots-clés, Validations, Missions).
+- Lancement de missions depuis le dashboard : NON fait — le cahier le prévoit "dans un second temps"
+  et exige que l'interface soit d'abord fonctionnelle. Prochaine étape logique.

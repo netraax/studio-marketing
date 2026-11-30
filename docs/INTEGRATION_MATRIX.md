@@ -75,3 +75,19 @@ Légende statuts : ✅ validé par exécution réelle | ⚠️ adaptation néces
 |---|---|---|---|
 | B1 | Pas de credentials Google (GSC/PSI/CrUX) | Impossible de tester les données réelles GSC — phase 3 bloquée | Développement avec fixtures marquées + tests de dégradation ; nécessite action utilisateur (OAuth ou service account) |
 | B2 | Sous-agents personnalisés non confirmés | Orchestration seo-cycle à adapter | subagent_explore/général intégrés suffisent ; retester en nouvelle session |
+
+---
+
+## CrawlSEO (ajout phase 5, 2026-12-01)
+
+- **Dépôt** : https://github.com/crawlseo/crawlseo — MIT
+- **Verdict** : backend NON réutilisable (Next.js 16 + Prisma + PostgreSQL + Auth.js + job queue
+  en SQL Postgres spécifique — incompatible Python/SQLite). Inspiration UX forte + portage sélectif.
+- **Porté dans le dashboard** : badges de position (Top 3/10/20), indicateur de fraîcheur
+  "données jusqu'au", heuristique striking-distance (positions 4-20, impressions >= 20,
+  courbe CTR attendue documentée) implémentée en Python dans le backend FastAPI.
+- **Non porté** : les 45 composants React (couplés à Next/Prisma/alias @/tokens Tailwind v4 —
+  extraction possible mais coûteuse ; notre UI légère couvre le besoin), MCP server, DataForSEO
+  (payant — interdit), auth multi-utilisateurs (inutile en local).
+- **Concepts retenus pour plus tard** : content decay (comparaison 28j glissants vs 28j précédents),
+  empty states orientés action, états de jobs explicites, health score crawl.

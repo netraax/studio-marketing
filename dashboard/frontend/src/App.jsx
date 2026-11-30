@@ -24,6 +24,7 @@ export default function App() {
   const [projects, setProjects] = useState([])
   const [project, setProject] = useState(null)
   const [error, setError] = useState(null)
+  const [ts, setTs] = useState(null)
 
   useEffect(() => {
     get('/api/projects')
@@ -32,6 +33,9 @@ export default function App() {
         if (d.projects.length) setProject(d.projects[0].project_id)
       })
       .catch(e => setError(`backend inaccessible: ${e.message}`))
+    get('/api/projects/vintalyze/timeseries')
+      .then(d => d.series.length && setTs(d.series[d.series.length - 1].date))
+      .catch(() => {})
   }, [])
 
   if (error) return <div className="fatal">
@@ -66,7 +70,10 @@ export default function App() {
               onClick={() => setScreen(key)}>{label}</button>
           ))}
         </nav>
-        <footer>données réelles GSC<br />aucune statistique fictive</footer>
+        <footer>
+          données réelles GSC<br />aucune statistique fictive
+          {ts && <div className="freshness">données jusqu'au {ts}</div>}
+        </footer>
       </aside>
       <main>{project ? screens[screen] : <p>chargement…</p>}</main>
     </div>

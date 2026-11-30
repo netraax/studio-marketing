@@ -305,3 +305,53 @@ def pages(project_id: str):
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run(app, host="127.0.0.1", port=8765)
+
+
+# ---------- Striking distance (heuristique portee de CrawlSEO, MIT) ----------
+
+def _expected_ctr(position: float) -> float:
+    """CTR attendu par position — courbe documentee CrawlSEO (moyennes industrie,
+    approximation explicite, pas une verite Google)."""
+    if position <= 1: return 0.28
+    if position <= 2: return 0.15
+    if position <= 3: return 0.11
+    if position <= 5: return 0.07
+    if position <= 10: return 0.03
+    if position <= 20: return 0.01
+    return 0.005
+
+
+@app.get("/api/projects/{project_id}/striking-distance")
+def striking_distance(project_id: str):
+    """Requetes positions 4-20 avec impressions >= 20 — portees de lib/seo-opportunities.ts
+    (CrawlSEO, MIT) sur nos donnees reelles SQLite."""
+    conn = db()
+    kw = keywords(project_id, limit=200)
+    conn.close()
+    if not kw.get("keywords"):
+        return {"project_id": project_id, "striking_distance": [], "data_nature": "missing"}
+    out = []
+    for k in kw["keywords"]:
+        pos = k["position"]
+        if pos and 4 <= pos <= 20 and k["impressions"] >= 20:
+            exp = _expected_ctr(pos)
+            out.append({
+                "query": k["query"], "position": pos, "clicks": k["clicks"],
+                "impressions": k["impressions"], "ctr_percent": k["ctr"],
+                "expected_ctr_percent": round(exp * 100, 1),
+                "clics_potentiels": round(k["impressions"] * exp),
+                "ctr_gap": round((exp - k["ctr"] / 100) * 100, 2) if k["ctr"] / 100 < exp else 0,
+            })
+    out.sort(key=lambda x: -x["impressions"])
+    return {"project_id": project_id, "striking_distance": out[:25],
+            "period": kw.get("period"), "data_nature": "real",
+            "methodology": "positions 4-20, impressions>=20, CTR attendu documente (CrawlSEO/MIT)"}
+
+
+# ---------- Service statique du build React (production locale) ----------
+
+from fastapi.staticfiles import StaticFiles
+
+DIST = ROOT / "dashboard" / "frontend" / "dist"
+if DIST.exists():
+    app.mount("/", StaticFiles(directory=str(DIST), html=True), name="static")

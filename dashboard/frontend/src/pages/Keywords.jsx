@@ -1,6 +1,13 @@
 import { useState, useEffect } from 'react'
 import { get } from '../api'
 
+function PosBadge({ pos }) {
+  if (pos == null) return <>—</>
+  const band = pos <= 3 ? 'top3' : pos <= 10 ? 'top10' : pos <= 20 ? 'top20' : 'deep'
+  const label = pos <= 3 ? 'Top 3' : pos <= 10 ? 'Top 10' : pos <= 20 ? 'Top 20' : 'loin'
+  return <span className={`posbadge ${band}`} title={label}>{pos}</span>
+}
+
 export default function Keywords({ project }) {
   const [data, setData] = useState(null)
   useEffect(() => {
@@ -20,7 +27,7 @@ export default function Keywords({ project }) {
             <tr key={k.query} className={k.cannibalization ? 'warn' : ''}>
               <td>{k.query}{k.cannibalization && ' ⚠'}</td>
               <td>{k.impressions}</td><td>{k.clicks}</td>
-              <td>{k.ctr}%</td><td>{k.position ?? '—'}</td>
+              <td>{k.ctr}%</td><td><PosBadge pos={k.position} /></td>
               <td className="dim">{k.pages.length}</td>
             </tr>
           ))}
