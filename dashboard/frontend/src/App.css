@@ -1,0 +1,54 @@
+* { box-sizing: border-box; }
+body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #f8fafc; color: #1e293b; }
+.shell { display: flex; min-height: 100vh; }
+aside { width: 230px; background: #0f172a; color: #e2e8f0; padding: 20px; display: flex; flex-direction: column; flex-shrink: 0; }
+aside h1 { font-size: 17px; margin: 0 0 20px; color: #fff; }
+.project-picker { margin-bottom: 20px; }
+.project-picker label { font-size: 11px; text-transform: uppercase; color: #94a3b8; display: block; margin-bottom: 4px; }
+.project-picker select { width: 100%; padding: 6px; background: #1e293b; color: #fff; border: 1px solid #334155; border-radius: 4px; }
+nav { display: flex; flex-direction: column; gap: 4px; flex: 1; }
+nav button { background: none; border: none; color: #cbd5e1; text-align: left; padding: 9px 12px; border-radius: 6px; cursor: pointer; font-size: 14px; }
+nav button:hover { background: #1e293b; }
+nav button.active { background: #2563eb; color: #fff; }
+aside footer { font-size: 11px; color: #64748b; line-height: 1.5; }
+main { flex: 1; padding: 28px 32px; overflow-x: auto; }
+h2 { margin-top: 0; font-size: 20px; }
+h3 { font-size: 15px; margin: 20px 0 8px; }
+.note { font-size: 12.5px; color: #64748b; max-width: 800px; }
+.cards { display: flex; gap: 16px; margin: 16px 0 24px; flex-wrap: wrap; }
+.card { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 16px 22px; min-width: 200px; }
+.card h3 { margin: 0 0 6px; color: #64748b; font-size: 13px; text-transform: uppercase; }
+.kpi { font-size: 32px; font-weight: 700; color: #0f172a; }
+.kpi span { font-size: 13px; font-weight: 400; color: #64748b; margin-left: 6px; }
+.sub { font-size: 12px; color: #64748b; margin-top: 4px; }
+.chart { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 18px; max-width: 900px; }
+table { border-collapse: collapse; width: 100%; max-width: 1000px; background: #fff; font-size: 13.5px; }
+th { text-align: left; padding: 9px 12px; background: #f1f5f9; border-bottom: 2px solid #e2e8f0; font-size: 12px; text-transform: uppercase; color: #475569; }
+td { padding: 8px 12px; border-bottom: 1px solid #f1f5f9; }
+tr.warn { background: #fffbeb; }
+.url { font-family: ui-monospace, monospace; font-size: 12px; color: #2563eb; max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mono { font-family: ui-monospace, monospace; }
+.small { font-size: 11.5px; }
+.dim { color: #94a3b8; }
+.badge { padding: 2px 9px; border-radius: 99px; font-size: 11.5px; font-weight: 600; background: #e2e8f0; }
+.badge.completed, .badge.approved { background: #dcfce7; color: #166534; }
+.badge.partial, .badge.pending, .badge.proposed { background: #fef9c3; color: #854d0e; }
+.badge.error, .badge.rejected, .badge.blocked { background: #fee2e2; color: #991b1b; }
+.warn-text { color: #b45309; font-weight: 600; }
+.rec { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px 18px; margin-bottom: 12px; max-width: 800px; }
+.rec.done { opacity: 0.75; padding: 8px 18px; }
+.rec-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.rec p { font-size: 13px; color: #475569; margin: 8px 0; }
+.prio { padding: 2px 8px; border-radius: 4px; font-size: 11px; font-weight: 700; text-transform: uppercase; }
+.prio.haute { background: #fee2e2; color: #991b1b; }
+.prio.moyenne { background: #fef9c3; color: #854d0e; }
+.prio.basse { background: #e0f2fe; color: #075985; }
+.actions { display: flex; gap: 8px; margin-top: 8px; }
+button { cursor: pointer; border-radius: 6px; border: 1px solid #cbd5e1; background: #fff; padding: 6px 14px; font-size: 13px; }
+button.ok { background: #16a34a; color: #fff; border-color: #16a34a; }
+button.ko { background: #fff; color: #991b1b; border-color: #fca5a5; }
+button.link { border: none; color: #2563eb; text-decoration: underline; padding: 0 6px; background: none; font-size: 12px; }
+.flash { background: #dcfce7; border: 1px solid #86efac; padding: 8px 14px; border-radius: 6px; font-size: 13px; max-width: 700px; }
+.drawer { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 16px 20px; margin-top: 18px; max-width: 800px; }
+.fatal { padding: 40px; font-family: system-ui; }
+.fatal code { background: #f1f5f9; padding: 3px 8px; border-radius: 4px; }

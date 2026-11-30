@@ -140,3 +140,33 @@ Mission `vintalyze-20261130T141621Z-398f29d3` — statut global `partial` (honn�
   (0 publication = 0 mesure prétendue).
 - Reprise de session : satisfaite par construction — cette session a repris la phase 2 depuis
   docs+SQLite, exécuté phases 3 et 4 complètes.
+
+---
+
+## PHASE 5 — Dashboard (2026-12-01) — EN COURS, noyau prouvé
+
+### Prérequis du cahier : respectés
+- **CrawlSEO examiné** (MIT, Next.js + Prisma + Auth.js + Tailwind) : SaaS complet non réutilisable
+  directement pour un outil local Python/SQLite — couplage Prisma/Next.js trop fort. Verdict : inspiration
+  architecturale uniquement, même conclusion qu'open-seo. Notre choix FastAPI+SQLite+Vite+React+recharts
+  est plus léger et cohérent avec le moteur Python existant.
+- Interfaces du moteur vérifiées ; endpoints stabilisés et documentés automatiquement (OpenAPI FastAPI).
+
+### Réalisé et prouvé
+- **Backend FastAPI** (`dashboard/backend/app.py`) : 9 endpoints, tous testés HTTP 200 avec données réelles.
+  Fixtures EXCLUES des vues business (14 lignes fixture isolées, jamais servies).
+  Positions pondérées par impressions — jamais moyenne de moyennes. Totaux reproduisant exactement
+  les chiffres officiels GSC (114 clics/28j).
+- **Dashboard React** (`dashboard/frontend/`) : 7 écrans — Vue d'ensemble (KPIs + graphique 90j réel),
+  Mots-clés (74 requêtes réelles, flags cannibalisation), Pages, Opportunités, Validations, Missions, Articles.
+  Navigation + sélection de projet fonctionnelles.
+- **Gestion des validations interactive prouvée** : clic « approuver » dans le navigateur → POST → écriture
+  SQLite vérifiée (recommandation #1 approved avec timestamp, puis remise en pending — aller-retour réel).
+  Aucune publication automatique : la validation change uniquement le statut.
+- **Honnêteté des données** : écran Articles affiche l'état réel « aucun article rédigé » au lieu de
+  contenu fictif ; nature des données exposée dans chaque réponse API.
+
+### Reste à faire (phase 5 non clôturée)
+- Build production + démarrage unifié (script lancement backend+frontend)
+- Lancement de missions Devin depuis le dashboard (specifié "dans un second temps" par le cahier)
+- Vérification finale complète des 7 écrans en navigation réelle

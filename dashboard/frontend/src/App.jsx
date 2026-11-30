@@ -1,0 +1,74 @@
+import './App.css'
+import { useState, useEffect } from 'react'
+import { get } from './api'
+import Overview from './pages/Overview'
+import Keywords from './pages/Keywords'
+import Pages from './pages/Pages'
+import Missions from './pages/Missions'
+import Opportunities from './pages/Opportunities'
+import Validations from './pages/Validations'
+import Articles from './pages/Articles'
+
+const NAV = [
+  ['overview', 'Vue d\'ensemble'],
+  ['keywords', 'Mots-clés'],
+  ['pages', 'Pages'],
+  ['opportunities', 'Opportunités'],
+  ['validations', 'Validations'],
+  ['missions', 'Missions'],
+  ['articles', 'Articles'],
+]
+
+export default function App() {
+  const [screen, setScreen] = useState('overview')
+  const [projects, setProjects] = useState([])
+  const [project, setProject] = useState(null)
+  const [error, setError] = useState(null)
+
+  useEffect(() => {
+    get('/api/projects')
+      .then(d => {
+        setProjects(d.projects)
+        if (d.projects.length) setProject(d.projects[0].project_id)
+      })
+      .catch(e => setError(`backend inaccessible: ${e.message}`))
+  }, [])
+
+  if (error) return <div className="fatal">
+    <h2>Backend inaccessible</h2><p>{error}</p>
+    <p>Lancer : <code>.venv/Scripts/python.exe -m uvicorn dashboard.backend.app:app --port 8765</code></p>
+  </div>
+
+  const props = { project }
+  const screens = {
+    overview: <Overview {...props} />,
+    keywords: <Keywords {...props} />,
+    pages: <Pages {...props} />,
+    opportunities: <Opportunities {...props} />,
+    validations: <Validations {...props} />,
+    missions: <Missions {...props} />,
+    articles: <Articles {...props} />,
+  }
+
+  return (
+    <div className="shell">
+      <aside>
+        <h1>Marketing Studio</h1>
+        <div className="project-picker">
+          <label>Projet</label>
+          <select value={project || ''} onChange={e => setProject(e.target.value)}>
+            {projects.map(p => <option key={p.project_id} value={p.project_id}>{p.name}</option>)}
+          </select>
+        </div>
+        <nav>
+          {NAV.map(([key, label]) => (
+            <button key={key} className={screen === key ? 'active' : ''}
+              onClick={() => setScreen(key)}>{label}</button>
+          ))}
+        </nav>
+        <footer>données réelles GSC<br />aucune statistique fictive</footer>
+      </aside>
+      <main>{project ? screens[screen] : <p>chargement…</p>}</main>
+    </div>
+  )
+}
