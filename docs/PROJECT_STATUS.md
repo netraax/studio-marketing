@@ -128,3 +128,15 @@ Mission `vintalyze-20261130T141621Z-398f29d3` — statut global `partial` (honn�
 - **Mission 3 plan 30j : produit** — reports/vintalyze/2026-12-01/PLAN-ACTION-30J.md
 - **Mission 4 validation : CONFORME** — reports/vintalyze/2026-12-01/VALIDATION-PHASE3.md
   Sous-agent researcher personnalisé : échec au démarrage confirmé (contournement subagent_explore).
+
+---
+
+## PHASE 4 — Persistance et suivi (2026-12-01) — VALIDÉE
+
+- Anti-doublons : bug réel trouvé par le test (clé `date_range` vs `period`) — **corrigé à la racine**
+  dans engine/gsc.py, lignes malformées nettoyées, retest conforme (0 réinsertion sur 52).
+- Sauvegardes : `storage/backups/marketing-studio-*.db`. Export JSON reproductible dans reports/.
+- Comparaisons historiques reproductibles (requêtes stables). Measurements honnêtement en attente
+  (0 publication = 0 mesure prétendue).
+- Reprise de session : satisfaite par construction — cette session a repris la phase 2 depuis
+  docs+SQLite, exécuté phases 3 et 4 complètes.

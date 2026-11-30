@@ -139,7 +139,7 @@ def collect_search_analytics(property_url: str, days: int = 28,
             out["data_nature"] = "real"
             out["rows"] = payload.get("rows", payload.get("data", []))
             out["totals"] = payload.get("totals")
-            out["period"].update(payload.get("period", {}))
+            out["period"].update(payload.get("period") or payload.get("date_range") or {})
             if payload.get("warnings"):
                 out["warnings"] += payload["warnings"]
         else:
