@@ -114,7 +114,16 @@ Accès GSC confirmé fonctionnel après ajout du compte de service. Enseignement
 - [ ] Vérifier l'existence d'un sitemap.xml, robots.txt, balises meta sur le site en ligne
 - [ ] Premier audit SEO en lecture seule (comme le premier audit Vintalyze)
 
-## Étape 2 — Configuration du projet dans le studio
+## Étape 2 — FAITE (partiellement) 2026-12-01 ~01:00
+
+FAIT : config.json + context.md crees (clients/pianity/), projet enregistre en base,
+visible dans /api/projects aux cotes de vintalyze, 25/25 tests verts.
+Adapte des le depart : branche main, propriete GSC prefixe www, backend hors perimetre,
+langues x5, cluster alternatives dans les objectifs.
+RESTE : verification isolation multi-projets dans l'interface (selecteur, donnees separees),
+collecte GSC en base (etape 3), premier audit studio.
+
+## Étape 2bis — details initiaux
 
 - [ ] Créer `clients/pianity/config.json` (modèle : `clients/vintalyze/config.json`) —
       adapter : URL du site, dépôt `netraax/Pianity-v2-`, **branche par défaut `main`**
