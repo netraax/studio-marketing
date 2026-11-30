@@ -12,7 +12,21 @@ en commençant par de la lecture seule.
       Reste à faire plus tard : la propriété **domaine** `pianity.fr` (couvre aussi non-www) —
       nécessite l'accès Cloudflare (compte à retrouver). La collecte GSC démarre maintenant,
       **les premières données exploitables arrivent en J+2 à J+7**.
-- [ ] Étape 1 et suivantes : ci-dessous.
+- [x] **Étape 1 (partielle) — 2026-12-01 ~00:20** : scan du site en ligne. Résultats :
+  - **Redirections parfaites** : http/https/non-www convergent toutes en 307/308 vers
+    `https://www.pianity.fr/` — la propriété www validée capture donc TOUT le trafic,
+    la vérification domaine Cloudflare devient quasi superflue (priorité basse)
+  - Homepage saine : title/meta description/canonical présents, un seul H1
+  - **Site multilingue** : /en /es /de /it + /blog dans chaque langue — 40 URLs au sitemap
+    (vérifier les balises hreflang à la prochaine session — non testé)
+  - **Problèmes identifiés** : robots.txt vide (1 octet, pas de directive sitemap),
+    aucune donnée structurée JSON-LD, attribut `lang` absent de la balise html
+    (critique pour un site multilingue)
+  - GSC : 64 clics / 1,11k impressions / CTR 5,8% sur 3 mois — petit volume,
+    bon CTR → le levier principal est le CONTENU, pas la technique
+  - **Reste à faire à l'étape 1** : analyse des requêtes GSC existantes (mots-clés,
+    pages qui percent), contrôle hreflang, scan des pages secondaires, audit complet
+- [ ] Étape 2 et suivantes : ci-dessous.
 
 ## Étape 0 — Comprendre la Search Console (AVANT TOUT)
 
