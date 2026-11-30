@@ -96,13 +96,22 @@ def worktree_status(wt_path: str) -> dict:
 
 
 def worktree_diff(wt_path: str, max_chars: int = 30000) -> dict:
-    """Diff complet des modifications non commitees + diff vs branche de base."""
+    """Diff des modifications — non commitees d'abord ; si tout est deja commite,
+    diff de la branche entiere vs master (le contenu reel de l'implementation).
+    Sans ce repli, impossible de relire les modifications apres le commit."""
     wt = Path(wt_path)
     if not wt.exists():
         return {"ok": False, "error": "worktree introuvable"}
     d = git(wt, ["diff", "HEAD"], timeout=30)
     text = d["stdout"] or ""
-    return {"ok": True, "diff": text[:max_chars], "truncated": len(text) > max_chars}
+    source = "non_commite"
+    if not text.strip():
+        # tout est commite — montrer le diff de la branche vs master
+        d2 = git(wt, ["diff", "master...HEAD"], timeout=30)
+        if d2["ok"] and (d2["stdout"] or "").strip():
+            text = d2["stdout"]
+            source = "branche_vs_master"
+    return {"ok": True, "diff": text[:max_chars], "truncated": len(text) > max_chars, "source": source}
 
 
 def remove_worktree(repo_path: str, wt_path: str) -> dict:
