@@ -47,6 +47,29 @@ en commençant par de la lecture seule.
   (property_url = `https://www.pianity.fr/` et non sc-domain:)
 - [ ] Étape 2 et suivantes : ci-dessous.
 
+## POUR DEMAIN — session de reprise (dire : « on continue la roadmap Pianity »)
+
+Etat des lieux : etapes 0, 1, 2, 3 FAITES. Pianity visible dans le dashboard, donnees GSC
+en base, audit complet commité. Il reste :
+
+1. **Generer les recommandations** dans le studio a partir de l'audit
+   (reports/pianity/2026-12-01/AUDIT.md) — les faire apparaitre dans Validations/Opportunites,
+   classees par priorite :
+   - P1 enrichissement page /alternative-simply-piano-flowkey-sans-partition (FR d'abord)
+   - P2 correctifs systemiques (lang html, dimensions images, titles trop longs)
+   - P3 programme blog (1 article/sem)
+2. **Verifier visuellement l'isolation multi-projets** dans chaque ecran
+   (vue d'ensemble, mots-cles, pages, opportunites) — ne rien voir de vintalyze dans pianity
+3. **Lancer la premiere mission** : enrichissement de la page alternative FR
+   (meme parcours que vintalyze : validation humaine -> Devin -> relecture -> publication)
+4. Collecter aussi les dimensions query/page pour pianity (la collecte initiale n'a fait
+   que date) — verifier ce que l'endpoint refresh couvre et completer si besoin
+
+Points d'attention actifs :
+- branche main (pas master), propriete GSC prefixe www, backend back/ hors perimetre
+- ne jamais supprimer front/public/googlef622ac453f6ce54f.html (reverification Google)
+- Cloudflare : quasi superflu vu que tout converge vers www — priorite zero
+
 ## Étape 0 — Comprendre la Search Console (AVANT TOUT)
 
 Dans la Search Console il y a **deux types de propriétés** :
