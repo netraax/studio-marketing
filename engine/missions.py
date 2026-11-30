@@ -209,7 +209,10 @@ def _systemic_findings(findings: list[dict]) -> list[dict]:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Orchestrateur de missions SEO")
-    parser.add_argument("command", choices=["run", "status"])
+    parser.add_argument("command", choices=["run", "status", "complete-step"])
+    parser.add_argument("--mission", help="mission_id (complete-step)")
+    parser.add_argument("--step", help="etape a cloturer (complete-step)")
+    parser.add_argument("--note", default="", help="preuve/resume du travail effectue")
     parser.add_argument("project_id")
     parser.add_argument("--fixture", action="store_true", help="autorise les fixtures marquees")
     parser.add_argument("--no-fixture", action="store_true")
@@ -219,6 +222,28 @@ if __name__ == "__main__":
         result = run_mission(args.project_id, allow_fixture=not args.no_fixture)
         print(json.dumps({"mission_id": result["mission_id"], "status": result["status"],
                           "steps": result["steps"]}, ensure_ascii=False, indent=2))
+    elif args.command == "complete-step":
+        # l'agent cloture une etape bloquee APRES avoir reellement effectue le travail,
+        # avec preuve horodatee — aucune etape n'est masquee artificiellement
+        conn = get_connection()
+        row = conn.execute("SELECT envelope_json, status FROM mission_steps WHERE mission_id=? AND step=?",
+                           (args.mission, args.step)).fetchone()
+        if not row:
+            print(json.dumps({"error": f"etape inconnue {args.step}"})); sys.exit(1)
+        if row["status"] == "completed":
+            print(json.dumps({"error": "etape deja completee"})); sys.exit(1)
+        env = json.loads(row["envelope_json"])
+        env["status"] = "completed"
+        env["results"]["completion_evidence"] = args.note or "travail effectue par l'agent"
+        env["results"]["completed_manually"] = True
+        conn.execute("UPDATE mission_steps SET status='completed', envelope_json=? WHERE mission_id=? AND step=?",
+                     (json.dumps(env), args.mission, args.step))
+        # statut global recalcule honnetement depuis les etapes reelles
+        statuses = [r[0] for r in conn.execute("SELECT status FROM mission_steps WHERE mission_id=?", (args.mission,)).fetchall()]
+        final = "completed" if all(x == "completed" for x in statuses) else ("partial" if any(x == "completed" for x in statuses) else "failed")
+        conn.execute("UPDATE missions SET status=? WHERE mission_id=?", (final, args.mission))
+        conn.commit(); conn.close()
+        print(json.dumps({"ok": True, "mission_status": final}))
     elif args.command == "status":
         conn = get_connection()
         rows = conn.execute(

@@ -188,51 +188,41 @@ export default function Guide() {
       </Section>
 
       {/* ============================= 6. DEVIN ET LE CODE VINTALYZE ============================= */}
-      <Section title="6. Comment Devin peut intervenir sur le code source de Vintalyze">
-        <Box type="info" title="Le prérequis">
-          Devin ne peut travailler que sur du code <strong>présent sur votre machine</strong>.
-          Pour qu'il modifie le site Vintalyze, le dépôt du site doit être cloné localement
-          (par exemple <code>C:\Users\Dils\Desktop\Vintalyze</code> si c'est le cas chez vous)
-          — ou au minimum accessible dans un dossier que vous indiquez.
+      <Section title="6. « Mettre en œuvre » — Devin intervient dans le projet source, en isolation totale">
+        <Box type="info" title="Le prérequis : l’écran Paramètres">
+          Le chemin du projet source, le dépôt GitHub et la branche principale sont configurés dans <strong>Paramètres</strong>. Le studio vérifie réellement l’accès : dépôt git valide, remote correspondant, et — crucial — le nombre de fichiers modifiés localement dans votre copie personnelle.
         </Box>
         <Steps items={[
-          <>Vérifiez que le code du site est sur votre machine. Si le site est sur GitHub : <code>git clone</code> du dépôt dans un dossier local (opération manuelle, une seule fois).</>,
-          <>Lancez une <strong>mission personnalisée</strong> avec un prompt précis, par exemple :
-            <div className="gcode">« Dans le dossier C:\Users\Dils\Desktop\Vintalyze, crée une branche seo-canonicals et ajoute une balise canonical sur toutes les pages. Ne commit rien, montre-moi le diff. »</div></>,
-          <>Suivez la mission : l'agent travaille dans le dossier du site. Chaque outil d'écriture demande votre permission — vous gardez la main à chaque fichier.</>,
-          <>À la fin, l'agent vous montre exactement ce qu'il a modifié. <strong>Rien n'est commité, rien n'est poussé, rien n'est déployé.</strong></>,
+          <>Depuis <strong>Validations</strong>, approuvez une recommandation puis cliquez <strong>« Mettre en œuvre »</strong>. Vous pouvez aussi sélectionner plusieurs recommandations compatibles pour une mission groupée.</>,
+          <>Le studio crée automatiquement un <strong>worktree git isolé</strong> — une copie de travail séparée basée sur <code>master</code>, avec une branche dédiée <code>seo/impl-N-…</code>. <strong>Vos fichiers modifiés et votre branche de travail ne sont jamais touchés.</strong></>,
+          <>La mission Devin démarre avec tout le contexte : recommandation, preuves SEO chiffrées, contraintes (pas de données inventées, interdiction de commit/push). Suivez-la dans <strong>Pilotage</strong> : chaque outil demande votre permission.</>,
+          <>Devin analyse l’architecture Nuxt, modifie le code, et rend compte. Rien n’est commité ni poussé sans votre autorisation explicite dans Validations.</>,
         ]} />
-        <Box type="warning" title="Toujours en branche, jamais en direct">
-          Exigez systématiquement une branche dédiée dans vos prompts (ex: <code>seo/xxx</code>).
-          Ainsi même si quelque chose se passait mal, la branche principale du site reste intacte —
-          il suffit de supprimer la branche.
+        <Box type="warning" title="Pourquoi des worktrees ?">
+          Votre dossier Vintalyze_New contient votre travail en cours. Un worktree permet à git de matérialiser une seconde copie de travail sur une autre branche <em>sans toucher la première</em>. Le studio ne supprimera, ne réinitialisera et ne committera jamais vos modifications personnelles.
         </Box>
       </Section>
 
       {/* ============================= 7. GIT / PRODUCTION ============================= */}
-      <Section title="7. Vérifier, tester, commiter, pousser, mettre en production">
-        <p>
-          C'est la chaîne qui mène du « Devin a modifié des fichiers » à « c'est en ligne ».
-          <strong> Chaque étape est manuelle ou explicitement lancée par vous</strong> — le studio
-          ne la déclenche jamais seul.
-        </p>
+      <Section title="7. Diff, commit, push, production — chaque étape est une autorisation séparée">
+        <p>Dans <strong>Validations</strong>, chaque implémentation affiche sa carte de suivi. Les opérations git sont <strong>déterministes</strong> (exécutées directement par le studio, pas par l’agent) et chacune exige votre clic :</p>
         <Steps items={[
-          <><strong>Vérifier visuellement</strong> — ouvrez les fichiers modifiés (Devin vous indique lesquels). Relisez les changements de contenu : titres, metas, textes.</>,
-          <><strong>Tester en local</strong> — si le site peut tourner en local (ex : <code>npm run dev</code>), lancez-le et vérifiez les pages modifiées dans le navigateur. Pour un site statique, ouvrez simplement la page.</>,
-          <><strong>Tester avec l'audit du studio</strong> — relancez une mission « Audit technique » : les problèmes corrigés doivent avoir disparu des résultats.</>,
-          <><strong>Commit</strong> — manuel, ou par mission personnalisée : « commit ces changements sur la branche seo/xxx avec un message descriptif ».</>,
-          <><strong>Push GitHub</strong> — manuel (<code>git push</code> ou GitHub Desktop) ou explicitement demandé dans une mission. Le push part vers GitHub, pas vers le site en production.</>,
-          <><strong>Mise en production</strong> — dépend de votre hébergement : certains hébergeurs (Vercel, Netlify, Railway) déploient automatiquement depuis GitHub après le push ; d'autres exigent un déploiement manuel (FTP, SSH, panneau d'admin). C'est VOTRE action, jamais celle du studio.</>,
+          <><strong>« Voir le diff git »</strong> — les modifications exactes du worktree, fichier par fichier.</>,
+          <><strong>« Autoriser le commit »</strong> — commit dans la branche <code>seo/impl-N</code> du worktree uniquement, avec votre message.</>,
+          <><strong>« Autoriser le push »</strong> — pousse la branche seo vers GitHub. Une branche non principale ne déclenche normalement aucun déploiement, mais vérifiez la configuration de votre hébergeur.</>,
+          <><strong>« Créer la pull request »</strong> — nécessite GitHub CLI (<code>gh</code>) ; sinon la procédure manuelle est affichée. <strong>La fusion de la PR est votre décision</strong> — elle peut déclencher le déploiement automatique.</>,
+          <><strong>« Confirmer la mise en production »</strong> — seulement après vérification réelle en ligne. C’est cette confirmation — jamais un push — qui déclenche la mesure avant/après J+7/14/28/60/90.</>,
         ]} />
         <Box type="manual" title="Ce qui est automatique vs manuel — le tableau honnête">
           <table>
             <thead><tr><th>Opération</th><th>Qui le fait</th></tr></thead>
             <tbody>
-              <tr><td>Analyser, mesurer, recommander</td><td className="dim">automatique (missions)</td></tr>
-              <tr><td>Modifier des fichiers locaux (après permissions)</td><td className="dim">Devin, si vous lancez la mission</td></tr>
-              <tr><td>Tester en local</td><td>vous (ou mission explicite)</td></tr>
-              <tr><td>Commit / push GitHub</td><td>vous, ou mission explicite</td></tr>
-              <tr><td>Déploiement en production</td><td><strong>vous, toujours</strong> (ou votre hébergeur via GitHub)</td></tr>
+              <tr><td>Analyser, mesurer, recommander, dédupliquer</td><td className="dim">automatique (missions)</td></tr>
+              <tr><td>Créer le worktree et la branche seo</td><td className="dim">automatique au « Mettre en œuvre »</td></tr>
+              <tr><td>Modifier le code dans le worktree</td><td className="dim">Devin, avec vos permissions</td></tr>
+              <tr><td>Commit / push / PR dans la branche seo</td><td>vous, clic par clic dans Validations</td></tr>
+              <tr><td>Fusion de la PR, déploiement production</td><td><strong>vous, toujours</strong></td></tr>
+              <tr><td>Mesure avant/après</td><td className="dim">automatique après votre confirmation de production</td></tr>
             </tbody>
           </table>
         </Box>

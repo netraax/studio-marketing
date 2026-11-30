@@ -10,6 +10,8 @@ Lancement : .venv/Scripts/python.exe -m uvicorn dashboard.backend.app:app --port
 
 from __future__ import annotations
 
+import json
+import os
 import sqlite3
 from datetime import datetime, timezone, date as dt_date, timedelta
 from pathlib import Path
@@ -747,6 +749,47 @@ def start_implementation(project_id: str, inp: ImplementInput):
     return result
 
 
+@app.post("/api/projects/{project_id}/gsc/refresh")
+def refresh_gsc(project_id: str):
+    """Actualisation GSC deterministe — execution directe du moteur, zero token Devin."""
+    import subprocess
+    import sys as _sys
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    script = os.path.join(root, "adapters", "claude_seo", "scripts", "gsc_query.py")
+    py = os.path.join(root, ".venv", "Scripts", "python.exe")
+    if not os.path.exists(py):
+        py = _sys.executable
+    cfg_path = os.path.join(root, "clients", project_id, "config.json")
+    prop = None
+    if os.path.exists(cfg_path):
+        prop = json.loads(open(cfg_path, encoding="utf-8").read()).get("gsc_property")
+    if not prop:
+        raise HTTPException(400, "gsc_property non configuree pour ce projet")
+    try:
+        out = subprocess.run(
+            [py, script, "--json", "--property", prop, "--dimensions", "date", "--days", "28"],
+            capture_output=True, text=True, timeout=180, cwd=root)
+        if out.returncode != 0:
+            return {"ok": False, "error": (out.stderr or out.stdout)[-300:]}
+        data = json.loads(out.stdout)
+        conn = db()
+        inserted = 0
+        for row in data.get("rows", []):
+            keys = json.dumps({"date": row["keys"][0]})
+            conn.execute(
+                "INSERT OR REPLACE INTO gsc_metrics (project_id, keys_json, clicks, impressions, ctr, position, data_nature) VALUES (?,?,?,?,?,?,?)",
+                (project_id, keys, row["clicks"], row["impressions"], row["ctr"], row["position"], "real"))
+            inserted += 1
+        conn.commit()
+        conn.close()
+        return {"ok": True, "rows_upserted": inserted, "data_nature": "real",
+                "note": "actualisation directe du moteur — aucun token consomme"}
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "error": "timeout 180s"}
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)[:300]}
+
+
 @app.get("/api/implementations")
 def list_implementations(project_id: str):
     conn = db()
@@ -1028,6 +1071,34 @@ def list_devin_missions(project_id: str | None = None):
     active = [r.to_dict(events_since=max(0, len(r.events) - 3))
               for r in manager.runs.values() if r.status in ("starting", "running", "awaiting_permission")]
     return {"active": active, "history": manager.history(project_id)}
+
+
+@app.get("/api/projects/{project_id}/devin-runs")
+def list_devin_runs(project_id: str):
+    """Liste les missions Devin ACP avec tokens, duree, liens implementations."""
+    from dashboard.backend.devin_bridge import MISSION_TYPES
+    conn = db()
+    data = rows(conn, """
+        SELECT run_id, mission_type, status, mode, started_at, ended_at, usage_json, error
+        FROM devin_runs WHERE project_id=? ORDER BY started_at DESC LIMIT 50
+    """, (project_id,))
+    impls = rows(conn, "SELECT id, run_id, branch FROM implementations WHERE project_id=?", (project_id,))
+    conn.close()
+    impl_by_run = {i["run_id"]: i for i in impls}
+    for r in data:
+        usage = json.loads(r.pop("usage_json") or "{}")
+        r["tokens_input"] = usage.get("input_tokens") or usage.get("inputTokens")
+        r["tokens_output"] = usage.get("output_tokens") or usage.get("outputTokens")
+        mt = MISSION_TYPES.get(r["mission_type"], {})
+        r["label"] = mt.get("label", r["mission_type"])
+        r["implementation"] = impl_by_run.get(r["run_id"])
+        if r.get("ended_at") and r.get("started_at"):
+            try:
+                dur = (datetime.fromisoformat(r["ended_at"]) - datetime.fromisoformat(r["started_at"])).total_seconds()
+                r["duration_s"] = int(dur)
+            except (ValueError, TypeError):
+                pass
+    return {"runs": data, "data_nature": "real"}
 
 
 @app.get("/api/devin/missions/{run_id}")
