@@ -36,22 +36,26 @@ def db_copy(tmp_path, monkeypatch):
 
 
 def test_real_database_has_no_published_fixture():
-    """La base REELLE ne doit contenir aucune publication de test."""
+    """La base REELLE ne doit contenir aucune trace du fixture de test.
+
+    Les publications REELLES (comme la rec #8, H1 corrige en production le
+    2026-11-30) sont legitimes et attendues — ce qui est interdit, c'est la
+    date fictive du fixture 2026-10-15.
+    """
     conn = sqlite3.connect(str(REAL_DB))
-    n = conn.execute(
-        "SELECT COUNT(*) FROM recommendations WHERE validation_status='published'").fetchone()[0]
     traces = conn.execute(
         "SELECT COUNT(*) FROM recommendations WHERE validated_at LIKE '2026-10-15%'").fetchone()[0]
     conn.close()
-    assert n == 0, "une publication existe dans les donnees reelles — verifier l'origine"
     assert traces == 0, "trace du fixture 2026-10-15 dans les donnees reelles"
 
 
 def test_horizons_calculation_on_fixture(db_copy):
     """Sur le fixture : J+7/14/28 complets (44+ jours ecoules), J+60/90 en attente."""
     result = backend.seo_actions("vintalyze")
-    assert len(result["actions"]) == 1
-    a = result["actions"][0]
+    # la copie contient le fixture (deploye 2026-10-15) + les publications reelles
+    fixture = [x for x in result["actions"] if x["deployed_at"] == "2026-10-15"]
+    assert len(fixture) == 1, "le fixture deploye le 2026-10-15 doit exister dans la copie"
+    a = fixture[0]
     assert a["deployed_at"] == "2026-10-15"
     for h in ("7", "14", "28"):
         hz = a["horizons"][h]
@@ -66,7 +70,8 @@ def test_horizons_calculation_on_fixture(db_copy):
 def test_before_after_windows_are_homogeneous(db_copy):
     """Les fenetres avant/apres ont des longueurs homogenes — methode documentee."""
     result = backend.seo_actions("vintalyze")
-    a = result["actions"][0]
+    fixture = [x for x in result["actions"] if x["deployed_at"] == "2026-10-15"]
+    a = fixture[0]
     hz = a["horizons"]["28"]
     # avant = 28j avant le deploiement, apres = 28j a partir du deploiement
     # les agregats doivent etre numeriques et coherents
