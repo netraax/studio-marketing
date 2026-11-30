@@ -797,13 +797,13 @@ def refresh_gsc(project_id: str):
             return {"ok": False, "error": (out.stderr or out.stdout)[-300:]}
         data = json.loads(out.stdout)
         conn = db()
-        inserted = 0
-        for row in data.get("rows", []):
-            keys = json.dumps({"date": row["keys"][0]})
-            conn.execute(
-                "INSERT OR REPLACE INTO gsc_metrics (project_id, keys_json, clicks, impressions, ctr, position, data_nature) VALUES (?,?,?,?,?,?,?)",
-                (project_id, keys, row["clicks"], row["impressions"], row["ctr"], row["position"], "real"))
-            inserted += 1
+        from datetime import date as _date, timedelta as _td
+        from engine.db import insert_gsc_rows
+        rows_data = data.get("rows", [])
+        end = _date.today().isoformat()
+        start = (_date.today() - _td(days=28)).isoformat()
+        inserted = insert_gsc_rows(conn, project_id, end, start, end, "date",
+                                   rows_data, "real")
         conn.commit()
         conn.close()
         return {"ok": True, "rows_upserted": inserted, "data_nature": "real",
