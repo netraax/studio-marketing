@@ -1,7 +1,18 @@
 # Roadmap — Ajouter Pianity au Marketing Studio
 
 Créée le 2026-11-30. Objectif : intégrer Pianity comme second projet, **prudemment**,
-en commençant par de la lecture seule. Rien n'est commencé — ceci est le plan.
+en commençant par de la lecture seule.
+
+## État d'avancement
+
+- [x] **Étape 0 (partielle) — 2026-12-01 ~00:05** : propriété `https://www.pianity.fr/`
+      **VALIDÉE** dans la Search Console via fichier HTML (`front/public/googlef622ac453f6ce54f.html`,
+      commits 29bc330e puis correction 4c877e97 sur main — NE JAMAIS supprimer ce fichier,
+      Google le revérifie). Déploiement Vercel auto confirmé en 2min30 — mécanisme identique à Vintalyze.
+      Reste à faire plus tard : la propriété **domaine** `pianity.fr` (couvre aussi non-www) —
+      nécessite l'accès Cloudflare (compte à retrouver). La collecte GSC démarre maintenant,
+      **les premières données exploitables arrivent en J+2 à J+7**.
+- [ ] Étape 1 et suivantes : ci-dessous.
 
 ## Étape 0 — Comprendre la Search Console (AVANT TOUT)
 
@@ -18,12 +29,29 @@ Tant que ce n'est pas vérifié, le studio n'aura rien à analyser.
 
 ### Action manuelle requise (vous seul pouvez la faire)
 
-1. Dans la Search Console, cliquer sur `pianity.fr` (propriété domaine)
-2. Google donne un **enregistrement TXT** à ajouter dans la zone DNS du domaine
-3. Aller chez le registrar/hébergeur DNS de pianity.fr (où le domaine a été acheté —
-   ou dans Vercel si les DNS y sont gérées) et créer l'enregistrement TXT fourni
-4. Revenir dans la Search Console et cliquer « Valider »
-5. Délai de propagation : quelques minutes à quelques heures
+**Découvertes du 2026-11-30 soir :**
+- les DNS de pianity.fr sont chez **Cloudflare** (`jade/javier.ns.cloudflare.com`), PAS chez Vercel
+- l'utilisateur a un compte Cloudflare « je crois » mais ne retrouve pas ses accès —
+  aucune session active dans son navigateur
+- récupération possible via « Forgot email/password » sur dash.cloudflare.com
+
+**Deux chemins possibles :**
+
+**Chemin A — DNS Cloudflare (le meilleur, vérifie la propriété domaine complète) :**
+1. Retrouver l'accès Cloudflare (récupération d'email sur dash.cloudflare.com —
+   essayer les adresses email habituelles)
+2. Dans la Search Console, cliquer sur `pianity.fr` (propriété domaine) → copier le TXT
+3. Cloudflare → sélectionner pianity.fr → DNS → Records → Add record :
+   type TXT, nom `@`, contenu = le code Google
+4. Valider dans la Search Console (propagation : minutes à heures)
+
+**Chemin B — balise meta dans le code (plan de secours, vérifie seulement https://www.pianity.fr/) :**
+1. Dans la Search Console, cliquer sur `https://www.pianity.fr/` → méthode « balise HTML »
+   → copier la balise
+2. L'ajouter dans le `<head>` du frontend Pianity (commit sur main → Vercel redéploie)
+3. Valider une fois le déploiement en ligne
+4. Limite : ne couvre que le préfixe www exact — acceptable si tout le trafic est sur www,
+   à confirmer en vérifiant où pianity.fr redirige
 
 **Ensuite patience** : Google commence à collecter des données — il faut quelques jours
 pour voir les premières statistiques exploitables.
