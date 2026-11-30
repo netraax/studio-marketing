@@ -373,6 +373,37 @@ const filteredAll = filter === 'tous' ? active : active.filter(r => (r.lifecycle
           <button className="link" onClick={clearFocus}>afficher tous les éléments</button>
         </div>
       )}
+
+      {focusIds && focusIds.size > 1 && (() => {
+        const groupRecs = data.recommendations.filter(r => focusIds.has(r.id))
+        const approved = groupRecs.filter(r => r.validation_status === 'approved')
+        const allApproved = groupRecs.length > 0 && approved.length === groupRecs.length
+        const selectedInGroup = selected.filter(id => focusIds.has(id))
+        const launchableIds = approved.filter(r => !implActiveIds.has(r.id)).map(r => r.id)
+        return (
+          <div className="group-mission-panel">
+            <strong>mission groupée — {groupRecs.length} corrections à lancer ensemble</strong>
+            <p className="small">
+              Cette mission a été conçue comme un bloc : une seule session Devin corrigera les {groupRecs.length} éléments
+              en même temps (une seule branche, une seule pull request, un seul déploiement).
+              Ne lancez pas les éléments un par un.
+            </p>
+            <p className="small">
+              progression : <strong>{approved.length}/{groupRecs.length} approuvées</strong>
+              {!allApproved && <> — approuvez chaque carte ci-dessous avant de lancer</>}
+              {allApproved && selectedInGroup.length < groupRecs.length && <> — cochez maintenant toutes les cases pour les lancer ensemble</>}
+            </p>
+            {allApproved && launchableIds.length > 0 && selectedInGroup.length < groupRecs.length && (
+              <button className="ok" onClick={() => setSelected([...new Set([...selected, ...launchableIds])])}>
+                tout sélectionner en un clic ({launchableIds.length} éléments)
+              </button>
+            )}
+            {allApproved && selectedInGroup.length === groupRecs.length && (
+              <p className="small ok-text">✓ tout est sélectionné — cliquez « mettre en œuvre en une seule mission » dans la barre verte ci-dessus</p>
+            )}
+          </div>
+        )
+      })()}
       {filtered.map(r => (
         <RecCard key={r.id} missionFocused={focusIds && focusIds.has(r.id)} r={r}
           selected={selected.includes(r.id)}
