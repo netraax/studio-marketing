@@ -496,7 +496,12 @@ def eval_step(conn: sqlite3.Connection, project_id: str, mission: dict, st: dict
 
     if t == "deploy_verified":
         # la fusion n'est PAS le deploiement — preuve = correction visible sur le site en ligne
+        # les resultats negatifs ne sont caches que 60 s : l'utilisateur attend activement
+        # que ca passe au vert, un cache long de negatif re-poisonne a chaque rechargement
         cached = _cache_get(mission, "deploy_verified", ttl_seconds=600)
+        if cached is not None and cached.get("verified"):
+            return cached["verified"], cached.get("proof")
+        cached = _cache_get(mission, "deploy_verified", ttl_seconds=60)
         if cached is not None:
             return cached["verified"], cached.get("proof")
         links = json.loads(mission["links_json"] or "{}")
