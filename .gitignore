@@ -1,0 +1,38 @@
+# Secrets et configuration locale
+.env
+.env.*
+!.env.example
+*.local.json
+.devin/mcp_config.local.json
+AGENTS.local.md
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Node
+node_modules/
+dist/
+build/
+
+# Données et persistance locale
+storage/*.db
+storage/*.sqlite*
+storage/backups/
+reports/generated/
+*.log
+
+# Analyse de dépôts tiers (clonés pour inspection)
+upstream/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
