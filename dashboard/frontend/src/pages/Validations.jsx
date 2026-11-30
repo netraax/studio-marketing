@@ -88,6 +88,121 @@ function RecCard({ r, selected, onSelect, onAction, implActive, missionFocused }
   )
 }
 
+
+/* panneau Pull Request visuel — remplace les alertes : statut, controles, conflits,
+   fusion avec confirmation en ligne, verification production typee */
+function PrPanel({ impl, onRefresh }) {
+  const [pr, setPr] = useState(null)
+  const [prod, setProd] = useState(null)
+  const [busy, setBusy] = useState('')
+  const [confirmMerge, setConfirmMerge] = useState(false)
+  const [msg, setMsg] = useState(null)
+
+  async function refreshStatus() {
+    setBusy('status')
+    const r = await get(`/api/implementations/${impl.id}/pr/status`).catch(e => ({ error: e.message }))
+    setPr(r)
+    setBusy('')
+  }
+  useEffect(() => { if (impl.pr_number) refreshStatus() }, [impl.id])
+
+  async function createPr() {
+    setBusy('create'); setMsg(null)
+    const r = await post(`/api/implementations/${impl.id}/pr/create`, {}).catch(e => ({ error: e.message }))
+    if (r.ok) { setMsg({ ok: true, text: `pull request #${r.number} créée — elle propose vos modifications, rien n'est fusionné` }); refreshStatus(); onRefresh() }
+    else setMsg({ ok: false, text: 'échec création : ' + (r.error || 'erreur inconnue') })
+    setBusy('')
+  }
+
+  async function checkProd() {
+    setBusy('prod')
+    const r = await get(`/api/implementations/${impl.id}/production-check`).catch(e => ({ error: e.message }))
+    setProd(r)
+    setBusy('')
+  }
+
+  async function doMerge() {
+    setBusy('merge')
+    const r = await post(`/api/implementations/${impl.id}/pr/merge`, { confirm: true }).catch(e => ({ error: e.message }))
+    if (r.ok) { setMsg({ ok: true, text: 'fusion effectuée dans master — le déploiement démarre, ce n’est PAS encore en ligne' }); setConfirmMerge(false); refreshStatus(); onRefresh() }
+    else setMsg({ ok: false, text: 'échec fusion : ' + (r.error || '?') })
+    setBusy('')
+  }
+
+  const merged = pr && pr.merged
+  return (
+    <div className="pr-panel">
+      {msg && <p className={msg.ok ? 'pr-msg ok' : 'pr-msg ko'}>{msg.text}</p>}
+
+      <div className="pr-actions">
+        {impl.status === 'push_effectue' && !impl.pr_number && (
+          <button className="ok" disabled={busy} onClick={createPr}>
+            {busy === 'create' ? 'création…' : 'créer la pull request'}
+          </button>
+        )}
+        {(impl.pr_number || (pr && pr.exists)) && (
+          <button className="wp-mini-btn" disabled={busy} onClick={refreshStatus}>
+            {busy === 'status' ? 'vérification…' : 'actualiser le statut PR'}
+          </button>
+        )}
+        <button className="wp-mini-btn" disabled={busy} onClick={checkProd}>
+          {busy === 'prod' ? 'vérification…' : 'vérifier en production'}
+        </button>
+      </div>
+
+      {pr && pr.exists && (
+        <div className="pr-status">
+          <div className="pr-line">
+            <span className={`badge ${merged ? 'completed' : pr.state === 'open' ? 'running' : 'cancelled'}`}>
+              PR #{pr.number} — {merged ? 'fusionnée dans master' : pr.state}
+            </span>
+            {pr.mergeable === false && !merged && <span className="badge error">conflits détectés</span>}
+            {pr.mergeable === true && !merged && <span className="badge completed">aucun conflit</span>}
+            <a href={pr.url} target="_blank" rel="noreferrer" className="link small">voir sur GitHub</a>
+          </div>
+          {pr.checks && pr.checks.length > 0 && (
+            <div className="pr-checks">
+              {pr.checks.map((c, i) => (
+                <span key={i} className={`wp-tag ${c.conclusion === 'success' ? 'manual' : c.conclusion === 'failure' ? 'error-tag' : 'auto'}`}>
+                  {c.name} : {c.conclusion || c.status}
+                </span>
+              ))}
+            </div>
+          )}
+          {!merged && pr.state === 'open' && (
+            <div className="pr-merge-zone">
+              {!confirmMerge ? (
+                <button className="ko" onClick={() => setConfirmMerge(true)}>autoriser la fusion dans master</button>
+              ) : (
+                <div className="pr-confirm">
+                  <strong>fusion réelle et irréversible dans master.</strong>
+                  <span className="small dim">le déploiement démarrera ensuite — la correction ne sera en ligne qu'après vérification.</span>
+                  <div className="actions">
+                    <button className="ko" disabled={busy} onClick={doMerge}>{busy === 'merge' ? 'fusion…' : 'oui, fusionner dans master'}</button>
+                    <button className="link" onClick={() => setConfirmMerge(false)}>annuler</button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {prod && prod.results && (
+        <div className="prod-checks">
+          {prod.results.map((r, i) => (
+            <div key={i} className={`prod-line ${r.fix_verified === true ? 'ok' : r.fix_verified === false ? 'ko' : ''}`}>
+              <span>{r.fix_verified === true ? '✓' : r.fix_verified === false ? '✗' : '?'}</span>
+              <span className="small">{r.explanation}</span>
+            </div>
+          ))}
+          <span className="small dim">vérifié le {(prod.checked_at || '').slice(0, 16).replace('T', ' ')} — preuve réelle du site en ligne</span>
+        </div>
+      )}
+    </div>
+  )
+}
+
 function ImplementationCard({ impl, onRefresh }) {
   const [diff, setDiff] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -153,36 +268,10 @@ function ImplementationCard({ impl, onRefresh }) {
               }
             }}>confirmer la mise en production</button>
         )}
-      
-        <div className="impl-pr-row">
-          {impl.status === 'push_effectue' && (
-            <button className="ok" onClick={async () => {
-              const r = await post(`/api/implementations/${impl.id}/pr/create`, {})
-              if (r.ok) { alert('pull request créée : ' + r.url); onRefresh() } else alert('échec : ' + (r.error || '?'))
-            }}>créer la pull request</button>
-          )}
-          <button className="wp-mini-btn" onClick={async () => {
-            const r = await get(`/api/implementations/${impl.id}/pr/status`)
-            if (!r.exists) alert('aucune pull request pour cette branche')
-            else alert(`PR #${r.number} — ${r.state}${r.merged ? ' (fusionnée)' : ''}
-conflits : ${r.mergeable === false ? 'OUI' : 'non'}
-contrôles : ${(r.checks || []).map(c => c.name + '=' + (c.conclusion || c.status)).join(', ') || 'aucun'}`)
-          }}>statut PR</button>
-          <button className="wp-mini-btn" onClick={async () => {
-            const r = await get(`/api/implementations/${impl.id}/production-check`)
-            const lines = (r.results || []).map(x => x.explanation + (x.fix_verified === true ? ' — VÉRIFIÉ ✓' : x.fix_verified === false ? ' — PAS ENCORE EN LIGNE' : ''))
-            alert(lines.join(String.fromCharCode(10)) || 'aucun résultat')
-          }}>vérifier en production</button>
-          {impl.pr_number && (
-            <button className="ko" onClick={async () => {
-              if (!window.confirm('FUSION RÉELLE dans master sur GitHub — irréversible. Confirmez-vous ?')) return
-              const r = await post(`/api/implementations/${impl.id}/pr/merge`, { confirm: true })
-              alert(r.ok ? 'fusion effectuée dans master ✓' : 'échec fusion : ' + (r.error || '?'))
-              onRefresh()
-            }}>autoriser la fusion dans master</button>
-          )}
-        </div>
       </div>
+
+      <PrPanel impl={impl} onRefresh={onRefresh} />
+
       {diff && (
         <pre className="diff-view">{diff.diff || '(aucune modification non commitée dans le worktree)'}</pre>
       )}

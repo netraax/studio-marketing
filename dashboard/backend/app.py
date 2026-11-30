@@ -1240,29 +1240,19 @@ def merge_pull_request(impl_id: int, inp: MergeInput):
 
 @app.get("/api/implementations/{impl_id}/production-check")
 def production_check(impl_id: int):
-    """Verification REELLE sur le site en production."""
-    import urllib.request as ur
-    import re as _re
+    """Verification REELLE sur le site en production — adaptee au type de correction."""
+    from engine.production_check import verify_recommendation
     conn = db()
     _impl_row(conn, impl_id)
-    recs = conn.execute("SELECT r.id, r.title FROM implementation_recs ir JOIN recommendations r ON r.id=ir.recommendation_id WHERE ir.implementation_id=?", (impl_id,)).fetchall()
+    recs = conn.execute("SELECT r.* FROM implementation_recs ir JOIN recommendations r ON r.id=ir.recommendation_id WHERE ir.implementation_id=?", (impl_id,)).fetchall()
     conn.close()
     results = []
     for r in recs:
-        url = "https://www.vintalyze.fr/"
         try:
-            html = ur.urlopen(ur.Request(url, headers={"User-Agent": "marketing-studio-check"}), timeout=15).read().decode("utf-8", "ignore")
-            h1_count = len(_re.findall(r"<h1[\s>]", html, _re.I))
-            ev = {"url": url, "h1_count": h1_count, "http_ok": True}
-            if "h1" in (r["title"] or "").lower():
-                ev["fix_verified"] = h1_count == 1
-                ev["explanation"] = f"{h1_count} balise(s) <h1> sur la page en ligne — attendu : 1"
-            else:
-                ev["fix_verified"] = None
-                ev["explanation"] = "page joignable — controle visuel requis pour ce type de correction"
-            results.append({"rec_id": r["id"], **ev})
+            res = verify_recommendation(dict(r))
         except Exception as e:
-            results.append({"rec_id": r["id"], "http_ok": False, "fix_verified": None, "explanation": f"site injoignable : {str(e)[:100]}"})
+            res = {"verified": None, "explanation": f"verification impossible : {str(e)[:100]}"}
+        results.append({"rec_id": r["id"], "fix_verified": res["verified"], "explanation": res["explanation"]})
     return {"ok": True, "results": results, "checked_at": datetime.now(timezone.utc).isoformat()}
 
 

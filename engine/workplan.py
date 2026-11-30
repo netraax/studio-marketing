@@ -114,18 +114,23 @@ def tmpl_suivi_implementation(impl: dict) -> dict:
         "reason": "une mise en œuvre est en cours — elle ne produit de la valeur que lorsqu'elle est publiée et mesurée",
         "links": {"implementation_id": impl["id"], "rec_ids": rid_list, "run_id": impl.get("run_id")},
         "instructions": [
-            "Suivez la mission Devin dans Pilotage si elle tourne encore (permissions).",
-            "Quand elle est terminée, ouvrez Validations et examinez le diff git.",
-            "Autorisez le commit puis le push si le diff est correct.",
-            "Créez la pull request (ou suivez la procédure affichée) et fusionnez-la sur GitHub.",
-            "Vérifiez en ligne que la modification est visible, puis confirmez la mise en production.",
+            "Vérifiez ce que Devin a modifié (diff dans Validations).",
+            "Autorisez le commit puis envoyez la branche sur GitHub.",
+            "Créez la Pull Request depuis le studio, vérifiez conflits et contrôles.",
+            "Autorisez la fusion dans master — votre décision, irréversible.",
+            "Attendez le déploiement : la fusion n'est PAS le déploiement.",
+            "Vérifiez la correction réellement visible en ligne, puis confirmez la publication.",
         ],
         "verify": {"steps": [
             step("devin_done", "Mission Devin terminée", "run_done"),
-            step("diff", "Diff relu dans Validations", "manual", manual=True),
-            step("commit", "Commit autorisé", "impl_status", states=["commit_effectue", "push_effectue", "production_confirmee"]),
-            step("push", "Push autorisé vers GitHub", "impl_status", states=["push_effectue", "production_confirmee"]),
-            step("production", "Mise en production confirmée", "impl_status", states=["production_confirmee"]),
+            step("diff", "Modifications de Devin vérifiées", "manual", manual=True),
+            step("commit", "Commit effectué", "impl_status", states=["commit_effectue", "push_effectue", "production_confirmee"]),
+            step("push", "Branche envoyée sur GitHub", "impl_status", states=["push_effectue", "production_confirmee"]),
+            step("pr_created", "Pull Request créée", "pr_created"),
+            step("pr_checks", "Conflits et contrôles GitHub vérifiés", "manual", manual=True),
+            step("pr_merged", "Fusion dans master effectuée", "pr_merged"),
+            step("deploy_wait", "Déploiement terminé — correction visible en ligne", "deploy_verified"),
+            step("production", "Publication confirmée — suivi SEO démarré", "impl_status", states=["production_confirmee"]),
         ]},
         "completion_mode": "mixte",
     }
@@ -380,6 +385,29 @@ def upsert_missions(conn: sqlite3.Connection, project_id: str, candidates: list[
 # Reconciliation — le coeur de la validation automatique intelligente
 # ---------------------------------------------------------------------------
 
+def _cache_get(mission: dict, key: str, ttl_seconds: int) -> dict | None:
+    ev = json.loads(mission.get("evidence_json") or "{}")
+    cache = ev.get("_cache", {}).get(key)
+    if not cache:
+        return None
+    try:
+        age = (datetime.now(timezone.utc) - datetime.fromisoformat(cache["at"])).total_seconds()
+        if age < ttl_seconds:
+            return cache["value"]
+    except Exception:
+        pass
+    return None
+
+
+def _cache_set(mission: dict, key: str, value: dict) -> None:
+    """Cache en memoire sur l'objet mission — persiste via evidence_json a la reconciliation."""
+    ev = json.loads(mission.get("evidence_json") or "{}")
+    cache = ev.get("_cache", {})
+    cache[key] = {"at": datetime.now(timezone.utc).isoformat(), "value": value}
+    ev["_cache"] = cache
+    mission["evidence_json"] = json.dumps(ev, ensure_ascii=False)
+
+
 def eval_step(conn: sqlite3.Connection, project_id: str, mission: dict, st: dict) -> tuple[bool, str | None]:
     """Evalue un critere sur l'etat reel. Retourne (fait, preuve). Jamais de speculation."""
     t = st["type"]
@@ -419,6 +447,69 @@ def eval_step(conn: sqlite3.Connection, project_id: str, mission: dict, st: dict
             return False, None
         ok = row[1] in st["states"]
         return ok, f"implémentation #{row[0]} : {row[1]}" if ok else None
+
+    if t == "pr_created":
+        links = json.loads(mission["links_json"] or "{}")
+        impl_id = links.get("implementation_id")
+        if not impl_id:
+            return False, None
+        r = conn.execute("SELECT pr_number, pr_url FROM implementations WHERE id=?", (impl_id,)).fetchone()
+        ok = bool(r and r[0])
+        return ok, f"PR #{r[0]} — {r[1]}" if ok else None
+
+    if t == "pr_merged":
+        # detection REELLE de la fusion sur GitHub — cache 5 min pour ne pas spammer l'API
+        cached = _cache_get(mission, "pr_merged", ttl_seconds=300)
+        if cached is not None:
+            return cached["merged"], cached.get("proof")
+        links = json.loads(mission["links_json"] or "{}")
+        impl_id = links.get("implementation_id")
+        r = conn.execute("SELECT pr_number, branch FROM implementations WHERE id=?", (impl_id,)).fetchone() if impl_id else None
+        merged, proof = False, None
+        try:
+            from engine import github_sync as gh
+            repo = "netraax/Vintalyze"
+            if r and r[0]:
+                st = gh.pr_status(repo, r[0])
+                if st.get("ok"):
+                    merged = bool(st.get("merged"))
+                    proof = f"PR #{r[0]} fusionnee dans master" if merged else None
+            elif r and r[1]:
+                found = gh.find_open_pr(repo, r[1])
+                if found and found.get("merged"):
+                    merged = True
+                    proof = f"PR #{found['number']} fusionnee dans master"
+                    conn.execute("UPDATE implementations SET pr_number=?, pr_url=? WHERE id=?",
+                                 (found["number"], found["url"], impl_id))
+                    conn.commit()
+        except Exception:
+            pass
+        _cache_set(mission, "pr_merged", {"merged": merged, "proof": proof})
+        return merged, proof
+
+    if t == "deploy_verified":
+        # la fusion n'est PAS le deploiement — preuve = correction visible sur le site en ligne
+        cached = _cache_get(mission, "deploy_verified", ttl_seconds=600)
+        if cached is not None:
+            return cached["verified"], cached.get("proof")
+        links = json.loads(mission["links_json"] or "{}")
+        rec_ids = links.get("rec_ids") or []
+        verified, proof = False, None
+        if rec_ids:
+            try:
+                from engine.production_check import verify_recommendation
+                rows = _rows(conn, f"SELECT * FROM recommendations WHERE id IN ({','.join('?' * len(rec_ids))})", rec_ids)
+                results = [verify_recommendation(dict(r)) for r in rows]
+                verifiable = [x for x in results if x["verified"] is not None]
+                if verifiable and all(x["verified"] for x in verifiable):
+                    verified = True
+                    proof = verifiable[0]["explanation"]
+                elif verifiable:
+                    proof = None  # pas encore visible — le deploiement n'est pas fini
+            except Exception:
+                pass
+        _cache_set(mission, "deploy_verified", {"verified": verified, "proof": proof})
+        return verified, proof
 
     if t == "run_done":
         links = json.loads(mission["links_json"] or "{}")
@@ -543,7 +634,11 @@ def reconcile(conn: sqlite3.Connection, project_id: str) -> None:
                         new_status = "attente_donnees"
             else:
                 new_status = "a_faire"
-        if changed or new_status != m["status"] or done_count != m["completed_steps"]:
+        # le cache API (_cache) ajoute en memoire par eval_step doit survivre a l'ecriture
+        live_ev = json.loads(m.get("evidence_json") or "{}")
+        if "_cache" in live_ev:
+            evidence["_cache"] = live_ev["_cache"]
+        if changed or new_status != m["status"] or done_count != m["completed_steps"] or "_cache" in live_ev:
             conn.execute("""
                 UPDATE workplan_missions SET evidence_json=?, completed_steps=?, status=?,
                        updated_at=?, status_updated_at=? WHERE id=?
@@ -591,8 +686,20 @@ def step_action(mission_type: str, step_id: str, links: dict) -> dict | None:
                  "Envoyez les modifications sur GitHub — elles ne sont toujours pas en ligne sur votre site",
                  "Envoyer sur GitHub"),
         "production": ("validations", focus("implementation", [impl_id] if impl_id else rec_ids),
-                       "Apres fusion sur GitHub et verification que le site en ligne est correct, confirmez la mise en ligne",
-                       "Confirmer la mise en ligne"),
+                       "La correction est visible en ligne — confirmez la publication pour demarrer le suivi SEO (mesures J+7/14/28)",
+                       "Confirmer la publication"),
+        "pr_created": ("validations", focus("implementation", [impl_id] if impl_id else rec_ids),
+                       "Creez la Pull Request depuis le studio — elle propose vos modifications pour master, sans rien fusionner",
+                       "Creer la pull request"),
+        "pr_checks": ("validations", focus("implementation", [impl_id] if impl_id else rec_ids),
+                      "Verifiez l'absence de conflits et les controles GitHub avant de decider",
+                      "Verifier le statut PR"),
+        "pr_merged": ("validations", focus("implementation", [impl_id] if impl_id else rec_ids),
+                      "Autorisez la fusion dans master — irreversible, c'est votre seule decision manuelle critique",
+                      "Autoriser la fusion dans master"),
+        "deploy_wait": ("validations", focus("implementation", [impl_id] if impl_id else rec_ids),
+                        "La fusion n'est PAS le deploiement — le site se reconstruit (quelques minutes). Verifiez que la correction est visible en ligne",
+                        "Verifier en production"),
         "redaction": ("articles", focus("recommendation", rec_ids),
                       "Lancez la redaction par Devin depuis l'espace editorial",
                       "rediger avec Devin"),

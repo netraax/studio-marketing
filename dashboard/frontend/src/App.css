@@ -442,3 +442,21 @@ td .delta { margin-left: 0; font-size: 11px; padding: 1px 7px; }
 .wp-budget-custom input { width: 56px; padding: 3px 8px; font-size: 12.5px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; color: var(--text); }
 .wp-budget-note { margin-left: auto; }
 .wp-card.wp-guided { border-color: var(--lime); }
+
+/* ---------- panneau Pull Request ---------- */
+.pr-panel { margin-top: 10px; border-top: 1px solid #232837; padding-top: 10px; }
+.pr-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.pr-msg { font-size: 13px; padding: 6px 12px; border-radius: 8px; margin: 6px 0; }
+.pr-msg.ok { background: rgba(194,247,133,.1); color: var(--lime); }
+.pr-msg.ko { background: rgba(255,107,107,.1); color: #ff8a8a; }
+.pr-status { background: rgba(35,40,55,.5); border-radius: 10px; padding: 10px 14px; margin-top: 8px; }
+.pr-line { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.pr-checks { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.wp-tag.error-tag { background: rgba(255,107,107,.15); color: #ff8a8a; }
+.pr-merge-zone { margin-top: 10px; }
+.pr-confirm { background: rgba(255,107,107,.08); border: 1px solid rgba(255,107,107,.4); border-radius: 10px; padding: 12px 16px; display: flex; flex-direction: column; gap: 6px; }
+.pr-confirm .actions { display: flex; gap: 10px; margin-top: 6px; }
+.prod-checks { margin-top: 10px; display: flex; flex-direction: column; gap: 5px; }
+.prod-line { display: flex; gap: 8px; align-items: baseline; font-size: 13px; }
+.prod-line.ok span:first-child { color: var(--lime); font-weight: 700; }
+.prod-line.ko span:first-child { color: #ff8a8a; font-weight: 700; }
