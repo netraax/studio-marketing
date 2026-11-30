@@ -30,3 +30,13 @@ export async function post(path, body) {
   if (!res.ok) throw await parseError(res)
   return res.json()
 }
+
+export async function put(path, body) {
+  const res = await fetch(`${BASE}${path}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  if (!res.ok) throw await parseError(res)
+  return res.json()
+}

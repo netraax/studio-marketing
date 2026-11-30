@@ -1,9 +1,10 @@
 import { useState, useEffect } from 'react'
-import { get, post } from '../api'
+import { get, post, put } from '../api'
+import { navTo } from '../App'
 
 const STATUS_LABELS = {
   a_faire: 'à faire', en_cours: 'en cours', attente_validation: 'à valider par vous',
-  attente_donnees: 'en attente', terminee: 'terminée', bloquee: 'bloquée',
+  attente_donnees: 'en attente de résultats', terminee: 'terminée', bloquee: 'bloquée',
   echouee: 'échouée', reportee: 'reportée', ignoree: 'ignorée',
 }
 const STATUS_CLASS = {
@@ -12,22 +13,8 @@ const STATUS_CLASS = {
   echouee: 'error', reportee: 'cancelled', ignoree: 'cancelled',
 }
 
-/* ou mene l'action principale d'une mission selon son type et sa prochaine etape */
-function actionTarget(mission) {
-  const t = mission.mission_type
-  const next = mission.next_step
-  if (!next) return null
-  if (t === 'cycle_hebdo') return { screen: 'pilotage', label: 'lancer le cycle dans Pilotage' }
-  if (t === 'revue_opportunites') return { screen: 'opportunities', label: 'ouvrir les Opportunités' }
-  if (t === 'article') {
-    if (['redaction', 'import', 'relecture', 'validation'].includes(next.id)) return { screen: 'articles', label: 'ouvrir l\'espace éditorial' }
-    return { screen: 'validations', label: 'suivre dans Validations' }
-  }
-  if (t === 'mesures') return { screen: 'overview', label: 'voir les mesures' }
-  if (next.id === 'approve' || next.id === 'implement' || next.id === 'diff' || next.id === 'commit' || next.id === 'push' || next.id === 'production')
-    return { screen: 'validations', label: 'agir dans Validations' }
-  if (next.id === 'devin_done') return { screen: 'pilotage', label: 'suivre dans Pilotage' }
-  return { screen: 'validations', label: 'ouvrir Validations' }
+function refreshBanner() {
+  window.dispatchEvent(new CustomEvent('workplan-changed'))
 }
 
 function StepRow({ missionId, step, onChanged }) {
@@ -47,8 +34,9 @@ function StepRow({ missionId, step, onChanged }) {
       <span className={`wp-step-check ${step.done ? 'done' : ''}`}>{step.done ? '✓' : ''}</span>
       <div className="wp-step-body">
         <span className="wp-step-label">{step.label}</span>
-        {step.manual && <span className="wp-tag manual">validation humaine</span>}
-        {!step.manual && !step.done && <span className="wp-tag auto">vérification auto</span>}
+        {step.manual && <span className="wp-tag manual" title="cette étape ne peut pas être vérifiée automatiquement — c'est vous qui décidez">à valider vous-même</span>}
+        {step.done && step.mode === 'manuel' && <span className="wp-tag manual">validée par vous</span>}
+        {!step.manual && !step.done && <span className="wp-tag auto" title="le studio vérifie tout seul que c'est fait">vérification auto</span>}
         {step.done && step.proof && (
           <span className="wp-proof" title={step.at ? `validé le ${step.at.slice(0, 16).replace('T', ' ')}` : ''}>
             preuve : {step.proof}
@@ -64,14 +52,16 @@ function StepRow({ missionId, step, onChanged }) {
   )
 }
 
-function MissionCard({ mission, guided, onChanged, onIgnore, onPostpone }) {
-  const [open, setOpen] = useState(guided)
-  const target = actionTarget(mission)
+function MissionCard({ mission, onChanged, onIgnore, onPostpone, onActivate, isActive, defaultOpen }) {
+  const [open, setOpen] = useState(!!defaultOpen)
   const pct = mission.total_steps ? Math.round(100 * mission.completed_steps / mission.total_steps) : 0
   const terminal = ['terminee', 'ignoree', 'echouee'].includes(mission.status)
+  const next = mission.next_step
+  const act = next && next.action
 
   return (
-    <div className={`wp-card ${guided ? 'wp-guided' : ''} ${mission.status === 'terminee' ? 'wp-done' : ''} ${mission.status === 'bloquee' ? 'wp-blocked' : ''}`}>
+    <div className={`wp-card ${isActive ? 'wp-guided' : ''} ${mission.status === 'terminee' ? 'wp-done' : ''} ${mission.status === 'bloquee' ? 'wp-blocked' : ''}`}
+      data-focus-type="workplan_mission" data-focus-id={mission.id}>
       <div className="wp-card-head" onClick={() => setOpen(!open)}>
         <span className={`prio ${mission.priority}`}>{mission.priority}</span>
         <div className="wp-card-titles">
@@ -79,7 +69,7 @@ function MissionCard({ mission, guided, onChanged, onIgnore, onPostpone }) {
           <span className="small dim">{mission.reason}</span>
         </div>
         <div className="wp-card-meta">
-          <span className="wp-time">{mission.estimated_minutes} min</span>
+          <span className="wp-time" title="estimation de VOTRE temps — le travail de Devin n'est pas compté">{mission.estimated_minutes} min pour vous</span>
           <span className={`badge ${STATUS_CLASS[mission.status]}`}>{STATUS_LABELS[mission.status]}</span>
         </div>
       </div>
@@ -94,22 +84,15 @@ function MissionCard({ mission, guided, onChanged, onIgnore, onPostpone }) {
             ))}
           </div>
 
-          {mission.instructions.length > 0 && (
-            <details className="wp-instructions">
-              <summary>instructions détaillées</summary>
-              <ol>
-                {mission.instructions.map((ins, i) => <li key={i}>{ins}</li>)}
-              </ol>
-            </details>
-          )}
-
           {!terminal && (
             <div className="wp-actions">
-              {target && (
-                <button className="ok wp-go"
-                  onClick={() => window.dispatchEvent(new CustomEvent('nav', { detail: target.screen }))}>
-                  {target.label} →
+              {act && act.screen && (
+                <button className="ok wp-go" onClick={() => navTo(act.screen, act.focus)}>
+                  {act.cta || 'y aller'} →
                 </button>
+              )}
+              {!isActive && (
+                <button className="wp-mini-btn" onClick={() => onActivate(mission)}>en faire ma mission active</button>
               )}
               {mission.mission_type === 'corrections_techniques' && (
                 <span className="small dim">modèle conseillé : swe-2-flash-medium</span>
@@ -131,14 +114,37 @@ function MissionCard({ mission, guided, onChanged, onIgnore, onPostpone }) {
   )
 }
 
+/* cartouche hero — UNE seule action principale, impossible de se tromper */
+function NextActionHero({ mission, onActivate }) {
+  if (!mission) return null
+  const next = mission.next_step
+  const act = next && next.action
+  return (
+    <div className="wp-hero">
+      <span className="wp-hero-kicker">votre prochaine action</span>
+      <h3>{next ? next.label : mission.title}</h3>
+      {act && act.instruction && <p className="wp-hero-instr">{act.instruction}</p>}
+      <p className="small dim">mission : {mission.title} — étape {mission.completed_steps + 1} sur {mission.total_steps}</p>
+      <div className="wp-hero-actions">
+        {act && act.screen && (
+          <button className="wp-start" onClick={() => navTo(act.screen, act.focus)}>
+            {act.cta || 'commencer'} →
+          </button>
+        )}
+        {next && next.manual && !act && <span className="small dim">cette étape se fait ici même — ouvrez la mission ci-dessous</span>}
+      </div>
+    </div>
+  )
+}
+
 function WeekView({ project }) {
   const [data, setData] = useState(null)
   useEffect(() => { get(`/api/projects/${project}/workplan/week`).then(setData).catch(() => {}) }, [project])
   if (!data) return null
   const dayNames = ['lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim']
   return (
-    <div className="wp-week">
-      <h3>Vue hebdomadaire <span className="small dim">— les jours futurs sont prévisionnels et s'adaptent</span></h3>
+    <details className="wp-week">
+      <summary><h3 style={{ display: 'inline' }}>Vue hebdomadaire</h3> <span className="small dim">— les jours futurs sont prévisionnels</span></summary>
       <div className="wp-week-grid">
         {data.week.map((d, i) => (
           <div key={d.date} className={`wp-day-col ${d.date === new Date().toISOString().slice(0, 10) ? 'today' : ''}`}>
@@ -152,7 +158,7 @@ function WeekView({ project }) {
           </div>
         ))}
       </div>
-    </div>
+    </details>
   )
 }
 
@@ -161,8 +167,8 @@ function RoadmapView({ project }) {
   useEffect(() => { get(`/api/projects/${project}/workplan/roadmap`).then(setData).catch(() => {}) }, [project])
   if (!data) return null
   return (
-    <div className="wp-roadmap">
-      <h3>Feuille de route 30 jours <span className="small dim">— progression du travail, pas du référencement</span></h3>
+    <details className="wp-roadmap">
+      <summary><h3 style={{ display: 'inline' }}>Feuille de route 30 jours</h3> <span className="small dim">— progression du travail, pas du référencement</span></summary>
       {data.objectives.map(o => (
         <div key={o.id} className="wp-objective">
           <div className="wp-obj-head">
@@ -174,27 +180,29 @@ function RoadmapView({ project }) {
         </div>
       ))}
       <p className="small dim wp-honest">{data.note_honnete}</p>
-    </div>
+    </details>
   )
 }
 
+const BUDGETS = [15, 30, 45, 60]
+
 export default function PlanTravail({ project }) {
   const [plan, setPlan] = useState(null)
-  const [guided, setGuided] = useState(false)
+  const [wpState, setWpState] = useState(null)
   const [ignoreFor, setIgnoreFor] = useState(null)
   const [ignoreReason, setIgnoreReason] = useState('')
   const [msg, setMsg] = useState(null)
+  const [customBudget, setCustomBudget] = useState('')
 
   const load = () => {
     if (!project) return
     get(`/api/projects/${project}/workplan/today`).then(setPlan).catch(() => {})
+    get(`/api/projects/${project}/workplan/state`).then(setWpState).catch(() => {})
   }
   useEffect(load, [project])
-  if (!plan) return <p>chargement du plan…</p>
+  if (!plan || !wpState) return <p>chargement du plan…</p>
 
-  async function onIgnore(m) {
-    setIgnoreFor(m)
-  }
+  async function onIgnore(m) { setIgnoreFor(m) }
   async function confirmIgnore() {
     await post(`/api/workplan/missions/${ignoreFor.id}/ignore`, { reason: ignoreReason })
     setIgnoreFor(null); setIgnoreReason('')
@@ -206,10 +214,36 @@ export default function PlanTravail({ project }) {
     setMsg(`« ${m.title} » reportée à demain — historique conservé`)
     load()
   }
+  async function onActivate(m) {
+    await put(`/api/projects/${project}/workplan/state`, { active_mission_id: m.id, guided: true })
+    refreshBanner()
+    setMsg(`« ${m.title} » est maintenant votre mission active — le bandeau vous suit dans tous les onglets`)
+    load()
+  }
+  async function startDay() {
+    const target = nextMission
+    if (!target) return
+    await put(`/api/projects/${project}/workplan/state`, { active_mission_id: target.id, guided: true })
+    refreshBanner()
+    const act = target.next_step && target.next_step.action
+    if (act && act.screen) navTo(act.screen, act.focus)
+    load()
+  }
+  async function setBudget(min) {
+    await put(`/api/projects/${project}/workplan/state`, { budget_minutes: min })
+    setMsg(`budget quotidien réglé sur ${min} minutes — le plan s'adapte`)
+    load()
+  }
 
   const s = plan.stats
-  // la premiere mission non terminee = cible du mode guide
-  const firstAction = plan.missions.find(m => !['terminee'].includes(m.status))
+  // LA mission prioritaire : active si definie, sinon la premiere non terminee
+  const activeId = wpState.active_mission_id
+  const notDone = plan.missions.filter(m => m.status !== 'terminee')
+  const nextMission = (activeId && notDone.find(m => m.id === activeId)) || notDone[0] || null
+  const waiting = notDone.filter(m => m.status === 'attente_validation' && (!nextMission || m.id !== nextMission.id))
+  const inProgress = notDone.filter(m => ['en_cours', 'bloquee'].includes(m.status) && (!nextMission || m.id !== nextMission.id))
+  const waitingData = notDone.filter(m => m.status === 'attente_donnees')
+  const others = notDone.filter(m => ['a_faire', 'reportee'].includes(m.status) && (!nextMission || m.id !== nextMission.id))
 
   return (
     <div className="wp-page">
@@ -220,8 +254,8 @@ export default function PlanTravail({ project }) {
             {plan.weekday} {plan.date} — thème du jour : <strong className="wp-theme">{plan.theme}</strong>
           </p>
         </div>
-        {firstAction && !guided && (
-          <button className="wp-start" onClick={() => setGuided(true)}>
+        {nextMission && (
+          <button className="wp-start" onClick={startDay}>
             ▶ Commencer ma journée
           </button>
         )}
@@ -229,41 +263,79 @@ export default function PlanTravail({ project }) {
 
       {msg && <p className="flash">{msg}</p>}
 
+      <div className="wp-budget-bar">
+        <span className="small dim">mon temps disponible aujourd'hui :</span>
+        {BUDGETS.map(b => (
+          <button key={b} className={`wp-budget-btn ${plan.budget_minutes === b ? 'active' : ''}`} onClick={() => setBudget(b)}>
+            {b} min
+          </button>
+        ))}
+        {![15, 30, 45, 60].includes(plan.budget_minutes) ? (
+          <span className="wp-budget-btn active">{plan.budget_minutes} min</span>
+        ) : (
+          <span className="wp-budget-custom">
+            <input type="number" min="5" max="480" value={customBudget} placeholder="autre"
+              onChange={e => setCustomBudget(e.target.value)}
+              onKeyDown={e => { if (e.key === 'Enter' && +customBudget >= 5) setBudget(+customBudget) }} />
+            {customBudget && +customBudget >= 5 && <button className="wp-mini-btn" onClick={() => setBudget(+customBudget)}>ok</button>}
+          </span>
+        )}
+        <span className="small dim wp-budget-note" title="les validations urgentes restent toujours visibles, meme si le budget est depasse">
+          plan du jour : ~{s.remaining_minutes} min pour vous
+        </span>
+      </div>
+
       {plan.empty ? (
         <div className="wp-empty">
           <h3>aucune action nécessaire aujourd'hui</h3>
           <p className="dim">Le moteur n'a détecté aucune action pertinente — pas de tâches artificielles pour remplir la journée.
-          Vous pouvez attendre sereinement, ou consulter la <button className="link" onClick={() => window.dispatchEvent(new CustomEvent('nav', { detail: 'overview' }))}>Vue d'ensemble</button> par curiosité.</p>
+          Vous pouvez attendre sereinement, ou consulter la <button className="link" onClick={() => navTo('overview')}>Vue d'ensemble</button> par curiosité.</p>
         </div>
       ) : (
         <>
-          <div className="wp-dashboard">
-            <div className="wp-stat"><span className="wp-stat-n">{s.total}</span><span className="small dim">mission{s.total > 1 ? 's' : ''} du jour</span></div>
-            <div className="wp-stat"><span className="wp-stat-n lime">{s.done_today}</span><span className="small dim">terminée{s.done_today > 1 ? 's' : ''}</span></div>
-            <div className="wp-stat"><span className="wp-stat-n">{s.in_progress}</span><span className="small dim">en cours</span></div>
-            <div className="wp-stat"><span className="wp-stat-n amber">{s.waiting_validation}</span><span className="small dim">à valider</span></div>
-            <div className="wp-stat"><span className="wp-stat-n">{s.remaining_minutes} min</span><span className="small dim">temps restant estimé</span></div>
-            <div className="wp-progress-global">
-              <div className="wp-progress"><div className="wp-progress-fill" style={{ width: `${s.progress_pct}%` }} /></div>
-              <span className="small dim">progression du jour : {s.progress_pct}%</span>
-            </div>
-          </div>
+          <NextActionHero mission={nextMission} onActivate={onActivate} />
 
-          {guided && firstAction && (
-            <div className="wp-guide-banner">
-              <span>mode guidé — votre prochaine action :</span>
-              <strong>{firstAction.next_step ? firstAction.next_step.label : firstAction.title}</strong>
-              <button className="link" onClick={() => setGuided(false)}>quitter le mode guidé</button>
-            </div>
+          {waiting.length > 0 && (
+            <section className="wp-section">
+              <h4 className="wp-sec-title amber">en attente de votre validation ({waiting.length})</h4>
+              {waiting.map(m => <MissionCard key={m.id} mission={m} isActive={m.id === activeId} defaultOpen={m.id === activeId}
+                onChanged={load} onIgnore={onIgnore} onPostpone={onPostpone} onActivate={onActivate} />)}
+            </section>
           )}
 
-          {plan.missions.map(m => (
-            <MissionCard key={m.id} mission={m} guided={guided && firstAction && m.id === firstAction.id}
-              onChanged={load} onIgnore={onIgnore} onPostpone={onPostpone} />
-          ))}
+          {inProgress.length > 0 && (
+            <section className="wp-section">
+              <h4 className="wp-sec-title">en cours — Devin travaille ou la mission avance ({inProgress.length})</h4>
+              {inProgress.map(m => <MissionCard key={m.id} mission={m} isActive={m.id === activeId} defaultOpen={m.id === activeId}
+                onChanged={load} onIgnore={onIgnore} onPostpone={onPostpone} onActivate={onActivate} />)}
+            </section>
+          )}
 
-          {plan.deferred_count > 0 && (
-            <p className="small dim">{plan.deferred_count} mission{plan.deferred_count > 1 ? 's' : ''} supplémentaire{plan.deferred_count > 1 ? 's' : ''} en file — volontairement limitée{plan.deferred_count > 1 ? 's' : ''} à {3} par jour pour ne pas vous submerger.</p>
+          {others.length > 0 && (
+            <section className="wp-section">
+              <h4 className="wp-sec-title">autres missions prévues aujourd'hui ({others.length})</h4>
+              {others.map(m => <MissionCard key={m.id} mission={m} isActive={m.id === activeId}
+                onChanged={load} onIgnore={onIgnore} onPostpone={onPostpone} onActivate={onActivate} />)}
+            </section>
+          )}
+
+          {waitingData.length > 0 && (
+            <section className="wp-section">
+              <h4 className="wp-sec-title dim">en attente de résultats — patience ({waitingData.length})</h4>
+              {waitingData.map(m => <MissionCard key={m.id} mission={m} isActive={false}
+                onChanged={load} onIgnore={onIgnore} onPostpone={onPostpone} onActivate={onActivate} />)}
+            </section>
+          )}
+
+          {plan.deferred && plan.deferred.length > 0 && (
+            <details className="wp-done-list">
+              <summary className="small">file d'attente — au-delà de votre budget du jour ({plan.deferred.length})</summary>
+              {plan.deferred.map(m => (
+                <div key={m.id} className="wp-day-item st-a_faire">
+                  {m.title} <span className="dim">({m.estimated_minutes} min)</span>
+                </div>
+              ))}
+            </details>
           )}
 
           {plan.done_today.length > 0 && (

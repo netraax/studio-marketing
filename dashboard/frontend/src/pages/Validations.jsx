@@ -8,15 +8,16 @@ const LC_COLORS = {
   mesure_en_cours: 'running', terminee: 'completed', bloquee: 'error', fusionnee: 'cancelled',
 }
 
-function RecCard({ r, selected, onSelect, onAction, implActive }) {
-  const [open, setOpen] = useState(false)
+function RecCard({ r, selected, onSelect, onAction, implActive, missionFocused }) {
+  const [openRaw, setOpen] = useState(false)
+  const open = openRaw || missionFocused
   const [revise, setRevise] = useState(false)
   const [feedback, setFeedback] = useState('')
   const lc = r.lifecycle || 'en_attente'
   const actionable = ['en_attente', 'approuvee', 'correction_demandee'].includes(lc)
 
   return (
-    <div className={`rec ${selected ? 'rec-selected' : ''}`}>
+    <div className={`rec ${selected ? 'rec-selected' : ''}`} data-focus-type="recommendation" data-focus-id={r.id}>
       <div className="rec-head">
         {actionable && (
           <input type="checkbox" checked={selected} onChange={onSelect}
@@ -31,6 +32,7 @@ function RecCard({ r, selected, onSelect, onAction, implActive }) {
         {r.implementations?.length > 0 && <> · implémentation #{r.implementations[0].implementation_id} ({r.implementations[0].branch})</>}
       </p>
 
+      {missionFocused && <p className="focus-mention">élément concerné par votre mission active</p>}
       {open && (
         <div className="rec-detail">
           <h3>preuves et détail</h3>
@@ -106,7 +108,7 @@ function ImplementationCard({ impl, onRefresh }) {
 
   const st = impl.status
   return (
-    <div className="rec impl-card">
+    <div className="rec impl-card" data-focus-type="implementation" data-focus-id={impl.id}>
       <div className="rec-head">
         <span className={`badge ${LC_COLORS[st] || 'running'}`}>{st.replace(/_/g, ' ')}</span>
         <strong>implémentation #{impl.id}</strong>
@@ -159,7 +161,7 @@ function ImplementationCard({ impl, onRefresh }) {
   )
 }
 
-export default function Validations({ project }) {
+export default function Validations({ project, focus, clearFocus }) {
   const [data, setData] = useState(null)
   const [impls, setImpls] = useState([])
   const [msg, setMsg] = useState(null)
@@ -202,7 +204,10 @@ export default function Validations({ project }) {
 
   const active = data.recommendations.filter(r => !['fusionnee', 'rejetee', 'terminee'].includes(r.lifecycle || 'en_attente'))
   const archived = data.recommendations.filter(r => ['fusionnee', 'rejetee', 'terminee'].includes(r.lifecycle || 'en_attente'))
-  const filtered = filter === 'tous' ? active : active.filter(r => (r.lifecycle || 'en_attente') === filter)
+  const focusIds = focus && focus.type === 'recommendation' ? new Set((focus.ids || []).map(Number)) : null
+  const implFocusIds = focus && focus.type === 'implementation' ? new Set((focus.ids || []).map(Number)) : null
+const filteredAll = filter === 'tous' ? active : active.filter(r => (r.lifecycle || 'en_attente') === filter)
+  const filtered = focusIds ? filteredAll.filter(r => focusIds.has(r.id)) : filteredAll
   const implActiveIds = new Set(impls.filter(i => !['production_confirmee', 'bloquee'].includes(i.status))
     .flatMap(i => (i.rec_ids || '').split(',').map(Number)))
 
@@ -248,8 +253,14 @@ export default function Validations({ project }) {
         <span className="small dim">{filtered.length} affichée{filtered.length > 1 ? 's' : ''} · {active.length} active{active.length > 1 ? 's' : ''}</span>
       </div>
 
+      {(focusIds || implFocusIds) && (
+        <div className="focus-mode-bar">
+          mode concentration — seuls les éléments de votre mission sont affichés
+          <button className="link" onClick={clearFocus}>afficher tous les éléments</button>
+        </div>
+      )}
       {filtered.map(r => (
-        <RecCard key={r.id} r={r}
+        <RecCard key={r.id} missionFocused={focusIds && focusIds.has(r.id)} r={r}
           selected={selected.includes(r.id)}
           implActive={implActiveIds.has(r.id)}
           onSelect={() => setSelected(selected.includes(r.id) ? selected.filter(x => x !== r.id) : [...selected, r.id])}

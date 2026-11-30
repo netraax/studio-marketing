@@ -556,6 +556,82 @@ def mission_spec(m: dict) -> str:
     return m.get("verify_spec_json") or "{}"
 
 
+
+
+# ---------------------------------------------------------------------------
+# Actions contextuelles — chaque etape sait OU elle se realise et COMMENT
+# ---------------------------------------------------------------------------
+
+def step_action(mission_type: str, step_id: str, links: dict) -> dict | None:
+    """Cible de navigation + instruction simple en langage courant."""
+    rec_ids = links.get("rec_ids") or []
+    impl_id = links.get("implementation_id")
+    run_id = links.get("run_id")
+
+    def focus(t, ids):
+        return {"type": t, "ids": ids if isinstance(ids, list) else [ids]}
+
+    table = {
+        "approve": ("validations", focus("recommendation", rec_ids),
+                    "Donnez votre feu vert sur la ou les recommandations concernees — rien n'est modifie sans votre accord",
+                    "Approuver"),
+        "implement": ("validations", focus("recommendation", rec_ids),
+                      "Lancez la mise en oeuvre — Devin travaille dans une copie isolee, vos fichiers ne sont jamais touches",
+                      "Mettre en oeuvre"),
+        "devin_done": ("pilotage", focus("devin_run", [run_id] if run_id else []),
+                       "Devin travaille en arriere-plan — repondez aux permissions si demande, sinon vous pouvez faire autre chose",
+                       "suivre la mission"),
+        "diff": ("validations", focus("implementation", [impl_id] if impl_id else rec_ids),
+                 "Verifiez ce que Devin a modifie, ligne par ligne — si quelque chose vous semble faux, demandez une correction",
+                 "voir les modifications"),
+        "commit": ("validations", focus("implementation", [impl_id] if impl_id else rec_ids),
+                   "Enregistrez les modifications dans la branche de travail — cela ne publie encore rien",
+                   "Autoriser le commit"),
+        "push": ("validations", focus("implementation", [impl_id] if impl_id else rec_ids),
+                 "Envoyez les modifications sur GitHub — elles ne sont toujours pas en ligne sur votre site",
+                 "Envoyer sur GitHub"),
+        "production": ("validations", focus("implementation", [impl_id] if impl_id else rec_ids),
+                       "Apres fusion sur GitHub et verification que le site en ligne est correct, confirmez la mise en ligne",
+                       "Confirmer la mise en ligne"),
+        "redaction": ("articles", focus("recommendation", rec_ids),
+                      "Lancez la redaction par Devin depuis l'espace editorial",
+                      "rediger avec Devin"),
+        "import": ("articles", focus("recommendation", rec_ids),
+                   "Importez la redaction de Devin dans l'editeur pour la relire",
+                   "importer la redaction"),
+        "relecture": ("articles", focus("recommendation", rec_ids),
+                      "Relisez l'article en entier et corrigez ce qui ne vous convient pas — c'est vous le patron du contenu",
+                      "ouvrir l'editeur"),
+        "validation": ("articles", focus("recommendation", rec_ids),
+                       "Validez le contenu final — il sera alors pret a etre integre au site",
+                       "valider le contenu"),
+        "integration": ("validations", focus("recommendation", rec_ids),
+                        "Lancez l'integration au site puis suivez la chaine habituelle",
+                        "integrer au site"),
+        "cycle_done": ("pilotage", focus("devin_run", []),
+                       "Lancez le cycle SEO complet — la photographie hebdomadaire de votre site",
+                       "lancer le cycle"),
+        "review": ("opportunities", focus("opportunity", []),
+                   "Examinez les opportunites et decidez pour chacune : transformer en action ou ignorer",
+                   "ouvrir les opportunites"),
+        "check": ("overview", focus("measurement", []),
+                  "Consultez les mesures avant/apres — ne concluez rien avant 28 jours",
+                  "voir les mesures"),
+    }
+    entry = table.get(step_id)
+    if not entry:
+        return None
+    screen, foc, instruction, cta = entry
+    if not foc["ids"] and foc["type"] in ("recommendation", "implementation", "devin_run"):
+        foc = None
+    return {"screen": screen, "focus": foc, "instruction": instruction, "cta": cta}
+
+
+def get_budget(conn: sqlite3.Connection, project_id: str) -> int:
+    r = conn.execute("SELECT budget_minutes FROM workplan_state WHERE project_id=?", (project_id,)).fetchone()
+    return r[0] if r and r[0] else 30
+
+
 # ---------------------------------------------------------------------------
 # Plan du jour / semaine — lecture publique
 # ---------------------------------------------------------------------------
@@ -585,9 +661,20 @@ def get_daily_plan(conn: sqlite3.Connection, project_id: str) -> dict:
     today = today_str()
     done_today = [m for m in all_missions if m["status"] == "terminee" and (m.get("status_updated_at") or "")[:10] == today]
 
-    # visible = en cours + les MAX_MISSIONS premieres a_faire/attente
+    # visible = en cours/urgent toujours + a_faire jusqu'au budget quotidien personnel
+    budget = get_budget(conn, project_id)
     in_progress = [m for m in active if m["status"] in ("en_cours", "attente_validation", "attente_donnees", "bloquee")]
-    todo = [m for m in active if m["status"] in ("a_faire", "reportee")][:MAX_MISSIONS_PER_DAY]
+    urgent_minutes = sum(m["estimated_minutes"] for m in in_progress)
+    remaining = max(budget - urgent_minutes, 0)
+    todo = []
+    for m in [m for m in active if m["status"] in ("a_faire", "reportee")]:
+        if len(todo) < MAX_MISSIONS_PER_DAY and m["estimated_minutes"] <= remaining:
+            todo.append(m)
+            remaining -= m["estimated_minutes"]
+        elif len(todo) < 1 and not todo:
+            # au moins une mission proposee meme si elle depasse — sinon journee vide artificielle
+            todo.append(m)
+            remaining = 0
     visible = in_progress + todo
     deferred = [m for m in active if m not in visible]
 
@@ -618,6 +705,7 @@ def get_daily_plan(conn: sqlite3.Connection, project_id: str) -> dict:
             "progress_pct": progress,
         },
         "empty": not visible,
+        "budget_minutes": budget,
         "data_nature": "real",
     }
 
@@ -628,6 +716,7 @@ def _enrich(conn, m: dict) -> None:
     steps = []
     for st in spec.get("steps", []):
         ev = evidence.get(st["id"])
+        act = step_action(m.get("mission_type", ""), st["id"], json.loads(m.get("links_json") or "{}"))
         steps.append({
             "id": st["id"], "label": st["label"],
             "manual": bool(st.get("manual")),
@@ -635,6 +724,7 @@ def _enrich(conn, m: dict) -> None:
             "proof": ev.get("proof") if ev else None,
             "at": ev.get("at") if ev else None,
             "mode": ev.get("mode") if ev else None,
+            "action": act,
         })
     m["steps"] = steps
     m["links"] = json.loads(m.get("links_json") or "{}")

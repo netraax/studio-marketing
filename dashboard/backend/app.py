@@ -951,6 +951,76 @@ def workplan_today(project_id: str):
     return plan
 
 
+class WorkplanStateInput(BaseModel):
+    active_mission_id: int | None = None
+    guided: bool | None = None
+    budget_minutes: int | None = None
+
+
+@app.get("/api/projects/{project_id}/workplan/state")
+def get_workplan_state(project_id: str):
+    """Etat persistant de l'interface guidee — survit aux actualisations et redemarrages."""
+    conn = db()
+    r = conn.execute("SELECT * FROM workplan_state WHERE project_id=?", (project_id,)).fetchone()
+    out = {"active_mission_id": None, "guided": False, "budget_minutes": 30, "active_mission": None}
+    if r:
+        out.update({"active_mission_id": r["active_mission_id"], "guided": bool(r["guided"]),
+                    "budget_minutes": r["budget_minutes"] or 30})
+    if out["active_mission_id"]:
+        wp.get_daily_plan(conn, project_id)  # reconciliation fraiche
+        m = conn.execute("SELECT * FROM workplan_missions WHERE id=?", (out["active_mission_id"],)).fetchone()
+        if m and m["status"] not in ("terminee", "ignoree", "echouee"):
+            md = dict(m)
+            wp._enrich(conn, md)
+            out["active_mission"] = md
+        elif m:
+            # mission terminee — desactiver proprement
+            conn.execute("UPDATE workplan_state SET active_mission_id=NULL, guided=0 WHERE project_id=?", (project_id,))
+            conn.commit()
+            out["active_mission_id"] = None
+            out["guided"] = False
+            out["mission_just_completed"] = True
+    conn.close()
+    return out
+
+
+@app.put("/api/projects/{project_id}/workplan/state")
+def put_workplan_state(project_id: str, inp: WorkplanStateInput):
+    conn = db()
+    conn.execute("INSERT OR IGNORE INTO workplan_state (project_id, budget_minutes, updated_at) VALUES (?,30,?)",
+                 (project_id, datetime.now(timezone.utc).isoformat()))
+    sets, params = [], []
+    if inp.active_mission_id is not None or inp.active_mission_id is None:
+        if inp.active_mission_id is not None:
+            sets.append("active_mission_id=?"); params.append(inp.active_mission_id)
+    if inp.guided is not None:
+        sets.append("guided=?"); params.append(1 if inp.guided else 0)
+    if inp.budget_minutes is not None:
+        if inp.budget_minutes < 5 or inp.budget_minutes > 480:
+            conn.close()
+            raise HTTPException(400, "budget entre 5 et 480 minutes")
+        sets.append("budget_minutes=?"); params.append(inp.budget_minutes)
+    if inp.active_mission_id is None and inp.guided is False:
+        sets.append("active_mission_id=NULL")
+    if sets:
+        params.append(datetime.now(timezone.utc).isoformat())
+        params.append(project_id)
+        conn.execute(f"UPDATE workplan_state SET {', '.join(sets)}, updated_at=? WHERE project_id=?", params)
+    conn.commit()
+    conn.close()
+    return {"ok": True}
+
+
+@app.delete("/api/projects/{project_id}/workplan/active")
+def clear_active_mission(project_id: str):
+    conn = db()
+    conn.execute("UPDATE workplan_state SET active_mission_id=NULL, guided=0, updated_at=? WHERE project_id=?",
+                 (datetime.now(timezone.utc).isoformat(), project_id))
+    conn.commit()
+    conn.close()
+    return {"ok": True}
+
+
 @app.get("/api/projects/{project_id}/workplan/week")
 def workplan_week(project_id: str):
     conn = db()

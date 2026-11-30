@@ -1,5 +1,5 @@
 import './App.css'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { get } from './api'
 import Overview from './pages/Overview'
 import PlanTravail from './pages/PlanTravail'
@@ -12,6 +12,7 @@ import Articles from './pages/Articles'
 import Pilotage from './pages/Pilotage'
 import Guide from './pages/Guide'
 import Settings from './pages/Settings'
+import MissionBanner from './components/MissionBanner'
 
 const NAV = [
   ['overview', 'Vue d\'ensemble'],
@@ -53,8 +54,15 @@ class ScreenErrorBoundary extends Component {
   }
 }
 
+/* navigation contextuelle — utilisable depuis n'importe quel ecran :
+   navTo('validations', { type: 'recommendation', ids: [8] }) */
+export function navTo(screen, focus = null) {
+  window.dispatchEvent(new CustomEvent('nav', { detail: focus ? { screen, focus } : screen }))
+}
+
 export default function App() {
   const [screen, setScreen] = useState('overview')
+  const [focus, setFocus] = useState(null)
   const [projects, setProjects] = useState([])
   const [project, setProject] = useState(null)
   const [error, setError] = useState(null)
@@ -70,10 +78,44 @@ export default function App() {
     get('/api/projects/vintalyze/timeseries')
       .then(d => d.series.length && setTs(d.series[d.series.length - 1].date))
       .catch(() => {})
-    // navigation interne declenchee depuis les contenus (guide, liens inter-ecrans)
-    const onNav = e => { if (e.detail) setScreen(e.detail) }
+    // navigation interne — accepte 'ecran' ou { screen, focus }
+    const onNav = e => {
+      if (!e.detail) return
+      if (typeof e.detail === 'string') {
+        setScreen(e.detail)
+        setFocus(null)
+      } else {
+        setScreen(e.detail.screen)
+        setFocus(e.detail.focus || null)
+      }
+    }
     window.addEventListener('nav', onNav)
     return () => window.removeEventListener('nav', onNav)
+  }, [])
+
+  // mise en evidence de l'element concerne apres rendu de l'ecran cible
+  useEffect(() => {
+    if (!focus || !focus.ids || !focus.ids.length) return
+    const timer = setTimeout(() => {
+      document.querySelectorAll('.focus-ring').forEach(el => el.classList.remove('focus-ring'))
+      for (const id of focus.ids) {
+        const el = document.querySelector(`[data-focus-type="${focus.type}"][data-focus-id="${id}"]`)
+        if (el) {
+          el.classList.add('focus-ring')
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+          // deplie automatiquement les details fermes de la carte
+          el.querySelectorAll('details:not([open])').forEach(d => { d.open = true })
+          if (el.tagName === 'DETAILS') el.open = true
+          break
+        }
+      }
+    }, 350)
+    return () => clearTimeout(timer)
+  }, [screen, focus])
+
+  const clearFocus = useCallback(() => {
+    setFocus(null)
+    document.querySelectorAll('.focus-ring').forEach(el => el.classList.remove('focus-ring'))
   }, [])
 
   if (error) return <div className="fatal">
@@ -81,7 +123,7 @@ export default function App() {
     <p>Lancer : <code>.venv/Scripts/python.exe -m uvicorn dashboard.backend.app:app --port 8765</code></p>
   </div>
 
-  const props = { project }
+  const props = { project, focus, clearFocus }
   const screens = {
     overview: <Overview {...props} />,
     plan: <PlanTravail {...props} />,
@@ -109,7 +151,7 @@ export default function App() {
         <nav>
           {NAV.map(([key, label]) => (
             <button key={key} className={screen === key ? 'active' : ''}
-              onClick={() => setScreen(key)}>{label}</button>
+              onClick={() => { setScreen(key); clearFocus() }}>{label}</button>
           ))}
         </nav>
         <footer>
@@ -117,9 +159,12 @@ export default function App() {
           {ts && <div className="freshness">données jusqu'au {ts}</div>}
         </footer>
       </aside>
-      <main>{project ? (
-        <ScreenErrorBoundary screenKey={screen}>{screens[screen]}</ScreenErrorBoundary>
-      ) : <p>chargement…</p>}</main>
+      <main>
+        {project && <MissionBanner project={project} screen={screen} />}
+        {project ? (
+          <ScreenErrorBoundary screenKey={screen}>{screens[screen]}</ScreenErrorBoundary>
+        ) : <p>chargement…</p>}
+      </main>
     </div>
   )
 }

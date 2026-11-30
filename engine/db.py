@@ -325,6 +325,16 @@ MIGRATIONS = {
         PRIMARY KEY (mission_id, step_id)
     );
     """,
+
+    7: """
+    CREATE TABLE IF NOT EXISTS workplan_state (
+        project_id TEXT PRIMARY KEY,
+        active_mission_id INTEGER,
+        guided INTEGER DEFAULT 0,
+        budget_minutes INTEGER DEFAULT 30,
+        updated_at TEXT
+    );
+    """,
 }
 
 # statuts canoniques du cycle de vie — cles techniques, libelles francais dans l'UI
