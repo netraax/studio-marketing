@@ -45,3 +45,17 @@ Si l'échec persiste : vérifier le panneau Agents > Customize / Subagents (Prev
 
 La préparation de modifications réelles du site (branche/diff) nécessitera l'accès au dépôt
 Vintalyze. Non nécessaire pour les phases 1-2. Signaler quand pertinent.
+
+## Mise à jour 2026-11-30 (fin de session phase 2)
+
+**BLOCAGE CRITIQUE confirmé** : credentials Google Search Console absents (tier -1).
+Conséquence : tout le pilotage quantifié (positions, clics, opportunités réelles,
+mesure d'impact) est impossible. Le moteur est prêt et testé en mode fixture —
+la connexion réelle est le seul déblocage nécessaire.
+
+Procédure de déblocage (au choix) :
+1. **Compte de service** (recommandé, serveur) : créer dans Google Cloud Console,
+   activer Search Console API, ajouter l'email du compte de service comme utilisateur
+   de la propriété sc-domain:vintalyze.fr (portée lecture suffit), déposer le JSON
+   dans ~/.config/claude-seo/credentials/ — voir adapters/claude_seo/auth-setup.md
+2. **OAuth** : google_auth.py --setup guidera (navigateur requis)
