@@ -460,3 +460,6 @@ td .delta { margin-left: 0; font-size: 11px; padding: 1px 7px; }
 .prod-line { display: flex; gap: 8px; align-items: baseline; font-size: 13px; }
 .prod-line.ok span:first-child { color: var(--lime); font-weight: 700; }
 .prod-line.ko span:first-child { color: #ff8a8a; font-weight: 700; }
+.wp-validate { background: transparent; border: 1.5px solid var(--lime); color: var(--lime); font-weight: 700; font-size: 14px; padding: 10px 18px; border-radius: 12px; cursor: pointer; margin-left: 10px; }
+.wp-validate:hover { background: rgba(194,247,133,.12); }
+.wp-hero-hint { margin-top: 8px; }

@@ -115,10 +115,20 @@ function MissionCard({ mission, onChanged, onIgnore, onPostpone, onActivate, isA
 }
 
 /* cartouche hero — UNE seule action principale, impossible de se tromper */
-function NextActionHero({ mission, onActivate }) {
+function NextActionHero({ mission, onValidated }) {
+  const [busy, setBusy] = useState(false)
   if (!mission) return null
   const next = mission.next_step
   const act = next && next.action
+
+  async function validateManual() {
+    setBusy(true)
+    await post(`/api/workplan/missions/${mission.id}/manual-step`, { step_id: next.id })
+    setBusy(false)
+    if (onValidated) onValidated()
+    window.dispatchEvent(new CustomEvent('workplan-changed'))
+  }
+
   return (
     <div className="wp-hero">
       <span className="wp-hero-kicker">votre prochaine action</span>
@@ -131,8 +141,15 @@ function NextActionHero({ mission, onActivate }) {
             {act.cta || 'commencer'} →
           </button>
         )}
-        {next && next.manual && !act && <span className="small dim">cette étape se fait ici même — ouvrez la mission ci-dessous</span>}
+        {next && next.manual && (
+          <button className="wp-validate" disabled={busy} onClick={validateManual}>
+            {busy ? 'validation…' : '✓ j’ai fait cette étape — la marquer comme vérifiée'}
+          </button>
+        )}
       </div>
+      {next && next.manual && act && act.screen && (
+        <p className="small dim wp-hero-hint">allez voir avec le bouton vert, puis revenez cliquer « j'ai fait cette étape » — ou cochez la case dans la mission ci-dessous</p>
+      )}
     </div>
   )
 }
@@ -293,7 +310,15 @@ export default function PlanTravail({ project }) {
         </div>
       ) : (
         <>
-          <NextActionHero mission={nextMission} onActivate={onActivate} />
+          <NextActionHero mission={nextMission} onActivate={onActivate} onValidated={load} />
+
+          {nextMission && (
+            <section className="wp-section">
+              <h4 className="wp-sec-title">mission active — cochez ici les étapes que vous faites vous-même</h4>
+              <MissionCard mission={nextMission} isActive={true} defaultOpen={true}
+                onChanged={load} onIgnore={onIgnore} onPostpone={onPostpone} onActivate={onActivate} />
+            </section>
+          )}
 
           {waiting.length > 0 && (
             <section className="wp-section">
