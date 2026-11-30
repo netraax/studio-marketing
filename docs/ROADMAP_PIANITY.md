@@ -91,6 +91,19 @@ pour voir les premières statistiques exploitables.
 
 (`rien-je-suis-riche.fr` est aussi non confirmé — même logique si un jour ce projet compte.)
 
+
+## Analyse des requêtes GSC — 2026-12-01 ~00:45 (étape 1 TERMINÉE)
+
+Accès GSC confirmé fonctionnel après ajout du compte de service. Enseignements clés (90 j) :
+- « pianity » = 576 imp / 52 clics / pos 2,7 — quasi tout le trafic est de marque (normal, jeune site)
+- **CLUSTER STRATÉGIQUE « alternatives »** : « flowkey alternative » 120 imp pos 18,
+  « simply piano alternative » pos 11, « flowkey/simply piano ou/vs » pos 27-35 —
+  demande réelle, intention commerciale forte, Pianity déjà classé mais page 2
+- **Première mission de contenu évidente** : pages comparatives honnêtes
+  (Pianity vs Flowkey / alternatives Simply Piano) dans les 5 langues —
+  cible : passer de pos ~15-20 à pos 5-8 sur ce cluster
+- Bruit : « pianity nft » (homonyme NFT), requêtes errantes — ignorer
+
 ## Étape 1 — Analyse en lecture seule (sans rien installer)
 
 - [ ] Relever l'URL publique exacte de Pianity (www ou non-www ? redirections ?)
