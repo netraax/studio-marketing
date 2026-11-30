@@ -1168,6 +1168,104 @@ def reactivate_workplan_mission(mission_id: int):
     return {"ok": True}
 
 
+# ---------- Pull Requests GitHub + verification production ----------
+from engine import github_sync as gh  # noqa: E402
+
+REPO = "netraax/Vintalyze"
+
+
+def _impl_row(conn, impl_id):
+    r = conn.execute("SELECT * FROM implementations WHERE id=?", (impl_id,)).fetchone()
+    if not r:
+        raise HTTPException(404, "implementation inconnue")
+    return r
+
+
+@app.post("/api/implementations/{impl_id}/pr/create")
+def create_pull_request(impl_id: int):
+    conn = db()
+    impl = _impl_row(conn, impl_id)
+    if impl["status"] != "push_effectue":
+        conn.close()
+        raise HTTPException(400, f"la branche doit etre poussee d'abord (statut : {impl['status']})")
+    recs = conn.execute("SELECT r.id, r.title FROM implementation_recs ir JOIN recommendations r ON r.id=ir.recommendation_id WHERE ir.implementation_id=?", (impl_id,)).fetchall()
+    titles = chr(10).join(f"- #{r['id']} {r['title']}" for r in recs)
+    body = ("Implementation SEO generee par le Marketing Studio." + chr(10) + chr(10)
+            + "Recommandations traitees :" + chr(10) + titles + chr(10) + chr(10)
+            + "Diff relu, commit et push autorises par l'utilisateur.")
+    res = gh.create_pr(REPO, impl["branch"], "master", f"seo: implementation #{impl_id}", body)
+    if res.get("ok"):
+        conn.execute("UPDATE implementations SET pr_number=?, pr_url=? WHERE id=?", (res["number"], res["url"], impl_id))
+        conn.commit()
+    conn.close()
+    return res
+
+
+@app.get("/api/implementations/{impl_id}/pr/status")
+def pull_request_status(impl_id: int):
+    conn = db()
+    impl = _impl_row(conn, impl_id)
+    number = impl["pr_number"]
+    if not number:
+        found = gh.find_open_pr(REPO, impl["branch"])
+        if found:
+            number = found["number"]
+            conn.execute("UPDATE implementations SET pr_number=?, pr_url=? WHERE id=?", (number, found["url"], impl_id))
+            conn.commit()
+    conn.close()
+    if not number:
+        return {"ok": True, "exists": False}
+    st = gh.pr_status(REPO, number)
+    st["exists"] = True
+    return st
+
+
+class MergeInput(BaseModel):
+    confirm: bool = False
+
+
+@app.post("/api/implementations/{impl_id}/pr/merge")
+def merge_pull_request(impl_id: int, inp: MergeInput):
+    """Fusion REELLE dans master — exige confirm=true explicite."""
+    if not inp.confirm:
+        raise HTTPException(400, "confirmation explicite requise (confirm=true)")
+    conn = db()
+    impl = _impl_row(conn, impl_id)
+    number = impl["pr_number"]
+    conn.close()
+    if not number:
+        raise HTTPException(400, "aucune PR creee pour cette implementation")
+    return gh.merge_pr(REPO, number)
+
+
+@app.get("/api/implementations/{impl_id}/production-check")
+def production_check(impl_id: int):
+    """Verification REELLE sur le site en production."""
+    import urllib.request as ur
+    import re as _re
+    conn = db()
+    _impl_row(conn, impl_id)
+    recs = conn.execute("SELECT r.id, r.title FROM implementation_recs ir JOIN recommendations r ON r.id=ir.recommendation_id WHERE ir.implementation_id=?", (impl_id,)).fetchall()
+    conn.close()
+    results = []
+    for r in recs:
+        url = "https://www.vintalyze.fr/"
+        try:
+            html = ur.urlopen(ur.Request(url, headers={"User-Agent": "marketing-studio-check"}), timeout=15).read().decode("utf-8", "ignore")
+            h1_count = len(_re.findall(r"<h1[\s>]", html, _re.I))
+            ev = {"url": url, "h1_count": h1_count, "http_ok": True}
+            if "h1" in (r["title"] or "").lower():
+                ev["fix_verified"] = h1_count == 1
+                ev["explanation"] = f"{h1_count} balise(s) <h1> sur la page en ligne — attendu : 1"
+            else:
+                ev["fix_verified"] = None
+                ev["explanation"] = "page joignable — controle visuel requis pour ce type de correction"
+            results.append({"rec_id": r["id"], **ev})
+        except Exception as e:
+            results.append({"rec_id": r["id"], "http_ok": False, "fix_verified": None, "explanation": f"site injoignable : {str(e)[:100]}"})
+    return {"ok": True, "results": results, "checked_at": datetime.now(timezone.utc).isoformat()}
+
+
 @app.get("/api/implementations")
 def list_implementations(project_id: str):
     conn = db()

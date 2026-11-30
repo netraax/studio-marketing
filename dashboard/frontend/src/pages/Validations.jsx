@@ -153,6 +153,35 @@ function ImplementationCard({ impl, onRefresh }) {
               }
             }}>confirmer la mise en production</button>
         )}
+      
+        <div className="impl-pr-row">
+          {impl.status === 'push_effectue' && (
+            <button className="ok" onClick={async () => {
+              const r = await post(`/api/implementations/${impl.id}/pr/create`, {})
+              if (r.ok) { alert('pull request créée : ' + r.url); onRefresh() } else alert('échec : ' + (r.error || '?'))
+            }}>créer la pull request</button>
+          )}
+          <button className="wp-mini-btn" onClick={async () => {
+            const r = await get(`/api/implementations/${impl.id}/pr/status`)
+            if (!r.exists) alert('aucune pull request pour cette branche')
+            else alert(`PR #${r.number} — ${r.state}${r.merged ? ' (fusionnée)' : ''}
+conflits : ${r.mergeable === false ? 'OUI' : 'non'}
+contrôles : ${(r.checks || []).map(c => c.name + '=' + (c.conclusion || c.status)).join(', ') || 'aucun'}`)
+          }}>statut PR</button>
+          <button className="wp-mini-btn" onClick={async () => {
+            const r = await get(`/api/implementations/${impl.id}/production-check`)
+            const lines = (r.results || []).map(x => x.explanation + (x.fix_verified === true ? ' — VÉRIFIÉ ✓' : x.fix_verified === false ? ' — PAS ENCORE EN LIGNE' : ''))
+            alert(lines.join(String.fromCharCode(10)) || 'aucun résultat')
+          }}>vérifier en production</button>
+          {impl.pr_number && (
+            <button className="ko" onClick={async () => {
+              if (!window.confirm('FUSION RÉELLE dans master sur GitHub — irréversible. Confirmez-vous ?')) return
+              const r = await post(`/api/implementations/${impl.id}/pr/merge`, { confirm: true })
+              alert(r.ok ? 'fusion effectuée dans master ✓' : 'échec fusion : ' + (r.error || '?'))
+              onRefresh()
+            }}>autoriser la fusion dans master</button>
+          )}
+        </div>
       </div>
       {diff && (
         <pre className="diff-view">{diff.diff || '(aucune modification non commitée dans le worktree)'}</pre>

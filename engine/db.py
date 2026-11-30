@@ -335,6 +335,7 @@ MIGRATIONS = {
         updated_at TEXT
     );
     """,
+
 }
 
 # statuts canoniques du cycle de vie — cles techniques, libelles francais dans l'UI
@@ -413,6 +414,20 @@ def migrate(conn: sqlite3.Connection) -> int:
     return row["v"] or 0
 
 
+def _ensure_column(conn, table, column, decl):
+    cols = [r[1] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()]
+    if column not in cols:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
+        conn.commit()
+
+
+def ensure_columns(conn):
+    """Ajouts de colonnes idempotents — contrairement aux migrations scriptees."""
+    _ensure_column(conn, "implementations", "pr_number", "INTEGER")
+    _ensure_column(conn, "implementations", "pr_url", "TEXT")
+
+
+
 def upsert_project(conn: sqlite3.Connection, config: dict) -> None:
     conn.execute(
         """INSERT INTO projects (project_id, name, site_url, gsc_property, market, language, config_json, created_at)
@@ -482,6 +497,7 @@ def insert_gsc_rows(conn: sqlite3.Connection, project_id: str, collected_at: str
 def get_connection(db_path: Path | None = None) -> sqlite3.Connection:
     conn = connect(db_path)
     migrate(conn)
+    ensure_columns(conn)
     return conn
 
 

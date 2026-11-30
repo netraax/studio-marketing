@@ -38,6 +38,7 @@ CONTEXTE : les recommandations suivantes ont ete approuvees par l'utilisateur.
 OBJECTIFS BUSINESS DU PROJET : {objectives or 'croissance organique du trafic qualifie'}
 
 ENVIRONNEMENT DE TRAVAIL — REGLES STRICTES :
+- NE crée PAS de fichier de documentation/rapport (SEO-IMPLEMENTATION.md ou similaire) dans le projet cible — les rapports restent dans le Marketing Studio.
 1. Tu travailles EXCLUSIVEMENT dans le worktree isole : {worktree_path}
    (branche {branch}, basee sur {base_branch}). N'ecris AUCUN fichier en dehors.
 2. NE TOUCHE JAMAIS a la copie personnelle du developpeur (elle contient du travail non commite).
