@@ -9,6 +9,7 @@ import Opportunities from './pages/Opportunities'
 import Validations from './pages/Validations'
 import Articles from './pages/Articles'
 import Pilotage from './pages/Pilotage'
+import Guide from './pages/Guide'
 
 const NAV = [
   ['overview', 'Vue d\'ensemble'],
@@ -19,6 +20,7 @@ const NAV = [
   ['missions', 'Missions'],
   ['pilotage', 'Pilotage Devin'],
   ['articles', 'Articles'],
+  ['guide', 'Guide d\'utilisation'],
 ]
 
 export default function App() {
@@ -55,6 +57,7 @@ export default function App() {
     missions: <Missions {...props} />,
     articles: <Articles {...props} />,
     pilotage: <Pilotage {...props} />,
+    guide: <Guide />,
   }
 
   return (

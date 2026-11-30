@@ -1,0 +1,343 @@
+// Guide d'utilisation — tutoriel complet, aligné sur les fonctionnalités RÉELLES du studio.
+// Tout ce qui est décrit ici existe et fonctionne dans le dashboard actuel.
+
+function Box({ type, title, children }) {
+  // types: info (violet), action (lime), warning (ambre), manual (rouge = opération manuelle)
+  return (
+    <div className={`gbox gbox-${type}`}>
+      <strong>{title}</strong>
+      <div>{children}</div>
+    </div>
+  )
+}
+
+function Steps({ items }) {
+  return (
+    <ol className="gsteps">
+      {items.map((it, i) => (
+        <li key={i}><span className="gnum">{i + 1}</span><div>{it}</div></li>
+      ))}
+    </ol>
+  )
+}
+
+function Section({ title, children, open = false }) {
+  return (
+    <details className="gsection" open={open}>
+      <summary>{title}</summary>
+      <div className="gcontent">{children}</div>
+    </details>
+  )
+}
+
+export default function Guide() {
+  return (
+    <div className="guide">
+      <h2>Guide d'utilisation</h2>
+      <p className="note">
+        Ce tutoriel vous rend autonome sur le Marketing Studio. Chaque section correspond à des
+        fonctionnalités <em>réellement disponibles</em> dans le dashboard. Légende des encadrés :
+      </p>
+      <div className="glegend">
+        <span className="gbox gbox-info">info — explication</span>
+        <span className="gbox gbox-action">automatique — le studio le fait</span>
+        <span className="gbox gbox-manual">manuel — vous le faites</span>
+        <span className="gbox gbox-warning">attention — piège fréquent</span>
+      </div>
+
+      {/* ============================= 1. VUE D'ENSEMBLE ============================= */}
+      <Section title="1. Comment fonctionne le studio — la version 30 secondes" open>
+        <p>
+          Le Marketing Studio est un outil <strong>local</strong> qui pilote le référencement (SEO)
+          de vos sites. Il fonctionne en trois couches :
+        </p>
+        <Steps items={[
+          <>Les <strong>données réelles</strong> : Google Search Console mesure en permanence combien de fois
+            votre site apparaît dans Google (impressions), est cliqué (clics), et à quelle position. Ces chiffres
+            arrivent dans le studio avec environ 3 jours de retard — c'est Google, pas nous.</>,
+          <>Le <strong>moteur Python</strong> : il collecte ces données, les stocke dans une base locale (SQLite),
+            détecte les problèmes techniques de vos pages et calcule quelles requêtes offrent le plus
+            d'opportunités de progression.</>,
+          <>Les <strong>missions Devin</strong> : vous lancez des missions depuis l'écran « Pilotage Devin ».
+            Un agent Devin se connecte alors, utilise les données et les outils du studio, et produit analyses,
+            rapports et recommandations. <em>Vous</em> décidez ensuite ce qui sera appliqué — rien n'est publié
+            sans votre validation.</>,
+        ]} />
+        <Box type="warning" title="La règle d'or du studio">
+          Le studio ne publie <strong>jamais</strong> rien tout seul : ni modification de site, ni article,
+          ni déploiement. Il prépare, mesure et recommande. Vous validez. C'est voulu — c'est ce qui
+          garantit qu'aucune erreur automatique ne peut casser votre site.
+        </Box>
+        <Box type="info" title="Les écrans, un par un">
+          <ul className="glist">
+            <li><strong>Vue d'ensemble</strong> — les chiffres clés : clics, impressions, CTR, position sur 7, 28 et 90 jours, plus la courbe quotidienne. C'est votre tableau de bord météo.</li>
+            <li><strong>Mots-clés</strong> — toutes les requêtes Google qui affichent votre site, avec leurs performances. Le badge ⚠ signale une cannibalisation (plusieurs de vos pages se concurrencent sur la même requête — mauvais signe).</li>
+            <li><strong>Pages</strong> — les performances par page de votre site. Les lignes surlignées = beaucoup d'impressions mais presque pas de clics (gros potentiel gâché).</li>
+            <li><strong>Opportunités</strong> — les requêtes où vous pouvez progresser le plus vite, classées par score.</li>
+            <li><strong>Validations</strong> — les actions proposées en attente de votre décision. C'est votre file de travail.</li>
+            <li><strong>Missions</strong> — l'historique technique des cycles du moteur.</li>
+            <li><strong>Pilotage Devin</strong> — le centre de commandement : lancez les missions, suivez-les en direct, gérez les permissions.</li>
+            <li><strong>Articles</strong> — les articles proposés par les analyses, avec leur statut.</li>
+          </ul>
+        </Box>
+      </Section>
+
+      {/* ============================= 2. LES 10 MISSIONS ============================= */}
+      <Section title="2. Les 10 types de missions — utilité et moment de lancement">
+        <p>
+          Une mission = un agent Devin qui travaille pour vous sur une tâche précise, en utilisant les
+          données réelles du studio. Voici quand lancer chacune :
+        </p>
+        <table>
+          <thead><tr><th>Mission</th><th>Ce qu'elle produit</th><th>Quand la lancer</th></tr></thead>
+          <tbody>
+            <tr><td><strong>Cycle SEO complet</strong></td><td>Analyse totale : données GSC, audit, concurrents, opportunités, recommandations priorisées + rapport</td><td>Une fois par semaine — c'est votre rendez-vous principal</td></tr>
+            <tr><td><strong>Audit technique</strong></td><td>Contrôle des pages : titles, metas, structure, images, schema.org, sitemap…</td><td>Après chaque modification du site, ou une fois par mois</td></tr>
+            <tr><td><strong>Actualisation GSC</strong></td><td>Recharge les dernières données Google dans le studio</td><td>Avant toute session de travail — coût quasi nul, très rapide</td></tr>
+            <tr><td><strong>Analyse concurrentielle</strong></td><td>Qui ranke sur vos requêtes cibles, avec quels angles, quels contenus vous manquent</td><td>Une fois par mois, ou avant de créer du contenu</td></tr>
+            <tr><td><strong>Recherche d'opportunités</strong></td><td>Recalcule et classe les opportunités sur les données fraîches</td><td>Après une actualisation GSC</td></tr>
+            <tr><td><strong>Création d'un article</strong></td><td>Un brief complet : requête cible, plan, angles différenciants, preuves</td><td>Quand une opportunité validée exige un nouveau contenu</td></tr>
+            <tr><td><strong>Optimisation d'une page</strong></td><td>Propositions concrètes (titre, meta, contenu) pour la page au plus fort potentiel</td><td>Quand une page a beaucoup d'impressions mais peu de clics</td></tr>
+            <tr><td><strong>Analyse après modification</strong></td><td>Comparaison avant/après des performances, avec les précautions d'interprétation</td><td>2 à 4 semaines après une mise en production</td></tr>
+            <tr><td><strong>Rapport hebdomadaire</strong></td><td>La synthèse de la semaine : évolutions, décisions en attente, priorités</td><td>Chaque fin de semaine</td></tr>
+            <tr><td><strong>Mission personnalisée</strong></td><td>Ce que vous demandez en langage libre</td><td>Pour tout besoin non couvert ci-dessus</td></tr>
+          </tbody>
+        </table>
+        <Box type="action" title="Enchaînement type recommandé">
+          Actualisation GSC → Recherche d'opportunités → puis selon les résultats : Optimisation de page
+          ou Création d'article. Les trois premières se lancent en 2 minutes et orientent toute la suite.
+        </Box>
+      </Section>
+
+      {/* ============================= 3. MODELE ET REFLEXION ============================= */}
+      <Section title="3. Choisir le modèle IA et le niveau de réflexion">
+        <p>Dans « Pilotage Devin », deux réglages avant chaque mission :</p>
+        <Box type="info" title="Le modèle">
+          <ul className="glist">
+            <li><strong>défaut CLI</strong> — laissez ce choix au début. C'est la configuration recommandée par Devin, adaptée automatiquement.</li>
+            <li><strong>swe-2-high / swe-2-1-medium</strong> — les modèles maison de Devin, excellents en travail de code et d'analyse structurée.</li>
+            <li><strong>claude-opus-5-5 / claude-fable-5-2</strong> — très forts en rédaction et nuance éditoriale : utiles pour les articles.</li>
+            <li><strong>gpt-6-2-astra</strong> — alternative polyvalente.</li>
+            <li><strong>swe-2-flash</strong> — le plus rapide et économique : suffisant pour l'actualisation GSC ou les petites missions.</li>
+          </ul>
+        </Box>
+        <Box type="info" title="Le niveau de réflexion">
+          <ul className="glist">
+            <li><strong>medium</strong> — missions simples et rapides (actualisation, rapports).</li>
+            <li><strong>high</strong> — le bon défaut pour les analyses SEO et les optimisations.</li>
+            <li><strong>max</strong> — réservé aux problèmes vraiment complexes (stratégie de contenu complète, debugging difficile). Plus lent et plus coûteux.</li>
+          </ul>
+        </Box>
+        <Box type="action" title="Règle simple">
+          Au début, ne touchez à rien : « défaut CLI » convient à tout. Ne changez que si une mission
+          vous semble trop superficielle (montez en high/max) ou trop lente pour une tâche simple
+          (descendez vers flash/medium).
+        </Box>
+      </Section>
+
+      {/* ============================= 4. SUIVRE UNE MISSION ============================= */}
+      <Section title="4. Suivre une mission et gérer les permissions">
+        <Steps items={[
+          <>Dans « Pilotage Devin », choisissez le type de mission, puis cliquez <strong>« lancer la mission réelle »</strong>. L'écran de suivi s'ouvre.</>,
+          <>La console noire affiche en direct : la <em>réflexion</em> de l'agent (gris italique), ses <em>messages</em> (violet), et les <em>outils</em> qu'il exécute (cyan) — scripts, lectures de fichiers, recherches.</>,
+          <>En haut : le statut (running, completed, failed…), la durée réelle, et les tokens consommés quand la mission se termine.</>,
+        ]} />
+        <Box type="manual" title="Les demandes de permission — c'est vous qui décidez">
+          <p>
+            Quand Devin veut utiliser un outil qui agit (exécuter un script, écrire un fichier), la mission
+            se met en pause et un encadré jaune apparaît : <strong>« Devin demande une autorisation humaine »</strong>.
+            Vous voyez exactement quel outil est concerné, et vous choisissez :
+          </p>
+          <ul className="glist">
+            <li><strong>Allow</strong> — autoriser cette fois seulement.</li>
+            <li><strong>Yes, allow … (this session)</strong> — autoriser cet outil pour toute la mission. C'est le choix pratique pour les scripts Python du studio.</li>
+            <li><strong>Reject</strong> — refuser. La mission continue mais l'agent devra contourner ou s'arrêter.</li>
+          </ul>
+          <p>
+            Une mission en mode <em>accept-edits</em> peut demander plusieurs permissions (une par nouvel outil) :
+            c'est normal, c'est le contrôle voulu. En mode <em>plan</em>, aucune permission n'est demandée mais
+            l'agent ne peut rien écrire — il analyse seulement.
+          </p>
+        </Box>
+        <Box type="warning" title="Le bouton annuler">
+          Il arrête la mission immédiatement. Utile si l'agent part dans une mauvaise direction —
+          vous relancez ensuite avec un prompt plus précis. Les travaux déjà sauvegardés dans
+          <code>reports/</code> ne sont pas perdus.
+        </Box>
+      </Section>
+
+      {/* ============================= 5. VALIDATIONS ============================= */}
+      <Section title="5. Consulter, approuver ou refuser les recommandations">
+        <p>
+          Les missions produisent des <strong>recommandations</strong> : actions concrètes proposées
+          (corriger un title, créer un sitemap, écrire un article…). Elles arrivent toutes dans l'écran
+          « Validations » avec le statut <span className="badge pending">pending</span>.
+        </p>
+        <Steps items={[
+          <>Lisez chaque carte : la priorité (haute/moyenne/basse), le titre, et surtout le détail qui contient les <strong>preuves chiffrées</strong> (ex : « 139 impressions / 1 clic mesurés »).</>,
+          <>Trois choix : <strong>approuver</strong> (vous acceptez l'idée — elle passe dans votre liste de travail), <strong>rejeter</strong> (elle est archivée), ou ne rien faire (elle attend).</>,
+          <>Erreur de clic ? Les éléments décidés en bas de page peuvent être <em>remis en attente</em>.</>,
+        ]} />
+        <Box type="manual" title="Distinction capitale">
+          <strong>Approuver une recommandation ne fait RIEN d'automatique.</strong> Cela signifie seulement
+          « oui, cette action mérite d'être faite ». La mise en œuvre — modifier le site, écrire l'article,
+          déployer — est une étape séparée, toujours manuelle ou explicitement lancée par vous.
+          Inversement, autoriser un outil pendant une mission (permission) ne vaut pas non plus
+          autorisation de publier quoi que ce soit sur Internet.
+        </Box>
+      </Section>
+
+      {/* ============================= 6. DEVIN ET LE CODE VINTALYZE ============================= */}
+      <Section title="6. Comment Devin peut intervenir sur le code source de Vintalyze">
+        <Box type="info" title="Le prérequis">
+          Devin ne peut travailler que sur du code <strong>présent sur votre machine</strong>.
+          Pour qu'il modifie le site Vintalyze, le dépôt du site doit être cloné localement
+          (par exemple <code>C:\Users\Dils\Desktop\Vintalyze</code> si c'est le cas chez vous)
+          — ou au minimum accessible dans un dossier que vous indiquez.
+        </Box>
+        <Steps items={[
+          <>Vérifiez que le code du site est sur votre machine. Si le site est sur GitHub : <code>git clone</code> du dépôt dans un dossier local (opération manuelle, une seule fois).</>,
+          <>Lancez une <strong>mission personnalisée</strong> avec un prompt précis, par exemple :
+            <div className="gcode">« Dans le dossier C:\Users\Dils\Desktop\Vintalyze, crée une branche seo-canonicals et ajoute une balise canonical sur toutes les pages. Ne commit rien, montre-moi le diff. »</div></>,
+          <>Suivez la mission : l'agent travaille dans le dossier du site. Chaque outil d'écriture demande votre permission — vous gardez la main à chaque fichier.</>,
+          <>À la fin, l'agent vous montre exactement ce qu'il a modifié. <strong>Rien n'est commité, rien n'est poussé, rien n'est déployé.</strong></>,
+        ]} />
+        <Box type="warning" title="Toujours en branche, jamais en direct">
+          Exigez systématiquement une branche dédiée dans vos prompts (ex: <code>seo/xxx</code>).
+          Ainsi même si quelque chose se passait mal, la branche principale du site reste intacte —
+          il suffit de supprimer la branche.
+        </Box>
+      </Section>
+
+      {/* ============================= 7. GIT / PRODUCTION ============================= */}
+      <Section title="7. Vérifier, tester, commiter, pousser, mettre en production">
+        <p>
+          C'est la chaîne qui mène du « Devin a modifié des fichiers » à « c'est en ligne ».
+          <strong> Chaque étape est manuelle ou explicitement lancée par vous</strong> — le studio
+          ne la déclenche jamais seul.
+        </p>
+        <Steps items={[
+          <><strong>Vérifier visuellement</strong> — ouvrez les fichiers modifiés (Devin vous indique lesquels). Relisez les changements de contenu : titres, metas, textes.</>,
+          <><strong>Tester en local</strong> — si le site peut tourner en local (ex : <code>npm run dev</code>), lancez-le et vérifiez les pages modifiées dans le navigateur. Pour un site statique, ouvrez simplement la page.</>,
+          <><strong>Tester avec l'audit du studio</strong> — relancez une mission « Audit technique » : les problèmes corrigés doivent avoir disparu des résultats.</>,
+          <><strong>Commit</strong> — manuel, ou par mission personnalisée : « commit ces changements sur la branche seo/xxx avec un message descriptif ».</>,
+          <><strong>Push GitHub</strong> — manuel (<code>git push</code> ou GitHub Desktop) ou explicitement demandé dans une mission. Le push part vers GitHub, pas vers le site en production.</>,
+          <><strong>Mise en production</strong> — dépend de votre hébergement : certains hébergeurs (Vercel, Netlify, Railway) déploient automatiquement depuis GitHub après le push ; d'autres exigent un déploiement manuel (FTP, SSH, panneau d'admin). C'est VOTRE action, jamais celle du studio.</>,
+        ]} />
+        <Box type="manual" title="Ce qui est automatique vs manuel — le tableau honnête">
+          <table>
+            <thead><tr><th>Opération</th><th>Qui le fait</th></tr></thead>
+            <tbody>
+              <tr><td>Analyser, mesurer, recommander</td><td className="dim">automatique (missions)</td></tr>
+              <tr><td>Modifier des fichiers locaux (après permissions)</td><td className="dim">Devin, si vous lancez la mission</td></tr>
+              <tr><td>Tester en local</td><td>vous (ou mission explicite)</td></tr>
+              <tr><td>Commit / push GitHub</td><td>vous, ou mission explicite</td></tr>
+              <tr><td>Déploiement en production</td><td><strong>vous, toujours</strong> (ou votre hébergeur via GitHub)</td></tr>
+            </tbody>
+          </table>
+        </Box>
+      </Section>
+
+      {/* ============================= 8. ARTICLES SEO ============================= */}
+      <Section title="8. Rédiger, valider et publier un article SEO">
+        <Steps items={[
+          <><strong>Le brief</strong> — lancez « Création d'un article ». La mission produit un brief dans <code>reports/vintalyze/&lt;date&gt;/BRIEF-…md</code> : requête cible justifiée par les données, plan détaillé, angles différenciants face à ce qui ranke déjà.</>,
+          <><strong>La validation du brief</strong> — lisez-le. La requête cible vous semble-t-elle bonne pour le business ? Si oui, passez à la rédaction ; sinon, rejetez et relancez avec des précisions.</>,
+          <><strong>La rédaction</strong> — mission personnalisée : « Rédige l'article complet selon le brief BRIEF-xxx.md, en français, orienté vendeurs Vinted professionnels, sans statistiques inventées ». Pour les articles, le modèle claude-opus ou fable donne souvent le meilleur style.</>,
+          <><strong>La relecture humaine</strong> — indispensable. Vérifiez chaque affirmation factuelle sur votre produit. Devin écrit bien, mais vous seul connaissez vos vraies fonctionnalités et chiffres.</>,
+          <><strong>La publication</strong> — manuelle : copiez l'article dans votre CMS/site, ou demandez une mission qui l'intègre au code du site en branche (voir section 6-7). L'écran « Articles » du studio suit les propositions et leur statut.</>,
+        ]} />
+        <Box type="warning" title="Interdits éditoriaux du studio">
+          Jamais de faux témoignages, jamais de statistiques inventées, jamais de « n°1 garanti ».
+          Google détecte et pénalise ces pratiques — et elles sont contraires aux règles du studio.
+        </Box>
+      </Section>
+
+      {/* ============================= 9. MESURE ============================= */}
+      <Section title="9. Mesurer les résultats après mise en ligne">
+        <Steps items={[
+          <><strong>Patience obligatoire</strong> — Google met de quelques jours à quelques semaines pour réévaluer une page. Aucune mesure sérieuse n'est possible avant 2 semaines minimum, 4 semaines idéalement.</>,
+          <><strong>Lancez « Analyse après modification »</strong> — la mission compare les performances avant/après sur des périodes homogènes (28 jours contre 28 jours).</>,
+          <><strong>Interprétez avec prudence</strong> — les rapports du studio rappellent toujours : une hausse après votre modification n'est pas une preuve qu'elle en est la cause (saisonnalité, actualité, concurrence…). Les <em>clics</em> sont la métrique la plus fiable.</>,
+        ]} />
+        <Box type="info" title="Lire les chiffres sans se tromper">
+          <ul className="glist">
+            <li><strong>Position</strong> = moyenne sur la période, pas le rang actuel en direct.</li>
+            <li><strong>CTR</strong> = clics ÷ impressions. Un CTR qui monte avec une position stable = votre titre/meta attire plus. Bon signe.</li>
+            <li><strong>Impressions en hausse</strong> = Google vous montre plus souvent — votre contenu gagne en pertinence perçue.</li>
+            <li>Les données GSC ont ~3 jours de retard : ne comparez jamais une période qui inclut les 3 derniers jours.</li>
+          </ul>
+        </Box>
+      </Section>
+
+      {/* ============================= 10. ROUTINE ============================= */}
+      <Section title="10. La routine SEO — quotidien, hebdo, mensuel">
+        <Box type="action" title="Chaque jour de travail SEO (5 minutes)">
+          <ul className="glist">
+            <li>Ouvrir « Validations » : traiter les recommandations en attente (approuver/rejeter).</li>
+            <li>Regarder « Vue d'ensemble » : rien d'anormal ? (chute brutale = alerte)</li>
+          </ul>
+        </Box>
+        <Box type="action" title="Chaque semaine (30-60 minutes) — LE rendez-vous principal">
+          <Steps items={[
+            <>Mission « Actualisation GSC » (2 min, données fraîches).</>,
+            <>Mission « Cycle SEO complet » — le rapport produit oriente votre semaine.</>,
+            <>Traiter les nouvelles recommandations dans « Validations ».</>,
+            <>Choisir UNE action prioritaire de la semaine (une optimisation de page OU un article) — mieux vaut une action bien faite que cinq ébauchées.</>,
+            <>Mission « Rapport hebdomadaire » en fin de semaine pour consolider.</>,
+          ]} />
+        </Box>
+        <Box type="action" title="Chaque mois (2 heures)">
+          <ul className="glist">
+            <li>Mission « Analyse concurrentielle » : les concurrents bougent-ils ?</li>
+            <li>Mission « Audit technique » complet.</li>
+            <li>Mission « Analyse après modification » pour chaque changement déployé le mois précédent.</li>
+            <li>Bilan : quelles actions ont produit des résultats mesurés ? Le studio garde tout l'historique en base pour ces comparaisons.</li>
+          </ul>
+        </Box>
+      </Section>
+
+      {/* ============================= 11. EXEMPLE COMPLET ============================= */}
+      <Section title="11. Exemple réel de bout en bout — l'opportunité « vinted crm »">
+        <p>
+          Voici, avec les vrais chiffres de Vintalyze mesurés par le studio, ce à quoi ressemble
+          un cycle complet de la détection à la mesure :
+        </p>
+        <Steps items={[
+          <><strong>Détection (lundi, 5 min)</strong> — après une actualisation GSC, l'écran Opportunités montre :
+            « <em>vinted crm</em> — position 7.4, <strong>131 impressions, 0 clic</strong> en 28 jours ».
+            Traduction : Google vous montre en page 1 pour cette requête commerciale… et personne ne clique.</>,
+          <><strong>Validation (lundi, 2 min)</strong> — dans « Validations », la recommandation « Aligner la page
+            sur l'intention CRM » est proposée avec ces preuves. Vous l'<strong>approuvez</strong> : le sujet est
+            exactement votre cible business.</>,
+          <><strong>Diagnostic (lundi, 15 min)</strong> — mission « Optimisation d'une page ». Devin analyse la page
+            qui ranke et constate (exemple typique) : le titre ne contient pas le mot « CRM », la meta description
+            est générique. Il produit dans <code>reports/…/OPTIMISATION-….md</code> les propositions : nouveau titre
+            « CRM Vinted : suivi clients, ventes et marges — Vintalyze », nouvelle meta de 150 caractères, ajustements de contenu.</>,
+          <><strong>Mise en œuvre (mardi, 30 min)</strong> — mission personnalisée : « applique les propositions de
+            OPTIMISATION-xxx.md dans le dossier du site, sur une branche seo/crm-title ». Vous accordez les
+            permissions d'écriture, vérifiez le diff, testez la page en local.</>,
+          <><strong>Publication (mardi, 10 min) — manuelle</strong> — vous commitez, pushez sur GitHub, et le
+            déploiement part (selon votre hébergeur). Le studio n'a touché à rien en ligne : tout est passé
+            par vos mains.</>,
+          <><strong>Mesure (4 semaines plus tard)</strong> — mission « Analyse après modification ». Le rapport
+            compare : clics sur la requête « vinted crm » avant (0) / après. Même un passage à 3-4 clics par
+            28 jours serait un succès mesurable — et le studio l'attribuera avec la prudence requise
+            (« corrélation, pas preuve causale absolue »).</>,
+        ]} />
+        <Box type="info" title="Ce que cet exemple illustre">
+          Le studio fait le travail de détective et de préparation (mesures, diagnostics, propositions
+          chiffrées) ; vous gardez toutes les décisions et toutes les actions irréversibles. C'est
+          exactement la division du travail pour laquelle il a été conçu.
+        </Box>
+      </Section>
+
+      <div className="gfooter">
+        <p>
+          Ce guide couvre l'intégralité des fonctionnalités actuelles du studio. Si une mission échoue,
+          l'erreur exacte est affichée dans le suivi — elle n'est jamais maquillée en succès. Bon pilotage !
+        </p>
+      </div>
+    </div>
+  )
+}

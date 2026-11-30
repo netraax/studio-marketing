@@ -128,3 +128,50 @@ textarea { width: 100%; max-width: 790px; margin-bottom: 10px; }
 ::-webkit-scrollbar { width: 9px; height: 9px; }
 ::-webkit-scrollbar-track { background: var(--bg); }
 ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 5px; }
+
+/* ---------- Guide d'utilisation ---------- */
+.guide { max-width: 900px; }
+.guide .note { margin-bottom: 14px; }
+.glegend { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 22px; }
+.glegend .gbox { margin: 0; padding: 5px 12px; font-size: 11.5px; display: inline-block; }
+
+.gsection { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; margin-bottom: 12px; }
+.gsection summary { cursor: pointer; padding: 15px 20px; font-size: 15px; font-weight: 700; color: var(--text); list-style: none; display: flex; align-items: center; gap: 10px; user-select: none; }
+.gsection summary::-webkit-details-marker { display: none; }
+.gsection summary::before { content: "+"; color: var(--lime); font-size: 18px; font-weight: 800; width: 16px; flex-shrink: 0; }
+.gsection[open] summary::before { content: "–"; }
+.gsection summary:hover { color: var(--lime); }
+.gcontent { padding: 4px 22px 20px; border-top: 1px solid #232837; }
+.gcontent p { font-size: 13.5px; color: var(--text-dim); line-height: 1.6; }
+.gcontent table { margin: 10px 0; }
+.gcontent strong { color: var(--text); }
+.gcontent code { background: var(--surface-2); padding: 2px 7px; border-radius: 5px; color: var(--lime); font-size: 12.5px; }
+.gcontent em { color: var(--purple-soft); font-style: normal; }
+.gcontent ul.glist { margin: 8px 0; padding-left: 20px; }
+.gcontent ul.glist li { font-size: 13.5px; color: var(--text-dim); line-height: 1.6; margin-bottom: 6px; }
+
+/* etapes numerotees */
+.gsteps { list-style: none; padding: 0; margin: 14px 0; }
+.gsteps li { display: flex; gap: 14px; margin-bottom: 14px; align-items: flex-start; }
+.gnum { flex-shrink: 0; width: 26px; height: 26px; border-radius: 50%; background: var(--purple-bg); color: var(--purple-soft); font-weight: 800; font-size: 13px; display: flex; align-items: center; justify-content: center; margin-top: 1px; }
+.gsteps li > div { font-size: 13.5px; color: var(--text-dim); line-height: 1.6; padding-top: 3px; }
+
+/* encadres */
+.gbox { border-radius: 10px; padding: 13px 17px; margin: 14px 0; font-size: 13px; line-height: 1.55; }
+.gbox strong { display: block; margin-bottom: 5px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.8px; }
+.gbox-info { background: rgba(163, 145, 255, .08); border: 1px solid rgba(163, 145, 255, .35); }
+.gbox-info strong { color: var(--purple-soft); }
+.gbox-action { background: rgba(194, 247, 133, .07); border: 1px solid rgba(194, 247, 133, .35); }
+.gbox-action strong { color: var(--lime); }
+.gbox-manual { background: rgba(248, 113, 113, .07); border: 1px solid rgba(248, 113, 113, .35); }
+.gbox-manual strong { color: var(--red); }
+.gbox-warning { background: rgba(251, 191, 36, .08); border: 1px solid rgba(251, 191, 36, .4); }
+.gbox-warning strong { color: var(--amber); }
+.gbox p { margin: 6px 0; color: var(--text-dim); }
+.gbox div, .gbox li { color: var(--text-dim); }
+.gbox table { margin-top: 8px; }
+.gbox td, .gbox th { font-size: 12.5px; }
+
+.gcode { background: #08090F; border: 1px solid #232837; border-radius: 8px; padding: 10px 14px; margin: 8px 0; font-family: ui-monospace, monospace; font-size: 12.5px; color: var(--lime); line-height: 1.5; }
+.gfooter { margin-top: 24px; padding: 16px 20px; background: var(--purple-bg); border-radius: 12px; }
+.gfooter p { margin: 0; font-size: 13px; color: var(--purple-soft); line-height: 1.55; }
