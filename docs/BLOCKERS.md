@@ -59,3 +59,11 @@ Procédure de déblocage (au choix) :
    de la propriété sc-domain:vintalyze.fr (portée lecture suffit), déposer le JSON
    dans ~/.config/claude-seo/credentials/ — voir adapters/claude_seo/auth-setup.md
 2. **OAuth** : google_auth.py --setup guidera (navigateur requis)
+
+
+## RÉSOLU 2026-12-01 : credentials GSC
+
+Le compte de service Google Cloud (projet marketing-studio-516314) est opérationnel.
+Clé stockée hors du dépôt dans ~/.config/claude-seo/service_account.json, config google-api.json.
+Ne plus jamais placer de fichier credential dans le workspace — .gitignore protège mais
+le stockage canonique reste hors dépôt.

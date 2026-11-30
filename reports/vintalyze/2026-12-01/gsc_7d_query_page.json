@@ -1,0 +1,441 @@
+{
+  "property": "sc-domain:vintalyze.fr",
+  "rows": [
+    {
+      "keys": [
+        "vintalyze",
+        "https://www.vintalyze.fr/"
+      ],
+      "clicks": 6,
+      "impressions": 6,
+      "ctr": 100,
+      "position": 1,
+      "query": "vintalyze",
+      "page": "https://www.vintalyze.fr/"
+    },
+    {
+      "keys": [
+        "dashboard vinted",
+        "https://www.vintalyze.fr/"
+      ],
+      "clicks": 1,
+      "impressions": 6,
+      "ctr": 16.67,
+      "position": 2.3,
+      "query": "dashboard vinted",
+      "page": "https://www.vintalyze.fr/"
+    },
+    {
+      "keys": [
+        "tableau achat revente vinted",
+        "https://www.vintalyze.fr/"
+      ],
+      "clicks": 1,
+      "impressions": 1,
+      "ctr": 100,
+      "position": 8,
+      "query": "tableau achat revente vinted",
+      "page": "https://www.vintalyze.fr/"
+    },
+    {
+      "keys": [
+        "bleam prix",
+        "https://www.vintalyze.fr/comparison"
+      ],
+      "clicks": 0,
+      "impressions": 3,
+      "ctr": 0,
+      "position": 10.7,
+      "query": "bleam prix",
+      "page": "https://www.vintalyze.fr/comparison"
+    },
+    {
+      "keys": [
+        "bleam tarif",
+        "https://www.vintalyze.fr/comparison"
+      ],
+      "clicks": 0,
+      "impressions": 2,
+      "ctr": 0,
+      "position": 9,
+      "query": "bleam tarif",
+      "page": "https://www.vintalyze.fr/comparison"
+    },
+    {
+      "keys": [
+        "cokpit vinted",
+        "https://www.vintalyze.fr/"
+      ],
+      "clicks": 0,
+      "impressions": 1,
+      "ctr": 0,
+      "position": 7,
+      "query": "cokpit vinted",
+      "page": "https://www.vintalyze.fr/"
+    },
+    {
+      "keys": [
+        "faire de l'achat revente",
+        "https://www.vintalyze.fr/"
+      ],
+      "clicks": 0,
+      "impressions": 1,
+      "ctr": 0,
+      "position": 3,
+      "query": "faire de l'achat revente",
+      "page": "https://www.vintalyze.fr/"
+    },
+    {
+      "keys": [
+        "gratui",
+        "https://www.vintalyze.fr/"
+      ],
+      "clicks": 0,
+      "impressions": 1,
+      "ctr": 0,
+      "position": 5,
+      "query": "gratui",
+      "page": "https://www.vintalyze.fr/"
+    },
+    {
+      "keys": [
+        "historique vente vinted",
+        "https://www.vintalyze.fr/"
+      ],
+      "clicks": 0,
+      "impressions": 1,
+      "ctr": 0,
+      "position": 13,
+      "query": "historique vente vinted",
+      "page": "https://www.vintalyze.fr/"
+    },
+    {
+      "keys": [
+        "meilleur crm vinted",
+        "https://www.vintalyze.fr/comparison"
+      ],
+      "clicks": 0,
+      "impressions": 2,
+      "ctr": 0,
+      "position": 16.5,
+      "query": "meilleur crm vinted",
+      "page": "https://www.vintalyze.fr/comparison"
+    },
+    {
+      "keys": [
+        "meilleur outil vinted",
+        "https://www.vintalyze.fr/comparison"
+      ],
+      "clicks": 0,
+      "impressions": 1,
+      "ctr": 0,
+      "position": 16,
+      "query": "meilleur outil vinted",
+      "page": "https://www.vintalyze.fr/comparison"
+    },
+    {
+      "keys": [
+        "optisell",
+        "https://www.vintalyze.fr/"
+      ],
+      "clicks": 0,
+      "impressions": 1,
+      "ctr": 0,
+      "position": 57,
+      "query": "optisell",
+      "page": "https://www.vintalyze.fr/"
+    },
+    {
+      "keys": [
+        "statistique vente vinted",
+        "https://www.vintalyze.fr/"
+      ],
+      "clicks": 0,
+      "impressions": 1,
+      "ctr": 0,
+      "position": 8,
+      "query": "statistique vente vinted",
+      "page": "https://www.vintalyze.fr/"
+    },
+    {
+      "keys": [
+        "swot vinted",
+        "https://www.vintalyze.fr/"
+      ],
+      "clicks": 0,
+      "impressions": 4,
+      "ctr": 0,
+      "position": 58,
+      "query": "swot vinted",
+      "page": "https://www.vintalyze.fr/"
+    },
+    {
+      "keys": [
+        "vintalyze",
+        "https://www.vintalyze.fr/about"
+      ],
+      "clicks": 0,
+      "impressions": 4,
+      "ctr": 0,
+      "position": 1,
+      "query": "vintalyze",
+      "page": "https://www.vintalyze.fr/about"
+    },
+    {
+      "keys": [
+        "vintalyze",
+        "https://www.vintalyze.fr/about-us"
+      ],
+      "clicks": 0,
+      "impressions": 5,
+      "ctr": 0,
+      "position": 2.6,
+      "query": "vintalyze",
+      "page": "https://www.vintalyze.fr/about-us"
+    },
+    {
+      "keys": [
+        "vintalyze",
+        "https://www.vintalyze.fr/app/connexion"
+      ],
+      "clicks": 0,
+      "impressions": 4,
+      "ctr": 0,
+      "position": 1,
+      "query": "vintalyze",
+      "page": "https://www.vintalyze.fr/app/connexion"
+    },
+    {
+      "keys": [
+        "vintalyze",
+        "https://www.vintalyze.fr/app/connexion?mode=register"
+      ],
+      "clicks": 0,
+      "impressions": 2,
+      "ctr": 0,
+      "position": 1,
+      "query": "vintalyze",
+      "page": "https://www.vintalyze.fr/app/connexion?mode=register"
+    },
+    {
+      "keys": [
+        "vintalyze",
+        "https://www.vintalyze.fr/cgu"
+      ],
+      "clicks": 0,
+      "impressions": 1,
+      "ctr": 0,
+      "position": 1,
+      "query": "vintalyze",
+      "page": "https://www.vintalyze.fr/cgu"
+    },
+    {
+      "keys": [
+        "vintalyze",
+        "https://www.vintalyze.fr/conditions"
+      ],
+      "clicks": 0,
+      "impressions": 1,
+      "ctr": 0,
+      "position": 1,
+      "query": "vintalyze",
+      "page": "https://www.vintalyze.fr/conditions"
+    },
+    {
+      "keys": [
+        "vintalyze",
+        "https://www.vintalyze.fr/faq"
+      ],
+      "clicks": 0,
+      "impressions": 5,
+      "ctr": 0,
+      "position": 2.6,
+      "query": "vintalyze",
+      "page": "https://www.vintalyze.fr/faq"
+    },
+    {
+      "keys": [
+        "vintalyze",
+        "https://www.vintalyze.fr/features"
+      ],
+      "clicks": 0,
+      "impressions": 5,
+      "ctr": 0,
+      "position": 1,
+      "query": "vintalyze",
+      "page": "https://www.vintalyze.fr/features"
+    },
+    {
+      "keys": [
+        "vinted analytics",
+        "https://www.vintalyze.fr/"
+      ],
+      "clicks": 0,
+      "impressions": 4,
+      "ctr": 0,
+      "position": 3,
+      "query": "vinted analytics",
+      "page": "https://www.vintalyze.fr/"
+    },
+    {
+      "keys": [
+        "vinted crm",
+        "https://www.vintalyze.fr/comparison"
+      ],
+      "clicks": 0,
+      "impressions": 2,
+      "ctr": 0,
+      "position": 7.5,
+      "query": "vinted crm",
+      "page": "https://www.vintalyze.fr/comparison"
+    },
+    {
+      "keys": [
+        "vinted dashboard",
+        "https://www.vintalyze.fr/"
+      ],
+      "clicks": 0,
+      "impressions": 1,
+      "ctr": 0,
+      "position": 4,
+      "query": "vinted dashboard",
+      "page": "https://www.vintalyze.fr/"
+    },
+    {
+      "keys": [
+        "vinted profile viewer",
+        "https://www.vintalyze.fr/"
+      ],
+      "clicks": 0,
+      "impressions": 1,
+      "ctr": 0,
+      "position": 2,
+      "query": "vinted profile viewer",
+      "page": "https://www.vintalyze.fr/"
+    },
+    {
+      "keys": [
+        "vinted stats",
+        "https://www.vintalyze.fr/"
+      ],
+      "clicks": 0,
+      "impressions": 2,
+      "ctr": 0,
+      "position": 8,
+      "query": "vinted stats",
+      "page": "https://www.vintalyze.fr/"
+    },
+    {
+      "keys": [
+        "vintedcrm",
+        "https://www.vintalyze.fr/comparison"
+      ],
+      "clicks": 0,
+      "impressions": 5,
+      "ctr": 0,
+      "position": 7.8,
+      "query": "vintedcrm",
+      "page": "https://www.vintalyze.fr/comparison"
+    },
+    {
+      "keys": [
+        "vintie",
+        "https://www.vintalyze.fr/"
+      ],
+      "clicks": 0,
+      "impressions": 1,
+      "ctr": 0,
+      "position": 5,
+      "query": "vintie",
+      "page": "https://www.vintalyze.fr/"
+    },
+    {
+      "keys": [
+        "vintilix",
+        "https://www.vintalyze.fr/"
+      ],
+      "clicks": 0,
+      "impressions": 1,
+      "ctr": 0,
+      "position": 10,
+      "query": "vintilix",
+      "page": "https://www.vintalyze.fr/"
+    },
+    {
+      "keys": [
+        "vintlyze",
+        "https://www.vintalyze.fr/"
+      ],
+      "clicks": 0,
+      "impressions": 1,
+      "ctr": 0,
+      "position": 1,
+      "query": "vintlyze",
+      "page": "https://www.vintalyze.fr/"
+    },
+    {
+      "keys": [
+        "vintlyze",
+        "https://www.vintalyze.fr/about-us"
+      ],
+      "clicks": 0,
+      "impressions": 1,
+      "ctr": 0,
+      "position": 5,
+      "query": "vintlyze",
+      "page": "https://www.vintalyze.fr/about-us"
+    },
+    {
+      "keys": [
+        "vintlyze",
+        "https://www.vintalyze.fr/app/connexion"
+      ],
+      "clicks": 0,
+      "impressions": 1,
+      "ctr": 0,
+      "position": 4,
+      "query": "vintlyze",
+      "page": "https://www.vintalyze.fr/app/connexion"
+    },
+    {
+      "keys": [
+        "vinty saas",
+        "https://www.vintalyze.fr/cgu"
+      ],
+      "clicks": 0,
+      "impressions": 8,
+      "ctr": 0,
+      "position": 5.9,
+      "query": "vinty saas",
+      "page": "https://www.vintalyze.fr/cgu"
+    },
+    {
+      "keys": [
+        "voir historique vinted",
+        "https://www.vintalyze.fr/"
+      ],
+      "clicks": 0,
+      "impressions": 1,
+      "ctr": 0,
+      "position": 32,
+      "query": "voir historique vinted",
+      "page": "https://www.vintalyze.fr/"
+    }
+  ],
+  "totals": {
+    "clicks": 30,
+    "impressions": 234,
+    "ctr": 12.82,
+    "position": 6.3
+  },
+  "totals_source": "dimensionless_aggregate",
+  "totals_complete": true,
+  "quick_wins": [],
+  "warnings": [],
+  "row_count": 35,
+  "error": null,
+  "date_range": {
+    "start": "2026-11-21",
+    "end": "2026-11-27"
+  }
+}

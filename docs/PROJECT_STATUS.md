@@ -115,3 +115,16 @@ Mission `vintalyze-20261130T141621Z-398f29d3` — statut global `partial` (honn�
   concurrentielle, préparation actions, contrôle qualité)
 - Données GSC réelles (bloqué : credentials — voir docs/BLOCKERS.md)
 - Sous-skills éditoriaux (brief, article, linking interne) — phase 3
+
+---
+
+## PHASE 3 — Données réelles GSC (2026-12-01) — VALIDÉE
+
+- **Mission 1 connexion réelle : OK.** Service account compatible sans modification de code.
+  Scope exclusif webmasters.readonly. Clé hors du dépôt (~/.config/claude-seo/), jamais versionnée.
+- **Mission 2 cycle réel : OK.** 96 lignes GSC réelles en base (7/28/90j), fixtures isolées.
+  Découvertes mesurées : /comparison 139imp/1clk (CTR gap majeur), 'vinted crm' 63imp/0clk pos 6.8,
+  duplication réelle /about vs /about-us, 'swot vinted' pos 68 (content gap).
+- **Mission 3 plan 30j : produit** — reports/vintalyze/2026-12-01/PLAN-ACTION-30J.md
+- **Mission 4 validation : CONFORME** — reports/vintalyze/2026-12-01/VALIDATION-PHASE3.md
+  Sous-agent researcher personnalisé : échec au démarrage confirmé (contournement subagent_explore).

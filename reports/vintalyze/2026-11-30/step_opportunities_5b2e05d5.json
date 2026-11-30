@@ -1,0 +1,81 @@
+{
+  "project_id": "vintalyze",
+  "mission_id": "vintalyze-20261130T142901Z-5b2e05d5",
+  "step": "opportunities",
+  "status": "completed",
+  "data_nature": "real",
+  "results": {
+    "count": 3,
+    "top": [
+      {
+        "query": "vinted crm",
+        "page_url": "https://www.vintalyze.fr/comparison",
+        "position": 6.8,
+        "impressions": 63,
+        "clicks": 0,
+        "ctr_percent": 0.0,
+        "type": "ctr_gap",
+        "score_parts": {
+          "reachability": 0.88,
+          "ctr_gap_estime": 1.85,
+          "demande_log": 4.159,
+          "demande_norm": 1.0,
+          "ctr_gap_norm": 1.0
+        },
+        "note": "heuristique — pas une prediction ; ctr_reference est une approximation documentee",
+        "score": 96.4,
+        "confidence": "faible",
+        "data_nature": "real"
+      },
+      {
+        "query": "vinty saas",
+        "page_url": "https://www.vintalyze.fr/cgu",
+        "position": 5.2,
+        "impressions": 25,
+        "clicks": 0,
+        "ctr_percent": 0.0,
+        "type": "ctr_gap",
+        "score_parts": {
+          "reachability": 0.987,
+          "ctr_gap_estime": 1.07,
+          "demande_log": 3.258,
+          "demande_norm": 0.783,
+          "ctr_gap_norm": 0.578
+        },
+        "note": "heuristique — pas une prediction ; ctr_reference est une approximation documentee",
+        "score": 79.3,
+        "confidence": "faible",
+        "data_nature": "real"
+      },
+      {
+        "query": "vinteer",
+        "page_url": "https://www.vintalyze.fr/comparison",
+        "position": 8.0,
+        "impressions": 25,
+        "clicks": 0,
+        "ctr_percent": 0.0,
+        "type": "ctr_gap",
+        "score_parts": {
+          "reachability": 0.8,
+          "ctr_gap_estime": 0.55,
+          "demande_log": 3.258,
+          "demande_norm": 0.783,
+          "ctr_gap_norm": 0.297
+        },
+        "note": "heuristique — pas une prediction ; ctr_reference est une approximation documentee",
+        "score": 66.7,
+        "confidence": "faible",
+        "data_nature": "real"
+      }
+    ],
+    "methodology": "45% demande_norm + 30% atteignabilite + 25% ctr_gap_norm — voir engine/opportunities.py"
+  },
+  "evidence": [],
+  "errors": [],
+  "warnings": [],
+  "next_action": "",
+  "data_source": "",
+  "timestamp": "2026-11-30T14:29:03.461466+00:00",
+  "schema_version": "1.0",
+  "step_id": "29fa2b24d1d1"
+}

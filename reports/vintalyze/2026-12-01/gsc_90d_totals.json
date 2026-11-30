@@ -1,0 +1,28 @@
+{
+  "property": "sc-domain:vintalyze.fr",
+  "rows": [
+    {
+      "keys": [],
+      "clicks": 329,
+      "impressions": 3037,
+      "ctr": 10.83,
+      "position": 7.1
+    }
+  ],
+  "totals": {
+    "clicks": 329,
+    "impressions": 3037,
+    "ctr": 10.83,
+    "position": 7.1
+  },
+  "totals_source": "dimensionless_query",
+  "totals_complete": true,
+  "quick_wins": [],
+  "warnings": [],
+  "row_count": 1,
+  "error": null,
+  "date_range": {
+    "start": "2026-08-30",
+    "end": "2026-11-27"
+  }
+}

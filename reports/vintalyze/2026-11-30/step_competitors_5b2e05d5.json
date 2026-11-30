@@ -1,0 +1,18 @@
+{
+  "project_id": "vintalyze",
+  "mission_id": "vintalyze-20261130T142901Z-5b2e05d5",
+  "step": "competitors",
+  "status": "blocked",
+  "data_nature": "missing",
+  "results": {
+    "note": "analyse concurrentielle manuelle — aucune API payante autorisee; sera faite par le skill seo-cycle via SERP publique"
+  },
+  "evidence": [],
+  "errors": [],
+  "warnings": [],
+  "next_action": "",
+  "data_source": "",
+  "timestamp": "2026-11-30T14:29:03.457467+00:00",
+  "schema_version": "1.0",
+  "step_id": "8aa5f20cc7c0"
+}

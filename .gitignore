@@ -36,3 +36,9 @@ upstream/
 Thumbs.db
 .idea/
 .vscode/
+
+# Credentials Google — JAMAIS versionner
+google-service-account.json
+*service-account*.json
+*credentials*.json
+!*credentials*.example.json

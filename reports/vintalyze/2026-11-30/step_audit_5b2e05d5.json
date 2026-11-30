@@ -1,0 +1,47 @@
+{
+  "project_id": "vintalyze",
+  "mission_id": "vintalyze-20261130T142901Z-5b2e05d5",
+  "step": "audit",
+  "status": "completed",
+  "data_nature": "real",
+  "results": {
+    "audited_pages": 4,
+    "findings_count": 18,
+    "systemic": [
+      {
+        "id": "missing-canonical",
+        "pages": 4
+      },
+      {
+        "id": "images-missing-dimensions",
+        "pages": 4
+      },
+      {
+        "id": "meta-description-too-long",
+        "pages": 3
+      },
+      {
+        "id": "wide-dom-node",
+        "pages": 2
+      },
+      {
+        "id": "heading-level-skip",
+        "pages": 2
+      }
+    ],
+    "source": "artefacts seo-audit existants"
+  },
+  "evidence": [
+    "reports\\vintalyze\\2026-11-30\\page_checks_about.json",
+    "reports\\vintalyze\\2026-11-30\\page_checks_accueil.json",
+    "reports\\vintalyze\\2026-11-30\\page_checks_faq.json",
+    "reports\\vintalyze\\2026-11-30\\page_checks_features.json"
+  ],
+  "errors": [],
+  "warnings": [],
+  "next_action": "",
+  "data_source": "",
+  "timestamp": "2026-11-30T14:29:03.450881+00:00",
+  "schema_version": "1.0",
+  "step_id": "bdd60beac554"
+}
