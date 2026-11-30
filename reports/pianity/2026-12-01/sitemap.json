@@ -1,0 +1,56 @@
+{
+  "target": "https://www.pianity.fr",
+  "robots_url": "https://www.pianity.fr/robots.txt",
+  "declared": [],
+  "found": [
+    {
+      "url": "https://www.pianity.fr/sitemap.xml",
+      "query_redacted": false,
+      "source": "common_path",
+      "status_code": 200,
+      "kind": "urlset",
+      "valid": true,
+      "error": null
+    }
+  ],
+  "checked": [
+    {
+      "url": "https://www.pianity.fr/sitemap.xml",
+      "query_redacted": false,
+      "source": "common_path",
+      "status_code": 200,
+      "kind": "urlset",
+      "valid": true,
+      "error": null
+    },
+    {
+      "url": "https://www.pianity.fr/sitemap_index.xml",
+      "query_redacted": false,
+      "source": "common_path",
+      "status_code": 500,
+      "kind": null,
+      "valid": false,
+      "error": "HTTP 500"
+    },
+    {
+      "url": "https://www.pianity.fr/sitemap-index.xml",
+      "query_redacted": false,
+      "source": "common_path",
+      "status_code": 500,
+      "kind": null,
+      "valid": false,
+      "error": "HTTP 500"
+    },
+    {
+      "url": "https://www.pianity.fr/wp-sitemap.xml",
+      "query_redacted": false,
+      "source": "common_path",
+      "status_code": 500,
+      "kind": null,
+      "valid": false,
+      "error": "HTTP 500"
+    }
+  ],
+  "warnings": [],
+  "error": null
+}

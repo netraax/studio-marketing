@@ -125,7 +125,18 @@ vue d'ensemble Pianity fonctionnelle dans le dashboard — isolation confirmee v
 Bug 'premier second projet' corrige au passage : l'endpoint gsc/refresh utilisait une
 table inexistante (gsc_metrics au lieu de gsc_stats) — il n'avait jamais marche, meme
 pour vintalyze (dont les donnees venaient du pipeline missions).
-RESTE : premier audit studio (etape 3) puis premiere mission de contenu.
+RESTE : enregistrer les recommandations dans le studio puis premiere mission.
+
+## Etape 3 — FAITE 2026-12-01 ~01:40 : audit complet (reports/pianity/2026-12-01/)
+
+10 pages auditees, 47 controles/page. AUCUN Critical/High. Conclusions cles :
+- page money /alternative-... EXISTE deja mais trop mince (767 mots) — a ENRICHIR pas a creer
+  (tableau comparatif + prix + pros/cons + FAQ, objectif 1800-2200 mots), puis x5 langues
+- blog quasi vide (1 article/langue), index ~70 mots
+- correctifs systemiques : lang html absent (10/10), dimensions images (10/10), titles trop longs (5/10)
+- artefacts : AUDIT.md + JSON bruts dans reports/pianity/2026-12-01/
+PROCHAINE SESSION : generer les recommandations dans le studio a partir de cet audit,
+puis premiere mission = enrichissement page alternative FR.
 
 ## Étape 2bis — details initiaux
 

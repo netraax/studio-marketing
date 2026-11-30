@@ -1,0 +1,128 @@
+{
+  "url": "https://www.pianity.fr/",
+  "source": "url",
+  "status_code": 200,
+  "headers_available": true,
+  "facts": {
+    "title": "Apprendre le piano sans partition gr\u00e2ce \u00e0 YouTube Synthesia \u2013 Pianity",
+    "title_length": 69,
+    "title_count": 1,
+    "meta_description": "Ma\u00eetrisez le piano sans partition gr\u00e2ce \u00e0 notre m\u00e9thode innovante bas\u00e9e sur YouTube. Cr\u00e9ez des boucles, ajustez la vitesse et apprenez vos morceaux pr\u00e9f\u00e9r\u00e9s sans lire de partition.",
+    "meta_description_length": 180,
+    "h1": [
+      "Pianity n'est pas une application de piano comme les autres."
+    ],
+    "h1_count": 1,
+    "heading_level_skips": 0,
+    "template_heading_level_skips": 0,
+    "canonical": "https://www.pianity.fr/",
+    "canonical_status": "self",
+    "canonical_note": null,
+    "meta_robots": "robots: index, follow",
+    "x_robots_tag": null,
+    "x_robots_other_agents": [],
+    "hreflang_count": 6,
+    "lang": null,
+    "has_doctype": true,
+    "meta_charset": "utf-8",
+    "header_charset": "utf-8",
+    "has_viewport": true,
+    "images": {
+      "total": 7,
+      "missing_alt": 0,
+      "empty_alt": 0,
+      "missing_dimensions": 7,
+      "first_image_lazy": false
+    },
+    "links": {
+      "total": 19,
+      "without_text": 0,
+      "generic_anchor": 0,
+      "http_on_https": 0
+    },
+    "mixed_content": 0,
+    "url": {
+      "length": 23,
+      "query_params": []
+    },
+    "html_bytes": 203343,
+    "dom": {
+      "nodes": 389,
+      "max_depth": 18,
+      "max_children": 78,
+      "widest_element": "head"
+    },
+    "open_graph": {
+      "og:image": "https://pianity.fr/images/shared/logo pianity.png",
+      "og:title": "Apprendre le piano sans partition gr\u00e2ce \u00e0 YouTube Synthesia \u2013 Pianity",
+      "og:description": "Ma\u00eetrisez le piano sans partition gr\u00e2ce \u00e0 notre m\u00e9thode innovante bas\u00e9e sur YouTube. Cr\u00e9ez des boucles, ajustez la vitesse et apprenez vos morceaux pr\u00e9f\u00e9r\u00e9s sans lire de partition.",
+      "og:type": "website",
+      "og:url": "https://www.pianity.fr/",
+      "og:locale": "fr_FR",
+      "og:site_name": "Pianity"
+    },
+    "jsonld_blocks": 0,
+    "jsonld_invalid": 0,
+    "word_count": 564,
+    "words_measured": true,
+    "title_relevance": 0.88,
+    "description_relevance": 0.57
+  },
+  "findings": [
+    {
+      "id": "title-too-long",
+      "severity": "Medium",
+      "message": "The title is longer than 60 characters and may be truncated in results. This is a display heuristic, not a published search engine limit.",
+      "evidence": "69 characters: Apprendre le piano sans partition gr\u00e2ce \u00e0 YouTube Synthesia \u2013 Pianity"
+    },
+    {
+      "id": "meta-description-too-long",
+      "severity": "Medium",
+      "message": "The meta description is longer than 160 characters and may be truncated in results. This is a display heuristic, not a published search engine limit.",
+      "evidence": "180 characters: Ma\u00eetrisez le piano sans partition gr\u00e2ce \u00e0 notre m\u00e9thode innovante bas\u00e9e sur YouTube. Cr\u00e9ez des boucles, ajustez la vitesse et apprenez vos morceaux pr\u00e9f\u00e9r\u00e9s sans lire de partition."
+    },
+    {
+      "id": "missing-lang",
+      "severity": "Medium",
+      "message": "The html element does not declare the page language with a lang attribute.",
+      "evidence": "<html> has no lang attribute"
+    },
+    {
+      "id": "images-missing-dimensions",
+      "severity": "Medium",
+      "message": "Some images have no width and height attributes, which lets the layout shift while they load.",
+      "evidence": "7 of 7 images: /images/shared/logo-officiel-full-qualite.png, https://images.unsplash.com/photo-1507003211169-0a1dd7228..., https://images.unsplash.com/photo-1438761681033-6461ffad8..., https://ima...",
+      "count": 7
+    },
+    {
+      "id": "wide-dom-node",
+      "severity": "Low",
+      "message": "One element has more than 60 direct children, which is slow to lay out (Lighthouse guidance).",
+      "evidence": "<head> has 78 direct children"
+    }
+  ],
+  "not_checked": [],
+  "thresholds": {
+    "title_min_chars": 30,
+    "title_max_chars": 60,
+    "meta_description_min_chars": 120,
+    "meta_description_max_chars": 160,
+    "url_max_chars": 100,
+    "html_max_bytes": 2000000,
+    "thin_content_min_words": 200,
+    "dom_max_depth": 32,
+    "dom_max_children": 60,
+    "title_relevance_min": 0.3,
+    "description_relevance_min": 0.2,
+    "relevance_min_words": 50,
+    "evidence_max_chars": 200
+  },
+  "summary": {
+    "Critical": 0,
+    "High": 0,
+    "Medium": 4,
+    "Low": 1,
+    "total": 5,
+    "checks_run": 47
+  }
+}

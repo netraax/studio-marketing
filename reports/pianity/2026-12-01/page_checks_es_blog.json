@@ -1,0 +1,128 @@
+{
+  "url": "https://www.pianity.fr/es/blog",
+  "source": "url",
+  "status_code": 200,
+  "headers_available": true,
+  "facts": {
+    "title": "Aprender Piano de O\u00eddo",
+    "title_length": 22,
+    "title_count": 1,
+    "meta_description": "Descubre t\u00e9cnicas probadas para aprender piano sin partitura. Tutoriales completos, gu\u00edas y consejos de expertos para dominar el piano de o\u00eddo m\u00e1s r\u00e1pido.",
+    "meta_description_length": 154,
+    "h1": [
+      "Por qu\u00e9 cre\u00e9 Pianity \u2014 una historia de piano sin partitura"
+    ],
+    "h1_count": 1,
+    "heading_level_skips": 0,
+    "template_heading_level_skips": 0,
+    "canonical": "https://www.pianity.fr/es/blog",
+    "canonical_status": "self",
+    "canonical_note": null,
+    "meta_robots": "robots: index, follow",
+    "x_robots_tag": null,
+    "x_robots_other_agents": [],
+    "hreflang_count": 6,
+    "lang": null,
+    "has_doctype": true,
+    "meta_charset": "utf-8",
+    "header_charset": "utf-8",
+    "has_viewport": true,
+    "images": {
+      "total": 1,
+      "missing_alt": 0,
+      "empty_alt": 0,
+      "missing_dimensions": 1,
+      "first_image_lazy": false
+    },
+    "links": {
+      "total": 5,
+      "without_text": 0,
+      "generic_anchor": 0,
+      "http_on_https": 0
+    },
+    "mixed_content": 0,
+    "url": {
+      "length": 30,
+      "query_params": []
+    },
+    "html_bytes": 84147,
+    "dom": {
+      "nodes": 153,
+      "max_depth": 16,
+      "max_children": 75,
+      "widest_element": "head"
+    },
+    "open_graph": {
+      "og:image": "https://pianity.fr/images/shared/logo pianity.png",
+      "og:title": "Aprender Piano de O\u00eddo",
+      "og:description": "Descubre t\u00e9cnicas probadas para aprender piano sin partitura. Tutoriales completos, gu\u00edas y consejos de expertos para dominar el piano de o\u00eddo m\u00e1s r\u00e1pido.",
+      "og:type": "website",
+      "og:url": "https://www.pianity.fr/es/blog",
+      "og:locale": "es_ES",
+      "og:site_name": "Pianity"
+    },
+    "jsonld_blocks": 0,
+    "jsonld_invalid": 0,
+    "word_count": 69,
+    "words_measured": true,
+    "title_relevance": 0.67,
+    "description_relevance": 0.35
+  },
+  "findings": [
+    {
+      "id": "title-too-short",
+      "severity": "Medium",
+      "message": "The title is shorter than 30 characters. A very short title rarely describes the page well enough to earn a click. This is a heuristic, not a search engine rule.",
+      "evidence": "22 characters: Aprender Piano de O\u00eddo"
+    },
+    {
+      "id": "missing-lang",
+      "severity": "Medium",
+      "message": "The html element does not declare the page language with a lang attribute.",
+      "evidence": "<html> has no lang attribute"
+    },
+    {
+      "id": "images-missing-dimensions",
+      "severity": "Medium",
+      "message": "Some images have no width and height attributes, which lets the layout shift while they load.",
+      "evidence": "1 of 1 images: /images/shared/logo-officiel-full-qualite.png",
+      "count": 1
+    },
+    {
+      "id": "thin-content",
+      "severity": "Medium",
+      "message": "The page has fewer than 200 words of visible body text. Google has no minimum word count, so this is not a ranking rule. Check that the page fully answers what a visitor came for.",
+      "evidence": "69 words of visible body text"
+    },
+    {
+      "id": "wide-dom-node",
+      "severity": "Low",
+      "message": "One element has more than 60 direct children, which is slow to lay out (Lighthouse guidance).",
+      "evidence": "<head> has 75 direct children"
+    }
+  ],
+  "not_checked": [],
+  "thresholds": {
+    "title_min_chars": 30,
+    "title_max_chars": 60,
+    "meta_description_min_chars": 120,
+    "meta_description_max_chars": 160,
+    "url_max_chars": 100,
+    "html_max_bytes": 2000000,
+    "thin_content_min_words": 200,
+    "dom_max_depth": 32,
+    "dom_max_children": 60,
+    "title_relevance_min": 0.3,
+    "description_relevance_min": 0.2,
+    "relevance_min_words": 50,
+    "evidence_max_chars": 200
+  },
+  "summary": {
+    "Critical": 0,
+    "High": 0,
+    "Medium": 4,
+    "Low": 1,
+    "total": 5,
+    "checks_run": 47
+  }
+}
