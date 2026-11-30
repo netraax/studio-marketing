@@ -39,8 +39,7 @@ function Editor({ recId, versions, onSaved, onImported }) {
       setMsg(`version ${r.version_no} sauvegardee`)
       onSaved()
     } catch (e) {
-      const d = await e.json?.().catch(() => null)
-      setMsg(`erreur : ${d?.detail || e.message}`)
+      setMsg(`erreur : ${e.detail || e.message}`)
     }
     setBusy(false)
   }
@@ -52,8 +51,7 @@ function Editor({ recId, versions, onSaved, onImported }) {
       setMsg(`version ${r.version_no} importee depuis le fichier redige par Devin (${r.size} caracteres)`)
       onImported()
     } catch (e) {
-      const d = await e.json?.().catch(() => null)
-      setMsg(`erreur : ${d?.detail || e.message}`)
+      setMsg(`erreur : ${e.detail || e.message}`)
     }
     setBusy(false)
   }
@@ -112,8 +110,7 @@ function ArticleWorkspace({ a, project, onRefresh }) {
       setMsg('article validé — vous pouvez maintenant lancer l\'intégration au site')
       onRefresh()
     } catch (e) {
-      const d = await e.json?.().catch(() => null)
-      setMsg(`erreur : ${d?.detail || e.message}`)
+      setMsg(`erreur : ${e.detail || e.message}`)
     }
     setBusy(false)
   }
@@ -161,8 +158,7 @@ function ArticleWorkspace({ a, project, onRefresh }) {
       setMsg(`intégration lancée — implémentation #${res.implementation_id} (${res.branch}). Devin analysera l'architecture Nuxt avant de proposer l'approche blog.`)
       onRefresh()
     } catch (e) {
-      const d = await e.json?.().catch(() => null)
-      setMsg(`erreur : ${d?.detail || e.message}`)
+      setMsg(`erreur : ${e.detail || e.message}`)
     }
     setBusy(false)
   }

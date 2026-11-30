@@ -99,8 +99,7 @@ function ImplementationCard({ impl, onRefresh }) {
       setMsg(r.note || r.pr_url || 'opération effectuée')
       onRefresh()
     } catch (e) {
-      const detail = await e.json?.().catch(() => null)
-      setMsg(`erreur : ${e.message}`)
+      setMsg(`erreur : ${e.detail || e.message}`)
     }
     setBusy(false)
   }
@@ -171,11 +170,11 @@ export default function Validations({ project }) {
 
   const load = () => {
     if (!project) return
-    get(`/api/projects/${project}/recommendations`).then(setData)
-    get(`/api/implementations?project_id=${project}`).then(d => setImpls(d.implementations || []))
+    get(`/api/projects/${project}/recommendations`).then(setData).catch(() => setData(null))
+    get(`/api/implementations?project_id=${project}`).then(d => setImpls(d.implementations || [])).catch(() => {})
     get(`/api/devin/capabilities`).then(setCaps).catch(() => {})
   }
-  useEffect(() => { load().catch(() => setData(null)) }, [project])
+  useEffect(() => { load() }, [project])
   if (!data) return <p>chargement…</p>
 
   async function handle(action, r, decision, feedback) {

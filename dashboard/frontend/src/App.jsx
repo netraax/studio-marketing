@@ -22,7 +22,34 @@ const NAV = [
   ['pilotage', 'Pilotage Devin'],
   ['articles', 'Articles'],
   ['guide', 'Guide d\'utilisation'],
+  ['settings', 'Paramètres'],
 ]
+
+import { Component } from 'react'
+
+class ScreenErrorBoundary extends Component {
+  constructor(props) {
+    super(props)
+    this.state = { error: null }
+  }
+  static getDerivedStateFromError(error) { return { error } }
+  componentDidUpdate(prev) {
+    if (prev.screenKey !== this.props.screenKey && this.state.error) this.setState({ error: null })
+  }
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="screen-error">
+          <h3>Cet écran a rencontré une erreur</h3>
+          <p className="small dim">{String(this.state.error.message || this.state.error)}</p>
+          <p className="small dim">Les autres onglets restent utilisables — changez d'écran dans le menu pour continuer.</p>
+          <button onClick={() => this.setState({ error: null })}>réessayer</button>
+        </div>
+      )
+    }
+    return this.props.children
+  }
+}
 
 export default function App() {
   const [screen, setScreen] = useState('overview')
@@ -87,7 +114,9 @@ export default function App() {
           {ts && <div className="freshness">données jusqu'au {ts}</div>}
         </footer>
       </aside>
-      <main>{project ? screens[screen] : <p>chargement…</p>}</main>
+      <main>{project ? (
+        <ScreenErrorBoundary screenKey={screen}>{screens[screen]}</ScreenErrorBoundary>
+      ) : <p>chargement…</p>}</main>
     </div>
   )
 }

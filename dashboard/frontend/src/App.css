@@ -326,3 +326,7 @@ td .delta { margin-left: 0; font-size: 11px; padding: 1px 7px; }
 .gcontent table th { text-align: left; color: var(--purple-light); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; padding: 5px 8px; border-bottom: 1px solid #3B4050; }
 .gcontent table td { padding: 5px 8px; border-bottom: 1px solid #232837; vertical-align: top; }
 .gcontent table code { font-size: 11.5px; }
+
+/* ---------- barriere d'erreur ---------- */
+.screen-error { background: var(--surface); border: 1px solid rgba(255, 107, 107, .4); border-radius: 12px; padding: 24px; margin: 20px 0; }
+.screen-error h3 { color: #ff8a8a; margin: 0 0 10px; }
