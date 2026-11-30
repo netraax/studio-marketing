@@ -25,7 +25,26 @@ en commençant par de la lecture seule.
   - GSC : 64 clics / 1,11k impressions / CTR 5,8% sur 3 mois — petit volume,
     bon CTR → le levier principal est le CONTENU, pas la technique
   - **Reste à faire à l'étape 1** : analyse des requêtes GSC existantes (mots-clés,
-    pages qui percent), contrôle hreflang, scan des pages secondaires, audit complet
+    pages qui percent), scan des pages secondaires, audit complet
+
+## Compléments du 2026-12-01 ~00:30 (fin de l'étape 1)
+
+- **hreflang PARFAIT** : 6 blocs corrects sur toutes les pages testées (5 langues +
+  x-default, canonicals localisés par page, H1 traduits). Le seul point technique restant :
+  attribut `lang` absent du `<html>` (mineur vu la qualité du hreflang), robots.txt vide,
+  pas de JSON-LD. **Conclusion stratégique confirmée : la base technique est excellente,
+  le levier de Pianity est à 95% le contenu.**
+- **Accès GSC pour le studio — ACTION MANUELLE REQUISE (2 min)** : le studio se connecte
+  via le compte de service `marketing-studio-seo@marketing-studio-516314.iam.gserviceaccount.com`.
+  Il n'a accès qu'à `sc-domain:vintalyze.fr`. Pour pianity :
+  1. Search Console → propriété `https://www.pianity.fr/` → Paramètres → Utilisateurs et autorisations
+  2. Ajouter l'utilisateur : `marketing-studio-seo@marketing-studio-516314.iam.gserviceaccount.com`
+     avec autorisation **Complète** (ou Limitée, suffisant pour lire)
+  3. Test de validation ensuite : `gsc_query.py query --property "https://www.pianity.fr/" --days 90`
+  (vérifié ce soir : erreur explicite « Permission denied » tant que ce n'est pas fait)
+- Note : le studio lit déjà la propriété `sc-domain:vintalyze.fr` (domaine) alors que pianity
+  n'a qu'une propriété préfixe www — adapter la config du client pianity en conséquence
+  (property_url = `https://www.pianity.fr/` et non sc-domain:)
 - [ ] Étape 2 et suivantes : ci-dessous.
 
 ## Étape 0 — Comprendre la Search Console (AVANT TOUT)
