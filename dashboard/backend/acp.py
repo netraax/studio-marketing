@@ -38,9 +38,14 @@ class AcpConnection:
 
     def __init__(self, cwd: str, cli: str = DEVIN_CLI, extra_args: list[str] | None = None):
         args = [cli] + (extra_args or []) + ["acp", "--process-model", "in-process"]
+        # sous Windows, masquer la fenetre console du processus devin —
+        # une fermeture manuelle de cette fenetre tuerait la mission en cours
+        popen_kwargs = {}
+        if hasattr(subprocess, "CREATE_NO_WINDOW"):
+            popen_kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
         self.proc = subprocess.Popen(
             args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-            cwd=cwd,
+            cwd=cwd, **popen_kwargs,
         )
         self._id = 0
         self._lock = threading.Lock()
