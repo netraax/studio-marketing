@@ -32,6 +32,28 @@ function MissionLive({ runId, onClose }) {
 
   if (!data) return <p>connexion au flux réel…</p>
 
+  // version epuree : fusion des fragments + filtrage du bruit technique
+  const items = []
+  let toolCount = 0
+  for (const e of (data.events || [])) {
+    if (e.kind === 'tool_update') { toolCount++; continue }
+    if (e.kind === 'config') continue
+    const last = items[items.length - 1]
+    if ((e.kind === 'message' || e.kind === 'thought') && last && last.kind === e.kind) {
+      last.text = (last.text || '') + (e.text || '')
+      continue
+    }
+    if (e.kind === 'execute' || e.kind === 'edit') {
+      items.push({ ...e, kind: 'action' })
+      continue
+    }
+    items.push({ ...e })
+  }
+  // activite courante : derniere action ou reflexion significative
+  const significant = items.filter(e => ['action', 'thought', 'message'].includes(e.kind) && (e.title || e.text))
+  const current = significant.length ? significant[significant.length - 1] : null
+  const currentText = current ? (current.title || (current.text || '').slice(0, 90)) : null
+
   const duration = data.started_at
     ? Math.round(((data.ended_at ? new Date(data.ended_at) : new Date()) - new Date(data.started_at)) / 1000)
     : 0
@@ -46,6 +68,7 @@ function MissionLive({ runId, onClose }) {
         <h3>{data.label} — {data.run_id}</h3>
         <span className={`badge ${data.status}`}>{data.status}</span>
         <span className="dim">{duration}s · mode {data.mode}</span>
+        {toolCount > 0 && <span className="dim small">· {toolCount} commandes exécutées</span>}
         {['running', 'starting'].includes(data.status) &&
           <button className="ko" onClick={() => post(`/api/devin/missions/${runId}/cancel`, {})}>annuler</button>}
         <button className="link" onClick={onClose}>fermer</button>
@@ -69,17 +92,31 @@ function MissionLive({ runId, onClose }) {
         </div>
       )}
 
-      <div className="feed" ref={feedRef}>
-        {data.events.map((e, i) => (
-          <div key={i} className={`evt evt-${e.kind}`}>
-            {e.kind === 'message' && <span className="who">devin</span>}
-            {e.kind === 'thought' && <span className="who thought">réflexion</span>}
-            {e.kind === 'tool_call' && <span className="who tool">🔧 {e.title || e.kind}</span>}
-            {e.kind === 'tool_update' && <span className="who tool">🔧 → {e.status}</span>}
-            {e.kind === 'error' && <span className="who error">erreur</span>}
-            {e.text && <span className="txt">{e.text}</span>}
-            {e.kind === 'done' && <span className="txt">mission terminée — {e.stopReason}</span>}
-            {e.kind === 'config' && <span className="dim txt">config: {JSON.stringify({...e, t: undefined, kind: undefined})}</span>}
+      {['running', 'starting', 'awaiting_permission'].includes(data.status) && currentText && (
+        <div className="activity-now">
+          <span className="activity-pulse" />
+          {currentText}{(currentText || '').length >= 90 ? '…' : ''}
+        </div>
+      )}
+
+      <div className="feed feed-clean" ref={feedRef}>
+        {items.map((e, i) => (
+          <div key={i} className={`evt-clean evt-${e.kind}`}>
+            {e.kind === 'message' && (
+              <div className="msg-bubble"><span className="who">devin</span><p>{e.text}</p></div>
+            )}
+            {e.kind === 'thought' && (
+              <div className="thought-panel"><span className="who thought">💭 réflexion</span><p>{e.text}</p></div>
+            )}
+            {e.kind === 'action' && (
+              <div className="action-pill">
+                <span className="action-icon">{e.title?.startsWith('Ran') ? '🔍' : e.title?.startsWith('Read') ? '📄' : '✏️'}</span>
+                <span className="action-title">{e.title || 'action'}</span>
+              </div>
+            )}
+            {e.kind === 'error' && <div className="thought-panel error-panel"><span className="who error">erreur</span><p>{e.text}</p></div>}
+            {e.kind === 'done' && <div className="done-banner">✓ mission terminée — {e.stopReason}</div>}
+            {e.kind === 'notification' && e.text && <div className="msg-bubble notif"><p>{e.text}</p></div>}
           </div>
         ))}
       </div>
