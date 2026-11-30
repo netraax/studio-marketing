@@ -255,10 +255,6 @@ function ImplementationCard({ impl, onRefresh }) {
             title="pousse la branche seo vers GitHub — ne déclenche normalement aucun déploiement (branche non principale)"
             onClick={() => op('push')}>autoriser le push</button>
         )}
-        {st === 'push_effectue' && (
-          <button disabled={busy} title="crée la pull request — la fusion reste votre décision et peut déclencher le déploiement"
-            onClick={() => op('create-pr')}>créer la pull request</button>
-        )}
         {['push_effectue', 'commit_effectue'].includes(st) && (
           <button className="ok" disabled={busy}
             title="confirme que les modifications sont réellement en production — active la mesure avant/après"
