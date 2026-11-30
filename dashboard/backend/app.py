@@ -11,7 +11,7 @@ Lancement : .venv/Scripts/python.exe -m uvicorn dashboard.backend.app:app --port
 from __future__ import annotations
 
 import sqlite3
-from datetime import datetime, timezone
+from datetime import datetime, timezone, date as dt_date, timedelta
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
@@ -74,39 +74,335 @@ def list_projects():
 
 # ---------- Vue d'ensemble ----------
 
-@app.get("/api/projects/{project_id}/overview")
-def overview(project_id: str):
-    """Totaux par periode — calcules sur les lignes query,page reelles,
-    les totaux site dimensionless etant la reference pour les clics/impressions."""
-    conn = db()
-    periods = {}
-    for dims, label in (("query,page", "detail"),):
-        pass
-    # Totaux par periode depuis les lignes journalieres reelles (dimensions=date)
-    daily = rows(conn, """
+# ---------- Analyse comparative — coeur de la vue d'ensemble ----------
+
+# Anomalie documentee upstream (gsc_query.py) : impressions/CTR/position affectes
+# du 2025-05-13 au 2026-04-27 par une erreur de logging GSC. Clics non affectes.
+GSC_ANOMALY = (dt_date(2025, 5, 13), dt_date(2026, 4, 27))
+
+
+def _parse_date(s: str) -> dt_date:
+    return datetime.strptime(s, "%Y-%m-%d").date()
+
+
+def _daily_series(conn: sqlite3.Connection, project_id: str) -> list[dict]:
+    """Serie journaliere reelle, dedupliquee par date (robuste aux collectes
+    chevauchantes — une meme date peut exister dans deux fenetres de collecte)."""
+    data = rows(conn, """
         SELECT dimension_keys AS date, clicks, impressions, ctr, position
         FROM gsc_stats WHERE project_id=? AND dimensions='date' AND data_nature='real'
-        ORDER BY dimension_keys
     """, (project_id,))
-    # Agregats 7/28/90j calcules depuis la serie journaliere — methode homogene documentee
-    for n in (7, 28, 90):
-        chunk = daily[-n:] if len(daily) >= n else daily
-        if chunk:
-            clicks = sum(r["clicks"] or 0 for r in chunk)
-            imps = sum(r["impressions"] or 0 for r in chunk)
-            # position moyenne ponderee par impressions — jamais moyenne simple
-            wpos = sum((r["position"] or 0) * (r["impressions"] or 0) for r in chunk)
-            periods[str(n)] = {
-                "clicks": clicks, "impressions": imps,
-                "ctr": round(100 * clicks / imps, 2) if imps else 0,
-                "position": round(wpos / imps, 1) if imps else None,
-                "days_covered": len(chunk),
-                "note": "agrege de la serie journaliere reelle; position ponderee par impressions",
-            }
-    conn.close()
-    if not periods:
+    by_date: dict = {}
+    for r in data:
+        by_date[r["date"]] = r
+    return [by_date[d] for d in sorted(by_date)]
+
+
+def _aggregate(chunk: list[dict]) -> dict:
+    """Agregat homogene : position ponderee par impressions — jamais moyenne simple.
+    Les jours sans ligne GSC = zero trafic : ils n'entrent pas dans les sommes,
+    ce qui est correct (ils contribuent zero clics/impressions)."""
+    clicks = sum(r["clicks"] or 0 for r in chunk)
+    imps = sum(r["impressions"] or 0 for r in chunk)
+    wpos = sum((r["position"] or 0) * (r["impressions"] or 0) for r in chunk)
+    return {
+        "clicks": clicks,
+        "impressions": imps,
+        "ctr": round(100 * clicks / imps, 2) if imps else 0,
+        "position": round(wpos / imps, 1) if imps else None,
+    }
+
+
+def _window_slice(series: list[dict], start: dt_date, end: dt_date) -> list[dict]:
+    return [r for r in series if start <= _parse_date(r["date"]) <= end]
+
+
+def _delta(cur: float | None, prev: float | None, invert: bool = False) -> dict:
+    """Delta en % avec indicateur d'amelioration. invert=True pour la position
+    (baisser = mieux). None si comparaison impossible."""
+    if cur is None or prev is None or prev == 0:
+        return {"current": cur, "previous": prev, "delta_pct": None, "improved": None}
+    pct = round(100 * (cur - prev) / abs(prev), 1)
+    improved = (pct < 0) if invert else (pct > 0)
+    if pct == 0:
+        improved = None
+    return {"current": cur, "previous": prev, "delta_pct": pct, "improved": improved}
+
+
+def _anomaly_overlap(start: dt_date, end: dt_date) -> bool:
+    return start <= GSC_ANOMALY[1] and end >= GSC_ANOMALY[0]
+
+
+def _compute_windows(series: list[dict], days: str, studio_start: dt_date | None) -> dict:
+    """Fenetres courante/precedente selon le filtre. Retourne dates + statut de suffisance."""
+    dates = sorted(_parse_date(r["date"]) for r in series)
+    dmax = dates[-1]
+    dmin = dates[0]
+    if days == "start":
+        if studio_start is None:
+            return {"error": "aucune mission enregistree — debut d'utilisation indetermine"}
+        cs = studio_start
+        n = (dmax - cs).days + 1
+        if n <= 0:
+            return {"error": "aucune donnee posterieure au demarrage du studio pour l'instant",
+                    "studio_start": cs.isoformat(), "data_end": dmax.isoformat()}
+    else:
+        n = int(days)
+        cs = dmax - timedelta(days=n - 1)
+    ce = dmax
+    pe = cs - timedelta(days=1)
+    ps = pe - timedelta(days=n - 1)
+    return {"current": (cs, ce), "previous": (ps, pe), "n": n, "dmin": dmin, "dmax": dmax}
+
+
+@app.get("/api/projects/{project_id}/overview")
+def overview(project_id: str, days: str = "28"):
+    """Vue comparative : periode courante vs periode precedente de meme longueur.
+    Filtres : 7 | 28 | 90 | start (depuis la premiere mission du studio).
+    Regles d'honnetete :
+    - deltas null si la periode precedente n'a aucune donnee — jamais de comparaison inventee
+    - l'anomalie de logging GSC (impressions) est signalee quand une fenetre la chevauche
+    - corrélation n'est pas causalité : cette comparaison ne prouve rien a elle seule."""
+    if days not in ("7", "28", "90", "start"):
+        raise HTTPException(400, "days doit etre 7|28|90|start")
+    conn = db()
+    series = _daily_series(conn, project_id)
+    if not series:
+        conn.close()
         raise HTTPException(404, "aucune donnee reelle pour ce projet")
-    return {"project_id": project_id, "periods": periods, "data_nature": "real"}
+    # debut d'utilisation du studio = premiere mission (moteur ou Devin)
+    firsts = []
+    r = conn.execute("SELECT MIN(started_at) AS m FROM missions WHERE project_id=?",
+                     (project_id,)).fetchone()
+    if r and r["m"]:
+        firsts.append(r["m"][:10])
+    try:
+        r = conn.execute("SELECT MIN(started_at) AS m FROM devin_runs WHERE project_id=?",
+                         (project_id,)).fetchone()
+        if r and r["m"]:
+            firsts.append(r["m"][:10])
+    except sqlite3.OperationalError:
+        pass
+    studio_start = _parse_date(min(firsts)) if firsts else None
+    w = _compute_windows(series, days, studio_start)
+    if "error" in w:
+        # compter quand meme pour l'etat du studio avant de fermer
+        conn.close()
+        return {"project_id": project_id, "filter": days, "insufficient": True,
+                "message": w["error"], "studio_start": w.get("studio_start"),
+                "data_end": w.get("data_end"), "data_nature": "real"}
+    (cs, ce), (ps, pe) = w["current"], w["previous"]
+    cur = _aggregate(_window_slice(series, cs, ce))
+    prev_data = _window_slice(series, ps, pe)
+    prev = _aggregate(prev_data)
+    # suffisance de la comparaison : la fenetre precedente chevauche-t-elle les donnees ?
+    prev_overlap_days = max(0, (min(pe, w["dmax"]) - max(ps, w["dmin"])).days + 1) if pe >= w["dmin"] else 0
+    comparable = prev_overlap_days >= max(1, int(0.7 * w["n"]))
+    warnings = []
+    if _anomaly_overlap(cs, ce) or _anomaly_overlap(ps, pe):
+        warnings.append(
+            "anomalie de logging GSC (2025-05-13 au 2026-04-27) : impressions, CTR et position "
+            "de cette periode sont affectes — les clics restent fiables")
+    if not comparable:
+        warnings.append("donnees insuffisantes sur la periode precedente — comparaison impossible")
+    elif prev_overlap_days < w["n"]:
+        warnings.append(f"periode precedente partiellement couverte ({prev_overlap_days}/{w['n']} jours)")
+
+    metrics = {
+        "clicks": _delta(cur["clicks"], prev["clicks"] if comparable else None),
+        "impressions": _delta(cur["impressions"], prev["impressions"] if comparable else None),
+        "ctr": _delta(cur["ctr"], prev["ctr"] if comparable else None),
+        "position": _delta(cur["position"], prev["position"] if comparable else None, invert=True),
+    }
+    # etat du studio : missions / actions / attente de resultats
+    eng = conn.execute(
+        "SELECT status, COUNT(*) AS n FROM missions WHERE project_id=? GROUP BY status",
+        (project_id,)).fetchall()
+    try:
+        dev = rows(conn,
+            "SELECT status, COUNT(*) AS n FROM devin_runs WHERE project_id=? GROUP BY status",
+            (project_id,))
+    except sqlite3.OperationalError:
+        dev = []
+    rec_stats = rows(conn,
+        "SELECT validation_status AS status, COUNT(*) AS n FROM recommendations "
+        "WHERE project_id=? GROUP BY validation_status", (project_id,))
+    conn.close()
+    return {
+        "project_id": project_id, "filter": days,
+        "window": {"start": cs.isoformat(), "end": ce.isoformat(), "days": w["n"]},
+        "previous_window": {"start": ps.isoformat(), "end": pe.isoformat(), "days": w["n"]},
+        "metrics": metrics, "comparable": comparable, "warnings": warnings,
+        "studio": {
+            "engine_missions": {r["status"]: r["n"] for r in eng},
+            "devin_missions": {r["status"]: r["n"] for r in dev},
+            "recommendations": {r["status"]: r["n"] for r in rec_stats},
+            "studio_start": studio_start.isoformat() if studio_start else None,
+        },
+        "data_nature": "real",
+        "note": "comparaison de periodes — une evolution observee n'est pas une preuve de causalite",
+    }
+
+
+@app.get("/api/projects/{project_id}/movers")
+def movers(project_id: str, days: int = 28):
+    """Mots-cles en plus forte progression/regression sur la fenetre vs la precedente.
+    Seuil anti-bruit : au moins 15 impressions sur une des deux periodes, sinon les
+    variations de position sont du bruit statistique — seuil documente, pas masque."""
+    if days not in (7, 28, 90):
+        raise HTTPException(400, "days doit etre 7|28|90")
+    conn = db()
+    series = _daily_series(conn, project_id)
+    if not series:
+        conn.close()
+        raise HTTPException(404, "aucune donnee reelle")
+    w = _compute_windows(series, str(days), None)
+    (cs, ce), (ps, pe) = w["current"], w["previous"]
+    data = rows(conn, """
+        SELECT dimension_keys, clicks, impressions, position
+        FROM gsc_stats WHERE project_id=? AND dimensions='date,query' AND data_nature='real'
+    """, (project_id,))
+    conn.close()
+
+    def blank():
+        return {"clicks": 0, "impressions": 0, "_wpos": 0.0}
+
+    cur_q: dict = {}
+    prev_q: dict = {}
+    for r in data:
+        parts = r["dimension_keys"].split("|", 1)
+        if len(parts) != 2:
+            continue
+        d = _parse_date(parts[0])
+        q = parts[1]
+        if cs <= d <= ce:
+            e = cur_q.setdefault(q, blank())
+        elif ps <= d <= pe:
+            e = prev_q.setdefault(q, blank())
+        else:
+            continue
+        e["clicks"] += r["clicks"] or 0
+        e["impressions"] += r["impressions"] or 0
+        e["_wpos"] += (r["position"] or 0) * (r["impressions"] or 0)
+
+    def finalize(q, e_cur, e_prev):
+        def pos(e):
+            return round(e["_wpos"] / e["impressions"], 1) if e["impressions"] else None
+        return {
+            "query": q,
+            "clicks": e_cur["clicks"], "impressions": e_cur["impressions"],
+            "position": pos(e_cur),
+            "prev_clicks": e_prev["clicks"], "prev_impressions": e_prev["impressions"],
+            "prev_position": pos(e_prev),
+            "delta_clicks": e_cur["clicks"] - e_prev["clicks"],
+            "delta_impressions": e_cur["impressions"] - e_prev["impressions"],
+        }
+
+    MIN_IMPS = 15  # seuil anti-bruit documente
+    out = []
+    for q in set(cur_q) | set(prev_q):
+        ec, ep = cur_q.get(q, blank()), prev_q.get(q, blank())
+        if max(ec["impressions"], ep["impressions"]) < MIN_IMPS:
+            continue
+        out.append(finalize(q, ec, ep))
+    progression = sorted(out, key=lambda x: (-x["delta_clicks"], -x["delta_impressions"]))[:5]
+    progression = [x for x in progression if x["delta_clicks"] > 0 or x["delta_impressions"] > 0]
+    regression = sorted(out, key=lambda x: (x["delta_clicks"], x["delta_impressions"]))[:5]
+    regression = [x for x in regression if x["delta_clicks"] < 0 or x["delta_impressions"] < 0]
+    return {
+        "project_id": project_id, "days": days,
+        "window": {"start": cs.isoformat(), "end": ce.isoformat()},
+        "previous_window": {"start": ps.isoformat(), "end": pe.isoformat()},
+        "progression": progression, "regression": regression,
+        "threshold": MIN_IMPS, "data_nature": "real",
+        "note": "evolutions observees — pas une preuve d'efficacite des actions du studio",
+    }
+
+
+@app.get("/api/projects/{project_id}/seo-actions")
+def seo_actions(project_id: str):
+    """Actions SEO mises en production (recommandations au statut 'published') avec
+    mesure avant/apres aux horizons J+7/14/28/60/90, calculee en direct sur les
+    series reelles. Portee : page si un chemin du site est identifiable dans la
+    recommandation, sinon site entier — la portee est exposee honnetement.
+    'En attente de resultats' tant que l'horizon n'est pas integralement couvert."""
+    conn = db()
+    recs = rows(conn, """
+        SELECT id, title, detail, action_type, validated_at, validated_by
+        FROM recommendations WHERE project_id=? AND validation_status='published'
+        ORDER BY validated_at
+    """, (project_id,))
+    series = _daily_series(conn, project_id)
+    page_rows = rows(conn, """
+        SELECT dimension_keys, clicks, impressions, position
+        FROM gsc_stats WHERE project_id=? AND dimensions='date,page' AND data_nature='real'
+    """, (project_id,))
+    conn.close()
+    if not series:
+        raise HTTPException(404, "aucune donnee reelle")
+    dates = sorted(_parse_date(r["date"]) for r in series)
+    dmax = dates[-1]
+
+    # pages connues pour la detection de portee
+    known_paths: dict = {}
+    for r in page_rows:
+        parts = r["dimension_keys"].split("|", 1)
+        if len(parts) == 2:
+            url = parts[1]
+            path = "/" + url.split("/", 3)[3] if url.count("/") >= 3 else "/"
+            known_paths[path.rstrip("/") or "/"] = url
+
+    actions = []
+    for rec in recs:
+        deploy = _parse_date((rec["validated_at"] or "")[:10])
+        # detection de portee : chemin du site cite dans le titre/detail ?
+        text = f"{rec['title']} {rec.get('detail') or ''}"
+        scope_type, scope_value = "site", None
+        for path, url in sorted(known_paths.items(), key=lambda kv: -len(kv[0])):
+            if path != "/" and path in text:
+                scope_type, scope_value = "page", url
+                break
+        # serie de mesure selon la portee
+        if scope_type == "page":
+            mrows = []
+            for r in page_rows:
+                parts = r["dimension_keys"].split("|", 1)
+                if len(parts) == 2 and parts[1] == scope_value:
+                    mrows.append({"date": parts[0], "clicks": r["clicks"],
+                                  "impressions": r["impressions"], "position": r["position"]})
+        else:
+            mrows = series
+        horizons = {}
+        for h in (7, 14, 28, 60, 90):
+            after_end = deploy + timedelta(days=h - 1)
+            before_start = deploy - timedelta(days=h)
+            before = _aggregate(_window_slice(mrows, before_start, deploy - timedelta(days=1)))
+            after = _aggregate(_window_slice(mrows, deploy, after_end))
+            covered = after_end <= dmax
+            days_available = max(0, (min(after_end, dmax) - deploy).days + 1) if dmax >= deploy else 0
+            horizons[str(h)] = {
+                "status": "complete" if covered else "pending",
+                "days_available": min(days_available, h),
+                "before": before if covered else None,
+                "after": after if covered else None,
+                "delta_clicks_pct": (
+                    round(100 * (after["clicks"] - before["clicks"]) / before["clicks"], 1)
+                    if covered and before["clicks"] else None),
+                "delta_impressions_pct": (
+                    round(100 * (after["impressions"] - before["impressions"]) / before["impressions"], 1)
+                    if covered and before["impressions"] else None),
+            }
+        actions.append({
+            "recommendation_id": rec["id"], "title": rec["title"],
+            "action_type": rec["action_type"], "deployed_at": deploy.isoformat(),
+            "scope_type": scope_type, "scope_value": scope_value,
+            "horizons": horizons,
+        })
+    return {
+        "project_id": project_id, "actions": actions, "data_nature": "real",
+        "note": "avant/apres sur fenetres homogenes — correlation observee, PAS preuve de causalite "
+                "(saisonnalite, concurrence, autres modifications simultanees)",
+    }
 
 
 @app.get("/api/projects/{project_id}/timeseries")
@@ -235,21 +531,31 @@ def recommendations(project_id: str, status: str | None = None):
 
 
 class ValidationInput(BaseModel):
-    decision: str  # approved | rejected
+    decision: str  # approved | rejected | pending | published
     actor: str = "utilisateur"
+    deployed_at: str | None = None  # date reelle de mise en production (YYYY-MM-DD), declaree par l'utilisateur
 
 
 @app.post("/api/recommendations/{rec_id}/validate")
 def validate_recommendation(rec_id: int, inp: ValidationInput):
     """Gestion des validations — le coeur du controle humain.
-    Aucune publication n'est effectuee ici : seul le statut de validation change."""
-    if inp.decision not in ("approved", "rejected", "pending"):
-        raise HTTPException(400, "decision doit etre approved|rejected|pending")
+    Aucune publication n'est effectuee ici : seul le statut de validation change.
+    'published' signifie que l'utilisateur DECLARE avoir mis en production lui-meme —
+    le studio ne publie jamais. deployed_at permet de declarer la date reelle."""
+    if inp.decision not in ("approved", "rejected", "pending", "published"):
+        raise HTTPException(400, "decision doit etre approved|rejected|pending|published")
+    stamp = datetime.now(timezone.utc).isoformat()
+    if inp.decision == "published" and inp.deployed_at:
+        try:
+            datetime.strptime(inp.deployed_at, "%Y-%m-%d")
+            stamp = inp.deployed_at + "T00:00:00+00:00"
+        except ValueError:
+            raise HTTPException(400, "deployed_at doit etre YYYY-MM-DD")
     conn = db()
     cur = conn.execute(
         """UPDATE recommendations SET validation_status=?, validated_at=?, validated_by=?
            WHERE id=?""",
-        (inp.decision, datetime.now(timezone.utc).isoformat(), inp.actor, rec_id))
+        (inp.decision, stamp, inp.actor, rec_id))
     conn.commit()
     if cur.rowcount == 0:
         conn.close()

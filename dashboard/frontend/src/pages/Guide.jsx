@@ -256,9 +256,17 @@ export default function Guide() {
       {/* ============================= 9. MESURE ============================= */}
       <Section title="9. Mesurer les résultats après mise en ligne">
         <Steps items={[
-          <><strong>Patience obligatoire</strong> — Google met de quelques jours à quelques semaines pour réévaluer une page. Aucune mesure sérieuse n'est possible avant 2 semaines minimum, 4 semaines idéalement.</>,
-          <><strong>Lancez « Analyse après modification »</strong> — la mission compare les performances avant/après sur des périodes homogènes (28 jours contre 28 jours).</>,
-          <><strong>Interprétez avec prudence</strong> — les rapports du studio rappellent toujours : une hausse après votre modification n'est pas une preuve qu'elle en est la cause (saisonnalité, actualité, concurrence…). Les <em>clics</em> sont la métrique la plus fiable.</>,
+          <><strong>Déclarez la mise en production</strong> — après avoir réellement déployé une modification,
+            allez dans « Validations » : sur la recommandation approuvée, indiquez la date réelle de déploiement
+            et cliquez « déclarer en production ». C'est ce qui active la mesure.</>,
+          <><strong>Suivez la mesure dans « Vue d'ensemble »</strong> — le tableau « Actions SEO réalisées »
+            compare automatiquement l'avant/après à J+7, J+14, J+28, J+60 et J+90, et le graphique marque
+            la date de déploiement d'un losange lime. Les cases affichent « en attente » tant que l'horizon
+            n'est pas atteint — patience obligatoire, Google met des semaines à réévaluer une page.</>,
+          <><strong>Interprétez avec prudence</strong> — le studio rappelle partout : une hausse après votre
+            modification n'est pas une preuve qu'elle en est la cause (saisonnalité, actualité, concurrence…).
+            Les <em>clics</em> sont la métrique la plus fiable. La mission « Analyse après modification »
+            produit une lecture détaillée avec ces précautions.</>,
         ]} />
         <Box type="info" title="Lire les chiffres sans se tromper">
           <ul className="glist">
