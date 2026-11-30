@@ -167,6 +167,15 @@ function PrPanel({ impl, onRefresh }) {
                   {c.name} : {c.conclusion || c.status}
                 </span>
               ))}
+              {pr.checks_state === 'failure' && <span className="wp-tag error-tag">⛔ la fusion sera bloquée — un contrôle a échoué</span>}
+              {pr.checks_state === 'pending' && <span className="wp-tag auto">⏳ build en cours — la fusion sera bloquée jusqu'à la fin</span>}
+            </div>
+          )}
+          {pr.preview_url && (
+            <div className="pr-preview">
+              <span className="small">preview du build : </span>
+              <a href={pr.preview_url} target="_blank" rel="noreferrer" className="link small">{pr.preview_url}</a>
+              <span className="small dim"> — vérifiez-y vos modifications avant de fusionner</span>
             </div>
           )}
           {!merged && pr.state === 'open' && (
