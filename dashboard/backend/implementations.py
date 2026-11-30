@@ -133,6 +133,26 @@ def implementation_detail(conn: sqlite3.Connection, impl_id: int) -> dict | None
     if impl.get("worktree_path"):
         st = worktree_status(impl["worktree_path"])
         impl["worktree"] = st
+    # synchronisation paresseuse : mission terminee + modifications presentes
+    # => modifications_pretes (ou bloquee si la mission a echoue)
+    if impl["status"] == "en_cours" and impl.get("run_id"):
+        run = conn.execute("SELECT status FROM devin_runs WHERE run_id=?", (impl["run_id"],)).fetchone()
+        if run and run[0] in ("completed", "done"):
+            wt_st = impl.get("worktree") or {}
+            has_changes = bool(wt_st.get("uncommitted_count"))
+            new_status = "modifications_pretes" if has_changes else "en_cours"
+            if has_changes:
+                conn.execute("UPDATE implementations SET status=? WHERE id=?", (new_status, impl_id))
+                _recs_lifecycle(conn, impl_id, "modifications_pretes", "mission_terminee",
+                                "mission Devin terminee — diff disponible pour verification")
+                conn.commit()
+                impl["status"] = new_status
+        elif run and run[0] in ("failed", "cancelled", "error"):
+            conn.execute("UPDATE implementations SET status='bloquee' WHERE id=?", (impl_id,))
+            _recs_lifecycle(conn, impl_id, "bloquee", "mission_echouee",
+                            f"mission Devin terminee en statut {run[0]}")
+            conn.commit()
+            impl["status"] = "bloquee"
     return impl
 
 
