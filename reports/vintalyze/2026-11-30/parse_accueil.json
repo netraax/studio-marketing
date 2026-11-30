@@ -1,0 +1,528 @@
+{
+  "title": "Vintalyze - Tableau de Bord Complet pour Vendeurs Vinted",
+  "meta_description": "Optimisez vos ventes Vinted avec Vintalyze. Outil complet de suivi des commandes, statistiques et gestion de stock pour les vendeurs Vinted. Gratuit et facile \u00e0 utiliser !",
+  "meta_robots": null,
+  "canonical": null,
+  "h1": [
+    "G\u00e9rez vos ventes",
+    "Vinted comme un pro"
+  ],
+  "h2": [
+    "Tout ce dont vous avez besoin pour scaler",
+    "Trouvez votre prochaine niche gagnante",
+    "Chiffre d'affaires estim\u00e9",
+    "Ventes estim\u00e9es",
+    "R\u00e9partition par pays",
+    "Appr\u00e9ci\u00e9 par les vendeurs Vinted",
+    "Choisissezvotreoffre",
+    "Tout ce que Scale d\u00e9bloque",
+    "Pr\u00eat \u00e0 d\u00e9marrer ?"
+  ],
+  "h3": [
+    "Triplez votre visibilit\u00e9, pas votre travail",
+    "Publiez une fois, vendez partout",
+    "Bracelet avec pierres",
+    "Fini de publier la m\u00eame annonce 47 fois !",
+    "Baissez vos prix en lot, transformez vos favoris en ventes",
+    "Vos ventes partout dans le monde",
+    "Ventes mensuelles",
+    "Centralisation Multicanal",
+    "Relistage Intelligent",
+    "Facturation Automatique",
+    "Republication Auto",
+    "Etiquettes Group\u00e9es",
+    "Analyse de Boutique",
+    "Utilise par des vendeurs sur toutes les plateformes",
+    "Starter",
+    "Scale",
+    "Synchronisation et comptesRetrouvez vos ventes et votre historique au m\u00eame endroit.",
+    "Annonces et exp\u00e9ditionsTransf\u00e9rez, republiez et pr\u00e9parez vos envois.",
+    "Commandes et facturationSuivez vos commandes et g\u00e9n\u00e9rez vos documents.",
+    "Analyses et support\u00c9tudiez votre march\u00e9 et acc\u00e9dez au support prioritaire."
+  ],
+  "heading_outline": [
+    {
+      "level": 1,
+      "text": "G\u00e9rez vos ventes"
+    },
+    {
+      "level": 1,
+      "text": "Vinted comme un pro"
+    },
+    {
+      "level": 2,
+      "text": "Tout ce dont vous avez besoin pour scaler"
+    },
+    {
+      "level": 3,
+      "text": "Triplez votre visibilit\u00e9, pas votre travail"
+    },
+    {
+      "level": 3,
+      "text": "Publiez une fois, vendez partout"
+    },
+    {
+      "level": 3,
+      "text": "Bracelet avec pierres"
+    },
+    {
+      "level": 3,
+      "text": "Fini de publier la m\u00eame annonce 47 fois !"
+    },
+    {
+      "level": 3,
+      "text": "Baissez vos prix en lot, transformez vos favoris en ventes"
+    },
+    {
+      "level": 3,
+      "text": "Vos ventes partout dans le monde"
+    },
+    {
+      "level": 2,
+      "text": "Trouvez votre prochaine niche gagnante"
+    },
+    {
+      "level": 2,
+      "text": "Chiffre d'affaires estim\u00e9"
+    },
+    {
+      "level": 2,
+      "text": "Ventes estim\u00e9es"
+    },
+    {
+      "level": 3,
+      "text": "Ventes mensuelles"
+    },
+    {
+      "level": 2,
+      "text": "R\u00e9partition par pays"
+    },
+    {
+      "level": 3,
+      "text": "Centralisation Multicanal"
+    },
+    {
+      "level": 3,
+      "text": "Relistage Intelligent"
+    },
+    {
+      "level": 3,
+      "text": "Facturation Automatique"
+    },
+    {
+      "level": 3,
+      "text": "Republication Auto"
+    },
+    {
+      "level": 3,
+      "text": "Etiquettes Group\u00e9es"
+    },
+    {
+      "level": 3,
+      "text": "Analyse de Boutique"
+    },
+    {
+      "level": 2,
+      "text": "Appr\u00e9ci\u00e9 par les vendeurs Vinted"
+    },
+    {
+      "level": 4,
+      "text": "Camille D."
+    },
+    {
+      "level": 4,
+      "text": "Lucas M."
+    },
+    {
+      "level": 4,
+      "text": "Emma R."
+    },
+    {
+      "level": 3,
+      "text": "Utilise par des vendeurs sur toutes les plateformes"
+    },
+    {
+      "level": 2,
+      "text": "Choisissezvotreoffre"
+    },
+    {
+      "level": 3,
+      "text": "Starter"
+    },
+    {
+      "level": 4,
+      "text": "Inclus dans Starter"
+    },
+    {
+      "level": 3,
+      "text": "Scale"
+    },
+    {
+      "level": 4,
+      "text": "Inclus dans Scale"
+    },
+    {
+      "level": 2,
+      "text": "Tout ce que Scale d\u00e9bloque"
+    },
+    {
+      "level": 3,
+      "text": "Synchronisation et comptesRetrouvez vos ventes et votre historique au m\u00eame endroit."
+    },
+    {
+      "level": 3,
+      "text": "Annonces et exp\u00e9ditionsTransf\u00e9rez, republiez et pr\u00e9parez vos envois."
+    },
+    {
+      "level": 3,
+      "text": "Commandes et facturationSuivez vos commandes et g\u00e9n\u00e9rez vos documents."
+    },
+    {
+      "level": 3,
+      "text": "Analyses et support\u00c9tudiez votre march\u00e9 et acc\u00e9dez au support prioritaire."
+    },
+    {
+      "level": 2,
+      "text": "Pr\u00eat \u00e0 d\u00e9marrer ?"
+    }
+  ],
+  "images": [
+    {
+      "src": "data:image/svg+xml,%3c?xml%20version='1.0'%20encoding='UTF-8'?%3e%3csvg%20id='C1'%20xmlns='http://www.w3.org/2000/svg'%20version='1.1'%20xmlns:xlink='http://www.w3.org/1999/xlink'%20viewBox='0%200%20490.667%20120'%3e%3cdefs%3e%3cstyle%3e%20.cls-1%20{%20fill:%20url(%23linear-gradient);%20}%20.cls-1,%20.cls-2,%20.cls-3%20{%20stroke-width:%200px;%20}%20.cls-2%20{%20fill:%20url(%23linear-gradient-2);%20}%20.cls-3%20{%20fill:%20%23fff;%20}%20%3c/style%3e%3clinearGradient%20id='linear-gradient'%20x1='.74'%20y1='50.542'%20x2='83.782'%20y2='50.542'%20gradientUnits='userSpaceOnUse'%3e%3cstop%20offset='0'%20stop-color='%239f54e0'/%3e%3cstop%20offset='1'%20stop-color='%23b67ffb'/%3e%3c/linearGradient%3e%3clinearGradient%20id='linear-gradient-2'%20x1='472.489'%20y1='89.709'%20x2='489.921'%20y2='89.709'%20xlink:href='%23linear-gradient'/%3e%3c/defs%3e%3cg%20id='Shape_2'%20data-name='Shape%202'%3e%3cpath%20class='cls-1'%20d='M68.04,44.277l-25.738,41.63-25.821-41.63H.74l33.65,54.267h15.742l33.65-54.267h-15.742ZM34.434,61.9l7.83,12.636,33.65-54.267h-15.742l-25.738,41.63ZM64.53,2.541h-15.742l-25.738,41.63,7.83,12.636L64.53,2.541Z'/%3e%3c/g%3e%3cg%20id='intalyze'%3e%3cg%3e%3cpath%20class='cls-3'%20d='M100.419,23.426c2.917-.376,8.281,3.011,8.093,7.999,0,4.423-3.67,7.999-8.093,7.999s-8.093-3.576-8.093-7.999c-.376-2.917,3.105-8.187,8.093-7.999ZM93.738,43.94h13.362v54.484h-13.362v-54.484Z'/%3e%3cpath%20class='cls-3'%20d='M131.755,98.425h-13.362v-54.484h13.362v7.811l.471.188c3.011-6.305,10.916-9.881,16.468-9.598,11.01,0,20.231,8.845,20.231,22.302v33.782h-13.362v-31.994c.188-7.528-7.528-12.328-11.857-11.857-3.293,0-6.116,1.129-8.469,3.388-2.353,2.352-3.482,5.175-3.482,8.469v31.994Z'/%3e%3cpath%20class='cls-3'%20d='M181.815,54.668h-4.893v-10.728h4.893v-12.327h13.362v12.327h7.434v10.728h-7.434v43.757h-13.362v-43.757Z'/%3e%3cpath%20class='cls-3'%20d='M254.367,98.425v-7.999l-.47-.188c-4.235,6.116-13.927,10.163-19.479,9.786-15.903,0-27.571-12.421-27.571-28.889,0-16.374,11.668-28.795,27.571-28.795,5.552-.376,15.244,3.576,19.479,9.692l.47-.188v-7.904h13.362v54.484h-13.362ZM249.944,60.313c-3.011-3.764-8.092-5.74-12.703-5.74-6.587-.282-16.279,5.082-16.468,16.562,0,6.21,4.423,16.655,16.468,16.655,9.033.471,17.126-8.093,16.656-16.655,0-3.294-.941-7.058-3.953-10.822Z'/%3e%3cpath%20class='cls-3'%20d='M292.383,25.026v59.377c0,1.601,1.693,3.294,3.293,3.294h1.788v10.728h-4.894c-8.751.282-14.115-6.305-13.55-11.763V25.026h13.362Z'/%3e%3cpath%20class='cls-3'%20d='M353.453,43.94l-27.571,73.305h-14.491l8.375-20.044-19.197-53.261h13.833l12.327,35.476h.564l12.328-35.476h13.832Z'/%3e%3cpath%20class='cls-3'%20d='M403.61,55.797l-26.349,30.395.188.377h26.16v11.856h-44.228v-11.856l26.442-30.395-.188-.376h-26.254v-11.856h44.228v11.856Z'/%3e%3cpath%20class='cls-3'%20d='M467.973,77.252h-44.604c.753,2.917,2.635,5.364,5.646,7.528,2.917,2.164,6.305,3.293,9.975,3.293,6.492.188,12.139-3.387,13.268-6.022h14.115c-3.764,11.387-14.491,17.974-27.383,17.974-16.845,0-29.925-12.609-29.925-28.889,0-16.374,13.175-28.795,30.112-28.795,15.81-.283,29.83,12.797,29.548,28.795,0,1.882-.282,3.952-.753,6.116ZM454.988,65.678c-1.224-7.528-10.728-11.668-15.81-11.292-4.987-.471-14.491,4.14-15.809,11.292h31.618Z'/%3e%3c/g%3e%3c/g%3e%3cg%20id='Ellipse_1'%20data-name='Ellipse%201'%3e%3ccircle%20class='cls-2'%20cx='481.205'%20cy='89.709'%20r='8.716'/%3e%3c/g%3e%3c/svg%3e",
+      "alt": "Vintalyze",
+      "width": null,
+      "height": null,
+      "loading": null,
+      "lazy_method": "none",
+      "resolved_src": null,
+      "srcset_candidates": [],
+      "decorative": false
+    },
+    {
+      "src": "https://www.vintalyze.fr/dasbord 1new.webp",
+      "alt": "Vintalyze Dashboard",
+      "width": "1248",
+      "height": "765",
+      "loading": "eager",
+      "lazy_method": "none",
+      "resolved_src": null,
+      "srcset_candidates": [],
+      "decorative": false
+    },
+    {
+      "src": "https://www.vintalyze.fr/dasbord 1.webp",
+      "alt": "Vintalyze Dashboard View 2",
+      "width": "1248",
+      "height": "765",
+      "loading": "eager",
+      "lazy_method": "none",
+      "resolved_src": null,
+      "srcset_candidates": [],
+      "decorative": false
+    },
+    {
+      "src": "https://www.vintalyze.fr/dasbord 3.webp",
+      "alt": "Vintalyze Dashboard View 3",
+      "width": "1248",
+      "height": "765",
+      "loading": "eager",
+      "lazy_method": "none",
+      "resolved_src": null,
+      "srcset_candidates": [],
+      "decorative": false
+    },
+    {
+      "src": "https://www.vintalyze.fr/dasbord 4.webp",
+      "alt": "Vintalyze Dashboard View 4",
+      "width": "1248",
+      "height": "765",
+      "loading": "eager",
+      "lazy_method": "none",
+      "resolved_src": null,
+      "srcset_candidates": [],
+      "decorative": false
+    },
+    {
+      "src": "https://www.vintalyze.fr/dasbord 5.webp",
+      "alt": "Vintalyze Dashboard View 5",
+      "width": "1248",
+      "height": "765",
+      "loading": "eager",
+      "lazy_method": "none",
+      "resolved_src": null,
+      "srcset_candidates": [],
+      "decorative": false
+    },
+    {
+      "src": "https://www.vintalyze.fr/dasbord 1new.webp",
+      "alt": "Vintalyze Dashboard",
+      "width": "1248",
+      "height": "765",
+      "loading": "eager",
+      "lazy_method": "none",
+      "resolved_src": null,
+      "srcset_candidates": [],
+      "decorative": false
+    },
+    {
+      "src": "https://www.vintalyze.fr/vintalyze-icon.png",
+      "alt": "Vintalyze",
+      "width": null,
+      "height": null,
+      "loading": null,
+      "lazy_method": "none",
+      "resolved_src": null,
+      "srcset_candidates": [],
+      "decorative": false
+    },
+    {
+      "src": "https://www.vintalyze.fr/_nuxt/vinted.DUsmmF0d.png",
+      "alt": "Vinted",
+      "width": null,
+      "height": null,
+      "loading": null,
+      "lazy_method": "none",
+      "resolved_src": null,
+      "srcset_candidates": [],
+      "decorative": false
+    },
+    {
+      "src": "https://www.vintalyze.fr/_nuxt/logoVC-rose.fYgwP-_p.png",
+      "alt": "Vestiaire Collective",
+      "width": null,
+      "height": null,
+      "loading": null,
+      "lazy_method": "none",
+      "resolved_src": null,
+      "srcset_candidates": [],
+      "decorative": false
+    },
+    {
+      "src": "https://www.vintalyze.fr/_nuxt/leboncoin-fr-5147f9a5.Caambffd.png",
+      "alt": "LeBonCoin",
+      "width": null,
+      "height": null,
+      "loading": null,
+      "lazy_method": "none",
+      "resolved_src": null,
+      "srcset_candidates": [],
+      "decorative": false
+    },
+    {
+      "src": "https://www.vintalyze.fr/landing image.png",
+      "alt": "Bracelet demo",
+      "width": null,
+      "height": null,
+      "loading": null,
+      "lazy_method": "none",
+      "resolved_src": null,
+      "srcset_candidates": [],
+      "decorative": false
+    },
+    {
+      "src": "https://randomuser.me/api/portraits/women/33.jpg",
+      "alt": "Camille D.",
+      "width": null,
+      "height": null,
+      "loading": null,
+      "lazy_method": "none",
+      "resolved_src": null,
+      "srcset_candidates": [],
+      "decorative": false
+    },
+    {
+      "src": "https://randomuser.me/api/portraits/men/28.jpg",
+      "alt": "Lucas M.",
+      "width": null,
+      "height": null,
+      "loading": null,
+      "lazy_method": "none",
+      "resolved_src": null,
+      "srcset_candidates": [],
+      "decorative": false
+    },
+    {
+      "src": "https://randomuser.me/api/portraits/women/52.jpg",
+      "alt": "Emma R.",
+      "width": null,
+      "height": null,
+      "loading": null,
+      "lazy_method": "none",
+      "resolved_src": null,
+      "srcset_candidates": [],
+      "decorative": false
+    },
+    {
+      "src": "https://www.vintalyze.fr/_nuxt/Icon.BDs0KmTq.png",
+      "alt": "Vintalyze",
+      "width": null,
+      "height": null,
+      "loading": null,
+      "lazy_method": "none",
+      "resolved_src": null,
+      "srcset_candidates": [],
+      "decorative": false
+    },
+    {
+      "src": "https://randomuser.me/api/portraits/women/44.jpg",
+      "alt": "",
+      "width": null,
+      "height": null,
+      "loading": null,
+      "lazy_method": "none",
+      "resolved_src": null,
+      "srcset_candidates": [],
+      "decorative": false
+    },
+    {
+      "src": "https://randomuser.me/api/portraits/men/32.jpg",
+      "alt": "",
+      "width": null,
+      "height": null,
+      "loading": null,
+      "lazy_method": "none",
+      "resolved_src": null,
+      "srcset_candidates": [],
+      "decorative": false
+    },
+    {
+      "src": "https://randomuser.me/api/portraits/women/68.jpg",
+      "alt": "",
+      "width": null,
+      "height": null,
+      "loading": null,
+      "lazy_method": "none",
+      "resolved_src": null,
+      "srcset_candidates": [],
+      "decorative": false
+    },
+    {
+      "src": "https://randomuser.me/api/portraits/men/46.jpg",
+      "alt": "",
+      "width": null,
+      "height": null,
+      "loading": null,
+      "lazy_method": "none",
+      "resolved_src": null,
+      "srcset_candidates": [],
+      "decorative": false
+    }
+  ],
+  "links": {
+    "internal": [
+      {
+        "href": "https://www.vintalyze.fr/features",
+        "text": "Fonctionnalit\u00e9s",
+        "rel": []
+      },
+      {
+        "href": "https://www.vintalyze.fr/app/connexion",
+        "text": "Connexion",
+        "rel": []
+      },
+      {
+        "href": "https://www.vintalyze.fr/app/connexion?mode=register",
+        "text": "Commencer gratuitement",
+        "rel": []
+      },
+      {
+        "href": "https://www.vintalyze.fr/features",
+        "text": "Voir toutes les fonctionnalit\u00e9s",
+        "rel": []
+      },
+      {
+        "href": "https://www.vintalyze.fr/app/connexion",
+        "text": "Commencer gratuitement \u2197",
+        "rel": []
+      },
+      {
+        "href": "https://www.vintalyze.fr/app/connexion",
+        "text": "D\u00e9couvrir Scale \u2197",
+        "rel": []
+      },
+      {
+        "href": "https://www.vintalyze.fr/app/connexion?mode=register",
+        "text": "Commencer gratuitement",
+        "rel": []
+      },
+      {
+        "href": "https://www.vintalyze.fr/conditions",
+        "text": "Confidentialite",
+        "rel": []
+      },
+      {
+        "href": "https://www.vintalyze.fr/cgu",
+        "text": "Conditions",
+        "rel": []
+      },
+      {
+        "href": "https://www.vintalyze.fr/faq",
+        "text": "FAQ",
+        "rel": []
+      },
+      {
+        "href": "https://www.vintalyze.fr/about",
+        "text": "A propos",
+        "rel": []
+      }
+    ],
+    "external": []
+  },
+  "schema": [],
+  "schema_invalid": {
+    "count": 0,
+    "samples": []
+  },
+  "open_graph": {
+    "og:title": "Vintalyze - Le Tableau de Bord Ultime pour les Vendeurs Vinted",
+    "og:description": "Optimisez vos ventes Vinted avec notre outil de gestion complet. Suivi des commandes, statistiques et automatisation en temps r\u00e9el.",
+    "og:type": "website",
+    "og:url": "https://vintalyze.fr",
+    "og:image": "https://vintalyze.fr/og-image.jpg"
+  },
+  "twitter_card": {
+    "twitter:card": "summary_large_image"
+  },
+  "word_count": 1603,
+  "hreflang": [],
+  "hidden_text": {
+    "chars": 364,
+    "by_source": {
+      "comment": 78,
+      "template": 0,
+      "noscript": 0,
+      "hidden_attr": 0,
+      "aria_hidden": 286,
+      "inline_style": 0,
+      "sr_only_class": 0
+    },
+    "collapsed_chars": 1130,
+    "samples": [
+      {
+        "source": "aria_hidden",
+        "chars": 34,
+        "text": "Mapping intelligent des cat\u00e9gories"
+      },
+      {
+        "source": "aria_hidden",
+        "chars": 34,
+        "text": "Plus de visibilit\u00e9, plus de ventes"
+      },
+      {
+        "source": "aria_hidden",
+        "chars": 28,
+        "text": "Publication multi-plateforme"
+      },
+      {
+        "source": "aria_hidden",
+        "chars": 27,
+        "text": "Synchronisation automatique"
+      },
+      {
+        "source": "aria_hidden",
+        "chars": 23,
+        "text": "Vinted \u2192 LeBonCoin & VC"
+      }
+    ]
+  }
+}

@@ -1,0 +1,127 @@
+{
+  "url": "https://www.vintalyze.fr/features",
+  "source": "url",
+  "status_code": 200,
+  "headers_available": true,
+  "facts": {
+    "title": "Fonctionnalit\u00e9s - Vintalyze",
+    "title_length": 27,
+    "title_count": 1,
+    "meta_description": "D\u00e9couvrez toutes les fonctionnalit\u00e9s de Vintalyze pour les vendeurs Vinted et Leboncoin",
+    "meta_description_length": 87,
+    "h1": [
+      "Fonctionnalit\u00e9s"
+    ],
+    "h1_count": 1,
+    "heading_level_skips": 1,
+    "template_heading_level_skips": 0,
+    "canonical": null,
+    "canonical_status": "missing",
+    "canonical_note": null,
+    "meta_robots": null,
+    "x_robots_tag": null,
+    "x_robots_other_agents": [],
+    "hreflang_count": 0,
+    "lang": "fr",
+    "has_doctype": true,
+    "meta_charset": "utf-8",
+    "header_charset": "utf-8",
+    "has_viewport": true,
+    "images": {
+      "total": 5,
+      "missing_alt": 0,
+      "empty_alt": 0,
+      "missing_dimensions": 5,
+      "first_image_lazy": false
+    },
+    "links": {
+      "total": 6,
+      "without_text": 0,
+      "generic_anchor": 0,
+      "http_on_https": 0
+    },
+    "mixed_content": 0,
+    "url": {
+      "length": 33,
+      "query_params": []
+    },
+    "html_bytes": 191112,
+    "dom": {
+      "nodes": 1202,
+      "max_depth": 22,
+      "max_children": 72,
+      "widest_element": "head"
+    },
+    "open_graph": {
+      "og:title": "Vintalyze - Le Tableau de Bord Ultime pour les Vendeurs Vinted",
+      "og:description": "Optimisez vos ventes Vinted avec notre outil de gestion complet. Suivi des commandes, statistiques et automatisation en temps r\u00e9el.",
+      "og:type": "website",
+      "og:url": "https://vintalyze.fr",
+      "og:image": "https://vintalyze.fr/og-image.jpg"
+    },
+    "jsonld_blocks": 0,
+    "jsonld_invalid": 0,
+    "word_count": 1312,
+    "words_measured": true,
+    "title_relevance": 1.0,
+    "description_relevance": 0.89
+  },
+  "findings": [
+    {
+      "id": "title-too-short",
+      "severity": "Medium",
+      "message": "The title is shorter than 30 characters. A very short title rarely describes the page well enough to earn a click. This is a heuristic, not a search engine rule.",
+      "evidence": "27 characters: Fonctionnalit\u00e9s - Vintalyze"
+    },
+    {
+      "id": "missing-canonical",
+      "severity": "Medium",
+      "message": "The page has no canonical link. Search engines then choose the preferred URL themselves.",
+      "evidence": "no <link rel=\"canonical\"> with an href"
+    },
+    {
+      "id": "images-missing-dimensions",
+      "severity": "Medium",
+      "message": "Some images have no width and height attributes, which lets the layout shift while they load.",
+      "evidence": "5 of 5 images: /_nuxt/Logo-White.BWZXTUAp.png, /_nuxt/vinted.DUsmmF0d.png, /_nuxt/logoVC-rose.fYgwP-_p.png, /_nuxt/leboncoin-fr-5147f9a5.Caambffd.png, /landing image.png",
+      "count": 5
+    },
+    {
+      "id": "heading-level-skip",
+      "severity": "Low",
+      "message": "Heading levels skip inside the main content, for example from H2 to H4. Google Search does not mind heading order, but screen reader users move through a page by heading level.",
+      "evidence": "1 skipped heading level(s) in the main content",
+      "count": 1
+    },
+    {
+      "id": "wide-dom-node",
+      "severity": "Low",
+      "message": "One element has more than 60 direct children, which is slow to lay out (Lighthouse guidance).",
+      "evidence": "<head> has 72 direct children"
+    }
+  ],
+  "not_checked": [],
+  "thresholds": {
+    "title_min_chars": 30,
+    "title_max_chars": 60,
+    "meta_description_min_chars": 120,
+    "meta_description_max_chars": 160,
+    "url_max_chars": 100,
+    "html_max_bytes": 2000000,
+    "thin_content_min_words": 200,
+    "dom_max_depth": 32,
+    "dom_max_children": 60,
+    "title_relevance_min": 0.3,
+    "description_relevance_min": 0.2,
+    "relevance_min_words": 50,
+    "evidence_max_chars": 200
+  },
+  "summary": {
+    "Critical": 0,
+    "High": 0,
+    "Medium": 3,
+    "Low": 2,
+    "total": 5,
+    "checks_run": 47
+  }
+}

@@ -1,0 +1,130 @@
+{
+  "url": "https://www.vintalyze.fr/",
+  "source": "url",
+  "status_code": 200,
+  "headers_available": true,
+  "facts": {
+    "title": "Vintalyze - Tableau de Bord Complet pour Vendeurs Vinted",
+    "title_length": 56,
+    "title_count": 1,
+    "meta_description": "Optimisez vos ventes Vinted avec Vintalyze. Outil complet de suivi des commandes, statistiques et gestion de stock pour les vendeurs Vinted. Gratuit et facile \u00e0 utiliser !",
+    "meta_description_length": 171,
+    "h1": [
+      "G\u00e9rez vos ventes",
+      "Vinted comme un pro"
+    ],
+    "h1_count": 2,
+    "heading_level_skips": 0,
+    "template_heading_level_skips": 1,
+    "canonical": null,
+    "canonical_status": "missing",
+    "canonical_note": null,
+    "meta_robots": null,
+    "x_robots_tag": null,
+    "x_robots_other_agents": [],
+    "hreflang_count": 0,
+    "lang": "fr",
+    "has_doctype": true,
+    "meta_charset": "utf-8",
+    "header_charset": "utf-8",
+    "has_viewport": true,
+    "images": {
+      "total": 19,
+      "missing_alt": 0,
+      "empty_alt": 4,
+      "missing_dimensions": 13,
+      "first_image_lazy": false
+    },
+    "links": {
+      "total": 11,
+      "without_text": 0,
+      "generic_anchor": 0,
+      "http_on_https": 0
+    },
+    "mixed_content": 0,
+    "url": {
+      "length": 25,
+      "query_params": []
+    },
+    "html_bytes": 227386,
+    "dom": {
+      "nodes": 1308,
+      "max_depth": 18,
+      "max_children": 78,
+      "widest_element": "head"
+    },
+    "open_graph": {
+      "og:title": "Vintalyze - Le Tableau de Bord Ultime pour les Vendeurs Vinted",
+      "og:description": "Optimisez vos ventes Vinted avec notre outil de gestion complet. Suivi des commandes, statistiques et automatisation en temps r\u00e9el.",
+      "og:type": "website",
+      "og:url": "https://vintalyze.fr",
+      "og:image": "https://vintalyze.fr/og-image.jpg"
+    },
+    "jsonld_blocks": 0,
+    "jsonld_invalid": 0,
+    "word_count": 1618,
+    "words_measured": true,
+    "title_relevance": 1.0,
+    "description_relevance": 0.8,
+    "requested_url": "https://vintalyze.fr",
+    "redirects": 1
+  },
+  "findings": [
+    {
+      "id": "meta-description-too-long",
+      "severity": "Medium",
+      "message": "The meta description is longer than 160 characters and may be truncated in results. This is a display heuristic, not a published search engine limit.",
+      "evidence": "171 characters: Optimisez vos ventes Vinted avec Vintalyze. Outil complet de suivi des commandes, statistiques et gestion de stock pour les vendeurs Vinted. Gratuit et facile \u00e0 utiliser !"
+    },
+    {
+      "id": "missing-canonical",
+      "severity": "Medium",
+      "message": "The page has no canonical link. Search engines then choose the preferred URL themselves.",
+      "evidence": "no <link rel=\"canonical\"> with an href"
+    },
+    {
+      "id": "images-missing-dimensions",
+      "severity": "Medium",
+      "message": "Some images have no width and height attributes, which lets the layout shift while they load.",
+      "evidence": "13 of 19 images: /vintalyze-icon.png, /_nuxt/vinted.DUsmmF0d.png, /_nuxt/logoVC-rose.fYgwP-_p.png, /_nuxt/leboncoin-fr-5147f9a5.Caambffd.png, /landing image.png (+8 more)",
+      "count": 13
+    },
+    {
+      "id": "multiple-h1",
+      "severity": "Low",
+      "message": "The page has more than one H1. Google says there is no ideal number of headings, so this does not affect Search on its own. Check that the most prominent heading names the page.",
+      "evidence": "2 H1 headings: G\u00e9rez vos ventes, Vinted comme un pro",
+      "count": 2
+    },
+    {
+      "id": "wide-dom-node",
+      "severity": "Low",
+      "message": "One element has more than 60 direct children, which is slow to lay out (Lighthouse guidance).",
+      "evidence": "<head> has 78 direct children"
+    }
+  ],
+  "not_checked": [],
+  "thresholds": {
+    "title_min_chars": 30,
+    "title_max_chars": 60,
+    "meta_description_min_chars": 120,
+    "meta_description_max_chars": 160,
+    "url_max_chars": 100,
+    "html_max_bytes": 2000000,
+    "thin_content_min_words": 200,
+    "dom_max_depth": 32,
+    "dom_max_children": 60,
+    "title_relevance_min": 0.3,
+    "description_relevance_min": 0.2,
+    "relevance_min_words": 50,
+    "evidence_max_chars": 200
+  },
+  "summary": {
+    "Critical": 0,
+    "High": 0,
+    "Medium": 3,
+    "Low": 2,
+    "total": 5,
+    "checks_run": 47
+  }
+}

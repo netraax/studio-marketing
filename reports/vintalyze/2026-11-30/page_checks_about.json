@@ -1,0 +1,120 @@
+{
+  "url": "https://www.vintalyze.fr/about",
+  "source": "url",
+  "status_code": 200,
+  "headers_available": true,
+  "facts": {
+    "title": "Vintalyze - Tableau de Bord Complet pour Vendeurs Vinted",
+    "title_length": 56,
+    "title_count": 1,
+    "meta_description": "Optimisez vos ventes Vinted avec Vintalyze. Outil complet de suivi des commandes, statistiques et gestion de stock pour les vendeurs Vinted. Gratuit et facile \u00e0 utiliser !",
+    "meta_description_length": 171,
+    "h1": [
+      "A propos de Vintalyze"
+    ],
+    "h1_count": 1,
+    "heading_level_skips": 0,
+    "template_heading_level_skips": 0,
+    "canonical": null,
+    "canonical_status": "missing",
+    "canonical_note": null,
+    "meta_robots": null,
+    "x_robots_tag": null,
+    "x_robots_other_agents": [],
+    "hreflang_count": 0,
+    "lang": "fr",
+    "has_doctype": true,
+    "meta_charset": "utf-8",
+    "header_charset": "utf-8",
+    "has_viewport": true,
+    "images": {
+      "total": 1,
+      "missing_alt": 0,
+      "empty_alt": 0,
+      "missing_dimensions": 1,
+      "first_image_lazy": false
+    },
+    "links": {
+      "total": 7,
+      "without_text": 0,
+      "generic_anchor": 0,
+      "http_on_https": 0
+    },
+    "mixed_content": 0,
+    "url": {
+      "length": 30,
+      "query_params": []
+    },
+    "html_bytes": 72824,
+    "dom": {
+      "nodes": 116,
+      "max_depth": 13,
+      "max_children": 52,
+      "widest_element": "head"
+    },
+    "open_graph": {
+      "og:title": "Vintalyze - Le Tableau de Bord Ultime pour les Vendeurs Vinted",
+      "og:description": "Optimisez vos ventes Vinted avec notre outil de gestion complet. Suivi des commandes, statistiques et automatisation en temps r\u00e9el.",
+      "og:type": "website",
+      "og:url": "https://vintalyze.fr",
+      "og:image": "https://vintalyze.fr/og-image.jpg"
+    },
+    "jsonld_blocks": 0,
+    "jsonld_invalid": 0,
+    "word_count": 125,
+    "words_measured": true,
+    "title_relevance": 0.43,
+    "description_relevance": 0.3
+  },
+  "findings": [
+    {
+      "id": "meta-description-too-long",
+      "severity": "Medium",
+      "message": "The meta description is longer than 160 characters and may be truncated in results. This is a display heuristic, not a published search engine limit.",
+      "evidence": "171 characters: Optimisez vos ventes Vinted avec Vintalyze. Outil complet de suivi des commandes, statistiques et gestion de stock pour les vendeurs Vinted. Gratuit et facile \u00e0 utiliser !"
+    },
+    {
+      "id": "missing-canonical",
+      "severity": "Medium",
+      "message": "The page has no canonical link. Search engines then choose the preferred URL themselves.",
+      "evidence": "no <link rel=\"canonical\"> with an href"
+    },
+    {
+      "id": "images-missing-dimensions",
+      "severity": "Medium",
+      "message": "Some images have no width and height attributes, which lets the layout shift while they load.",
+      "evidence": "1 of 1 images: /_nuxt/Logo-White.BWZXTUAp.png",
+      "count": 1
+    },
+    {
+      "id": "thin-content",
+      "severity": "Medium",
+      "message": "The page has fewer than 200 words of visible body text. Google has no minimum word count, so this is not a ranking rule. Check that the page fully answers what a visitor came for.",
+      "evidence": "125 words of visible body text"
+    }
+  ],
+  "not_checked": [],
+  "thresholds": {
+    "title_min_chars": 30,
+    "title_max_chars": 60,
+    "meta_description_min_chars": 120,
+    "meta_description_max_chars": 160,
+    "url_max_chars": 100,
+    "html_max_bytes": 2000000,
+    "thin_content_min_words": 200,
+    "dom_max_depth": 32,
+    "dom_max_children": 60,
+    "title_relevance_min": 0.3,
+    "description_relevance_min": 0.2,
+    "relevance_min_words": 50,
+    "evidence_max_chars": 200
+  },
+  "summary": {
+    "Critical": 0,
+    "High": 0,
+    "Medium": 4,
+    "Low": 0,
+    "total": 4,
+    "checks_run": 47
+  }
+}
