@@ -25,3 +25,10 @@
 - Respecter les Google Search Essentials : pas de faux témoignages, statistiques inventées ni techniques manipulatrices.
 - Les documents de suivi dans `docs/` (PROJECT_STATUS.md, etc.) sont actualisés après chaque étape significative.
 - Windows : utiliser `python` (pas `python3`) ; privilégier des scripts compatibles Windows.
+
+## Demarrage automatique Windows
+
+La cle de registre HKCU\Software\Microsoft\Windows\CurrentVersion\Run\MarketingStudio
+lance scripts/studio_launcher.py via pythonw.exe au login Windows : demarre
+uvicorn en tache de fond si absent, attend le port 8765, ouvre le dashboard.
+Log serveur : storage/uvicorn.log. Pour desactiver : reg delete la cle.
