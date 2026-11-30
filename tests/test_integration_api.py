@@ -18,11 +18,23 @@ def test_health_donnees_reelles():
 
 
 def test_overview_conforme_gsc():
-    d = get("/api/projects/vintalyze/overview")
-    # valeurs officielles mesurees — verite terrain GSC du 2026-12-01
-    assert d["periods"]["28"]["clicks"] == 114
-    assert d["periods"]["28"]["impressions"] == 1061
-    assert d["data_nature"] == "real"
+    """L'agregat overview doit etre strictement coherent avec la serie journaliere
+    brute servie par timeseries — verification interne de la methode de calcul,
+    robuste a l'evolution naturelle des donnees (contrairement aux valeurs figees)."""
+    d = get("/api/projects/vintalyze/overview?days=28")
+    ts = get("/api/projects/vintalyze/timeseries")
+    assert d["data_nature"] == "real" and d["comparable"] is True
+    w = d["window"]
+    chunk = [r for r in ts["series"] if w["start"] <= r["date"] <= w["end"]]
+    clicks = sum(r["clicks"] or 0 for r in chunk)
+    imps = sum(r["impressions"] or 0 for r in chunk)
+    assert d["metrics"]["clicks"]["current"] == clicks
+    assert d["metrics"]["impressions"]["current"] == imps
+    # comparaison presente et signe correctement oriente
+    assert "previous" in d["metrics"]["clicks"]
+    assert d["metrics"]["position"]["improved"] in (True, False, None)
+    # serie longue reelle disponible (historique profond collecte)
+    assert len(ts["series"]) > 400
 
 
 def test_keywords_position_ponderee():

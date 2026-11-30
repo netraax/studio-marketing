@@ -5,7 +5,7 @@ import {
 } from 'recharts'
 
 // Delta colore : vert si amelioration, rouge si regression, neutre si nul/inconnu.
-function Delta({ m, suffix = '%', invertLabel = false }) {
+function Delta({ m, suffix = '%' }) {
   if (!m || m.delta_pct === null || m.delta_pct === undefined) {
     return <span className="delta none">—</span>
   }
@@ -35,21 +35,117 @@ function Kpi({ label, m, unit = '', precisionNote }) {
   )
 }
 
-// Marqueur de mise en production sur le graphique : losange lime + infobulle native.
+// Marqueur de mise en production : losange lime + infobulle native au survol.
 function DeployDot(props) {
   const { cx, cy, payload, deploys } = props
   if (!deploys || !payload) return null
   const dep = deploys.find(d => d.deployed_at === payload.date)
   if (!dep) return null
   return (
-    <g>
-      <polygon
-        points={`${cx},${cy - 9} ${cx + 7},${cy} ${cx},${cy + 9} ${cx - 7},${cy}`}
-        fill="#C2F785" stroke="#0C0E14" strokeWidth={1.5}
-      >
-        <title>{`${dep.deployed_at} — mise en production\n${dep.title}\n(portée : ${dep.scope_type}${dep.scope_value ? ` ${dep.scope_value}` : ''})`}</title>
-      </polygon>
-    </g>
+    <polygon
+      points={`${cx},${cy - 9} ${cx + 7},${cy} ${cx},${cy + 9} ${cx - 7},${cy}`}
+      fill="#C2F785" stroke="#0C0E14" strokeWidth={1.5}
+    >
+      <title>{`${dep.deployed_at} — mise en production\n${dep.title}\n(portée : ${dep.scope_type}${dep.scope_value ? ` ${dep.scope_value}` : ''})`}</title>
+    </polygon>
+  )
+}
+
+// moyenne mobile sur les clics/impressions — calculee sur la serie COMPLETE
+// avant decoupage, pour que les premieres valeurs de la fenetre soient correctes.
+function withMovingAverage(series, n) {
+  return series.map((r, i) => {
+    const out = { ...r }
+    for (const key of ['clicks', 'impressions']) {
+      const chunk = series.slice(Math.max(0, i - n + 1), i + 1)
+      const vals = chunk.map(c => c[key]).filter(v => v !== null && v !== undefined)
+      out[`ma${n}_${key}`] = vals.length ? Math.round(10 * vals.reduce((a, b) => a + b, 0) / vals.length) / 10 : null
+    }
+    return out
+  })
+}
+
+function addDays(iso, n) {
+  const d = new Date(iso + 'T00:00:00Z')
+  d.setUTCDate(d.getUTCDate() + n)
+  return d.toISOString().slice(0, 10)
+}
+
+// Detail d'une action : mission liee, modifications, preuves chiffrees.
+function ActionDrawer({ action, onClose }) {
+  const [mission, setMission] = useState(null)
+  useEffect(() => {
+    setMission(null)
+    if (action.mission_id) {
+      get(`/api/missions/${action.mission_id}`).then(setMission).catch(() => setMission(null))
+    }
+  }, [action.recommendation_id])
+  return (
+    <div className="drawer action-drawer">
+      <div className="drawer-head">
+        <strong>{action.title}</strong>
+        <button className="link" onClick={onClose}>fermer</button>
+      </div>
+      <div className="drawer-grid">
+        <div>
+          <h3>Action</h3>
+          <p className="small">{action.detail || 'pas de detail enregistre'}</p>
+          <p className="small dim">
+            type : {action.action_type} · déployée le {action.deployed_at} · portée : {action.scope_type}
+            {action.scope_value ? ` (${action.scope_value})` : ''}
+          </p>
+        </div>
+        <div>
+          <h3>Mission d'origine</h3>
+          {!action.mission_id && <p className="small dim">aucune mission liée — recommandation créée hors mission moteur</p>}
+          {action.mission_id && !mission && <p className="small dim">chargement…</p>}
+          {mission && (
+            <>
+              <p className="small mono">{action.mission_id}</p>
+              <p className="small dim">statut : {mission.mission.status} · démarrée le {mission.mission.started_at?.slice(0, 10)}</p>
+              <table className="mini-table">
+                <thead><tr><th>étape</th><th>statut</th></tr></thead>
+                <tbody>
+                  {mission.steps.map(s => (
+                    <tr key={s.step}><td className="small">{s.step}</td>
+                      <td><span className={`badge ${s.status}`}>{s.status}</span></td></tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
+          )}
+        </div>
+      </div>
+      <h3>Preuves chiffrées — avant/après réel</h3>
+      <table className="mini-table">
+        <thead><tr><th>horizon</th><th>clics avant → après</th><th>impressions avant → après</th><th>état</th></tr></thead>
+        <tbody>
+          {[7, 14, 28, 60, 90].map(h => {
+            const hz = action.horizons[String(h)]
+            return (
+              <tr key={h}>
+                <td className="mono small">J+{h}</td>
+                {hz.status === 'complete' ? (
+                  <>
+                    <td className="mono small">{hz.before.clicks} → {hz.after.clicks}
+                      {hz.delta_clicks_pct !== null && <span className={`delta ${hz.delta_clicks_pct > 0 ? 'up' : hz.delta_clicks_pct < 0 ? 'down' : 'none'}`}>{hz.delta_clicks_pct > 0 ? '+' : ''}{hz.delta_clicks_pct}%</span>}
+                    </td>
+                    <td className="mono small">{hz.before.impressions} → {hz.after.impressions}
+                      {hz.delta_impressions_pct !== null && <span className={`delta ${hz.delta_impressions_pct > 0 ? 'up' : hz.delta_impressions_pct < 0 ? 'down' : 'none'}`}>{hz.delta_impressions_pct > 0 ? '+' : ''}{hz.delta_impressions_pct}%</span>}
+                    </td>
+                    <td className="small dim">mesuré</td>
+                  </>
+                ) : (
+                  <><td className="small dim" colSpan={2}>en attente de résultats ({hz.days_available}/{h} jours couverts)</td>
+                    <td className="small dim">en attente</td></>
+                )}
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+      <p className="small dim">corrélation observée — pas une preuve de causalité (saisonnalité, concurrence, modifications simultanées).</p>
+    </div>
   )
 }
 
@@ -59,6 +155,8 @@ export default function Overview({ project }) {
   const [ts, setTs] = useState(null)
   const [mv, setMv] = useState(null)
   const [acts, setActs] = useState(null)
+  const [trend, setTrend] = useState(0) // 0=off, 7, 28
+  const [openAction, setOpenAction] = useState(null)
 
   useEffect(() => {
     if (!project) return
@@ -85,6 +183,33 @@ export default function Overview({ project }) {
     Object.values(engMissions).reduce((a, b) => a + b, 0) +
     Object.values(devMissions).reduce((a, b) => a + b, 0)
   const pendingRecs = ov.studio?.recommendations?.pending ?? 0
+  const studioStart = ov.studio?.studio_start ?? null
+
+  // synchronisation filtre <-> graphique : la serie affichee correspond a la fenetre
+  // du filtre (completee jusqu'a la date de demarrage du studio si elle la depasse,
+  // pour que le marqueur soit visible — les jours sans donnees restent vides, honnetement)
+  let chartSeries = []
+  if (ts?.series?.length) {
+    let enriched = ts.series
+    if (trend) enriched = withMovingAverage(enriched, trend)
+    if (!ov.insufficient && ov.window) {
+      chartSeries = enriched.filter(r => r.date >= ov.window.start && r.date <= ov.window.end)
+    } else {
+      chartSeries = enriched
+    }
+    if (studioStart && chartSeries.length) {
+      const last = chartSeries[chartSeries.length - 1].date
+      if (studioStart > last) {
+        let d = last
+        const padded = [...chartSeries]
+        while (d < studioStart) {
+          d = addDays(d, 1)
+          padded.push({ date: d, clicks: null, impressions: null })
+        }
+        chartSeries = padded
+      }
+    }
+  }
 
   const moversDays = days === 'start' ? null : days
 
@@ -117,7 +242,6 @@ export default function Overview({ project }) {
             <div className="gbox gbox-warning ov-warn" key={i}><strong>attention</strong><div>{w}</div></div>
           ))}
 
-          {/* ---- statut du studio en un coup d'oeil ---- */}
           <div className="studio-strip">
             <div className="strip-item">
               <span className="strip-num">{missionsDone}<span className="dim small">/{missionsTotal}</span></span>
@@ -137,30 +261,34 @@ export default function Overview({ project }) {
             </div>
           </div>
 
-          {/* ---- KPIs comparatifs ---- */}
           <div className="cards">
             <Kpi label="Clics" m={ov.metrics.clicks} />
             <Kpi label="Impressions" m={ov.metrics.impressions} />
             <Kpi label="CTR" m={ov.metrics.ctr} unit="%" />
-            <Kpi label="Position moyenne" m={ov.metrics.position}
-              precisionNote="plus bas = mieux" />
+            <Kpi label="Position moyenne" m={ov.metrics.position} precisionNote="plus bas = mieux" />
           </div>
         </>
       )}
 
-      {/* ---- graphique long terme + marqueurs de production ---- */}
-      {ts && ts.series.length > 0 && (
+      {chartSeries.length > 0 && (
         <div className="chart">
-          <h3>
-            Performance quotidienne réelle — {ts.series.length} jours
-            {publishedCount > 0
-              ? ` — losanges lime = mises en production (survoler pour le détail)`
-              : ' — aucune mise en production déclarée pour l\'instant'}
-          </h3>
+          <div className="chart-head">
+            <h3>
+              Performance quotidienne réelle
+              {!ov.insufficient && ov.window ? ` — fenêtre ${ov.window.start} → ${ov.window.end}` : ` — ${ts.series.length} jours`}
+            </h3>
+            <div className="trend-toggle">
+              <span className="small dim">tendance lissée :</span>
+              {[[0, 'off'], [7, '7 j'], [28, '28 j']].map(([v, l]) => (
+                <button key={v} className={`filterbtn small-btn ${trend === v ? 'active' : ''}`}
+                  onClick={() => setTrend(v)}>{l}</button>
+              ))}
+            </div>
+          </div>
           <ResponsiveContainer width="100%" height={330}>
-            <LineChart data={ts.series} margin={{ top: 8, right: 8, bottom: 4, left: 0 }}>
+            <LineChart data={chartSeries} margin={{ top: 8, right: 8, bottom: 4, left: 0 }}>
               <XAxis dataKey="date" tickFormatter={d => d.slice(5)} fontSize={10}
-                interval={Math.max(1, Math.floor(ts.series.length / 14))} stroke="#81899B" />
+                interval={Math.max(0, Math.floor(chartSeries.length / 16))} stroke="#81899B" />
               <YAxis yAxisId="l" fontSize={11} stroke="#81899B" width={36} />
               <YAxis yAxisId="r" orientation="right" fontSize={11} stroke="#81899B" width={44} />
               <Tooltip
@@ -170,19 +298,36 @@ export default function Overview({ project }) {
               <Legend />
               <Line yAxisId="l" type="monotone" dataKey="clicks" stroke="#C2F785" name="clics"
                 dot={publishedCount ? <DeployDot deploys={acts.actions} /> : false}
-                activeDot={{ r: 4 }} strokeWidth={2} />
+                activeDot={{ r: 4 }} strokeWidth={trend ? 1 : 2} strokeOpacity={trend ? 0.45 : 1} connectNulls={false} />
               <Line yAxisId="r" type="monotone" dataKey="impressions" stroke="#8E7BCD" name="impressions"
-                dot={false} strokeWidth={1.5} />
+                dot={false} strokeWidth={1.5} strokeOpacity={trend ? 0.4 : 1} connectNulls={false} />
+              {trend > 0 && (
+                <>
+                  <Line yAxisId="l" type="monotone" dataKey={`ma${trend}_clicks`} stroke="#C2F785"
+                    name={`tendance clics (${trend} j)`} dot={false} strokeWidth={2.5} connectNulls />
+                  <Line yAxisId="r" type="monotone" dataKey={`ma${trend}_impressions`} stroke="#D6CAFF"
+                    name={`tendance impressions (${trend} j)`} dot={false} strokeWidth={2} strokeDasharray="6 3" connectNulls />
+                </>
+              )}
               {acts?.actions?.map(a => (
                 <ReferenceLine key={a.recommendation_id} x={a.deployed_at} yAxisId="l"
                   stroke="#C2F785" strokeDasharray="3 4" strokeOpacity={0.45} />
               ))}
+              {studioStart && chartSeries.some(r => r.date >= studioStart) && (
+                <ReferenceLine x={studioStart} yAxisId="l" stroke="#A391FF" strokeWidth={2}
+                  label={{ value: 'début studio', fill: '#A391FF', fontSize: 11, position: 'insideTopRight' }} />
+              )}
             </LineChart>
           </ResponsiveContainer>
+          <p className="small dim chart-legend-note">
+            ligne violette verticale = début d'utilisation du studio{studioStart ? ` (${studioStart})` : ''}
+            {publishedCount > 0
+              ? ' · losanges lime = mises en production (survoler pour le détail)'
+              : ' · aucune mise en production déclarée pour l\'instant'}
+          </p>
         </div>
       )}
 
-      {/* ---- actions en production et mesures avant/apres ---- */}
       <h3>Actions SEO réalisées — mesure avant/après</h3>
       {publishedCount === 0 ? (
         <div className="gbox gbox-info">
@@ -196,47 +341,55 @@ export default function Overview({ project }) {
           </div>
         </div>
       ) : (
-        <table className="actions-table">
-          <thead>
-            <tr><th>action</th><th>déployée le</th><th>portée</th>
-              {[7, 14, 28, 60, 90].map(h => <th key={h}>J+{h}</th>)}
-            </tr>
-          </thead>
-          <tbody>
-            {acts.actions.map(a => (
-              <tr key={a.recommendation_id}>
-                <td>{a.title}</td>
-                <td className="mono small">{a.deployed_at}</td>
-                <td className="small dim">{a.scope_type}{a.scope_value ? ` · ${a.scope_value.replace('https://vintalyze.fr', '')}` : ''}</td>
-                {[7, 14, 28, 60, 90].map(h => {
-                  const hz = a.horizons[String(h)]
-                  if (hz.status === 'pending') {
-                    return <td key={h} className="small dim">en attente<br />({hz.days_available}/{h} j)</td>
-                  }
-                  const dc = hz.delta_clicks_pct
-                  const di = hz.delta_impressions_pct
-                  return (
-                    <td key={h} className="small">
-                      {dc === null ? '—' : (
-                        <>
-                          <span className={`delta ${dc > 0 ? 'up' : dc < 0 ? 'down' : 'none'}`}>
-                            {dc > 0 ? '+' : ''}{dc}% clics
-                          </span><br />
-                          <span className={`delta ${di > 0 ? 'up' : di < 0 ? 'down' : 'none'}`}>
-                            {di > 0 ? '+' : ''}{di}% impr.
-                          </span>
-                        </>
-                      )}
-                    </td>
-                  )
-                })}
+        <>
+          <p className="small dim">cliquer sur une action pour voir sa mission, ses modifications et ses preuves</p>
+          <table className="actions-table clickable">
+            <thead>
+              <tr><th>action</th><th>déployée le</th><th>portée</th>
+                {[7, 14, 28, 60, 90].map(h => <th key={h}>J+{h}</th>)}
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {acts.actions.map(a => (
+                <tr key={a.recommendation_id}
+                  className={openAction === a.recommendation_id ? 'row-open' : ''}
+                  onClick={() => setOpenAction(openAction === a.recommendation_id ? null : a.recommendation_id)}>
+                  <td>{a.title}</td>
+                  <td className="mono small">{a.deployed_at}</td>
+                  <td className="small dim">{a.scope_type}{a.scope_value ? ` · ${a.scope_value.replace('https://vintalyze.fr', '')}` : ''}</td>
+                  {[7, 14, 28, 60, 90].map(h => {
+                    const hz = a.horizons[String(h)]
+                    if (hz.status === 'pending') {
+                      return <td key={h} className="small dim">en attente<br />({hz.days_available}/{h} j)</td>
+                    }
+                    const dc = hz.delta_clicks_pct
+                    const di = hz.delta_impressions_pct
+                    return (
+                      <td key={h} className="small">
+                        {dc === null ? '—' : (
+                          <>
+                            <span className={`delta ${dc > 0 ? 'up' : dc < 0 ? 'down' : 'none'}`}>
+                              {dc > 0 ? '+' : ''}{dc}% clics
+                            </span><br />
+                            <span className={`delta ${di > 0 ? 'up' : di < 0 ? 'down' : 'none'}`}>
+                              {di > 0 ? '+' : ''}{di}% impr.
+                            </span>
+                          </>
+                        )}
+                      </td>
+                    )
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {openAction !== null && acts.actions.find(a => a.recommendation_id === openAction) && (
+            <ActionDrawer action={acts.actions.find(a => a.recommendation_id === openAction)}
+              onClose={() => setOpenAction(null)} />
+          )}
+        </>
       )}
 
-      {/* ---- mots-cles en mouvement ---- */}
       {moversDays && mv && (
         <>
           <h3>Mots-clés en mouvement — {moversDays} jours vs période précédente</h3>
@@ -256,9 +409,7 @@ export default function Overview({ project }) {
                         <tr key={m.query}>
                           <td>{m.query}</td>
                           <td className="mono small">{m.prev_clicks} → <strong>{m.clicks}</strong></td>
-                          <td className="mono small">
-                            <span className="delta up">+{m.delta_impressions}</span>
-                          </td>
+                          <td className="mono small"><span className="delta up">+{m.delta_impressions}</span></td>
                           <td className="mono small">{m.prev_position ?? '—'} → {m.position ?? '—'}</td>
                         </tr>
                       ))}
@@ -278,9 +429,7 @@ export default function Overview({ project }) {
                         <tr key={m.query}>
                           <td>{m.query}</td>
                           <td className="mono small">{m.prev_clicks} → <strong>{m.clicks}</strong></td>
-                          <td className="mono small">
-                            <span className="delta down">{m.delta_impressions}</span>
-                          </td>
+                          <td className="mono small"><span className="delta down">{m.delta_impressions}</span></td>
                           <td className="mono small">{m.prev_position ?? '—'} → {m.position ?? '—'}</td>
                         </tr>
                       ))}

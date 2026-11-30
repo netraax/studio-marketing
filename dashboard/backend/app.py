@@ -328,7 +328,7 @@ def seo_actions(project_id: str):
     'En attente de resultats' tant que l'horizon n'est pas integralement couvert."""
     conn = db()
     recs = rows(conn, """
-        SELECT id, title, detail, action_type, validated_at, validated_by
+        SELECT id, title, detail, action_type, validated_at, validated_by, mission_id, created_at
         FROM recommendations WHERE project_id=? AND validation_status='published'
         ORDER BY validated_at
     """, (project_id,))
@@ -396,6 +396,7 @@ def seo_actions(project_id: str):
             "recommendation_id": rec["id"], "title": rec["title"],
             "action_type": rec["action_type"], "deployed_at": deploy.isoformat(),
             "scope_type": scope_type, "scope_value": scope_value,
+            "mission_id": rec.get("mission_id"), "detail": rec.get("detail"),
             "horizons": horizons,
         })
     return {

@@ -24,7 +24,7 @@ body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
 .shell { display: flex; min-height: 100vh; }
 
 /* ---------- Sidebar ---------- */
-aside { width: 240px; background: var(--bg); border-right: 1px solid #232837; padding: 22px 16px; display: flex; flex-direction: column; flex-shrink: 0; }
+aside { width: 240px; background: var(--bg); border-right: 1px solid #232837; padding: 22px 16px; display: flex; flex-direction: column; flex-shrink: 0; position: sticky; top: 0; height: 100vh; overflow-y: auto; align-self: flex-start; }
 aside h1 { font-size: 17px; margin: 0 0 24px; color: var(--text); letter-spacing: 0.5px; font-weight: 800; }
 aside h1::before { content: "* "; color: var(--lime); font-size: 22px; }
 .project-picker { margin-bottom: 22px; }
@@ -206,9 +206,31 @@ td .delta { margin-left: 0; font-size: 11px; padding: 1px 7px; }
 .mv-down { color: var(--red) !important; }
 .movers-grid table { max-width: none; }
 
-.actions-table { max-width: 1100px; }
-.overview-v2 .chart { max-width: 1100px; margin-bottom: 10px; }
+.actions-table { max-width: none; }
+.overview-v2 { max-width: 1460px; }
+.overview-v2 .chart { max-width: none; margin-bottom: 10px; }
 .overview-v2 h3 { margin-top: 26px; }
+.overview-v2 .cards .card { flex: 1 1 200px; }
+.overview-v2 .studio-strip { max-width: none; }
+.overview-v2 .gbox { max-width: none; }
+.movers-grid { max-width: none; }
+
+.chart-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+.chart-head h3 { margin: 0; }
+.trend-toggle { display: flex; align-items: center; gap: 6px; }
+.small-btn { padding: 4px 11px; font-size: 11.5px; }
+.chart-legend-note { margin: 8px 0 0; }
+
+.actions-table.clickable tbody tr { cursor: pointer; transition: background .12s; }
+.actions-table.clickable tbody tr:hover { background: rgba(163, 145, 255, .06); }
+.actions-table.clickable tbody tr.row-open { background: rgba(194, 247, 133, .05); }
+
+.action-drawer { max-width: none; margin-top: 14px; }
+.drawer-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.drawer-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-bottom: 6px; }
+.drawer-grid h3 { margin-top: 4px; }
+.mini-table { max-width: none; font-size: 12.5px; margin: 8px 0; }
+.mini-table th, .mini-table td { padding: 6px 10px; }
 
 .badge.published { background: rgba(194, 247, 133, .15); color: var(--lime); }
 .publish-row { display: flex; align-items: center; gap: 10px; margin-top: 8px; flex-wrap: wrap; }
