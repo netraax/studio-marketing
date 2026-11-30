@@ -57,7 +57,7 @@ def recover_interrupted_runs():
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
-    allow_methods=["GET", "POST", "PUT"],
+    allow_methods=["GET", "POST", "PUT", "DELETE"],
     allow_headers=["*"],
 )
 
@@ -936,6 +936,166 @@ def validate_article_content(rec_id: int):
     conn.commit()
     conn.close()
     return {"ok": True, "note": "article valide — integration au site desormais possible"}
+
+
+# ---------- Plan de travail quotidien ----------
+
+from engine import workplan as wp  # noqa: E402
+
+
+@app.get("/api/projects/{project_id}/workplan/today")
+def workplan_today(project_id: str):
+    conn = db()
+    plan = wp.get_daily_plan(conn, project_id)
+    conn.close()
+    return plan
+
+
+@app.get("/api/projects/{project_id}/workplan/week")
+def workplan_week(project_id: str):
+    conn = db()
+    data = wp.get_week_plan(conn, project_id)
+    conn.close()
+    return data
+
+
+@app.get("/api/projects/{project_id}/workplan/roadmap")
+def workplan_roadmap(project_id: str):
+    """Objectifs 30 jours interactifs — progression du travail (missions)
+    distinguee de la progression du referencement (GSC)."""
+    conn = db()
+    wp.get_daily_plan(conn, project_id)  # reconciliation a jour
+    missions = rows(conn, "SELECT mission_type, status, completed_steps, total_steps FROM workplan_missions WHERE project_id=?", (project_id,))
+
+    def progress(types):
+        ms = [m for m in missions if m["mission_type"] in types]
+        if not ms:
+            return {"missions": 0, "done": 0, "pct": 0}
+        done = len([m for m in ms if m["status"] == "terminee"])
+        steps_done = sum(m["completed_steps"] for m in ms)
+        steps_total = sum(max(m["total_steps"], 1) for m in ms)
+        return {"missions": len(ms), "done": done, "pct": int(100 * steps_done / max(steps_total, 1))}
+
+    tech_recs = rows(conn, """SELECT COUNT(*) AS n FROM recommendations
+        WHERE project_id=? AND action_type='technical_fix' AND lifecycle NOT IN ('fusionnee','rejetee')""", (project_id,))
+    tech_done = rows(conn, """SELECT COUNT(*) AS n FROM recommendations
+        WHERE project_id=? AND action_type='technical_fix' AND lifecycle IN ('production_confirmee','mesure_en_cours','terminee')""", (project_id,))
+    published = rows(conn, "SELECT COUNT(*) AS n FROM recommendations WHERE project_id=? AND validation_status='published'", (project_id,))
+
+    objectives = [
+        {"id": "fondations", "title": "Fondations techniques",
+         "description": "sitemap, canonicals, images, schema.org — la base technique du site",
+         "work": progress(["corrections_techniques", "suivi_implementation"]),
+         "seo_note": f"{tech_done[0]['n']}/{tech_recs[0]['n']} corrections techniques en production",
+         "impact": "fondation — effet indirect, pas de pic attendu"},
+        {"id": "pages", "title": "Optimisation des pages à potentiel",
+         "description": "pages avec impressions reelles mais CTR faible ou contenu insuffisant",
+         "work": progress(["optimisation_page"]),
+         "seo_note": "mesurable a J+28+ apres chaque publication",
+         "impact": "levier direct — titres, intentions, contenu"},
+        {"id": "contenu", "title": "Contenu éditorial",
+         "description": "articles piliers sur les requetes a potentiel non couvertes",
+         "work": progress(["article"]),
+         "seo_note": "4 a 12 semaines avant positionnement d'un nouvel article",
+         "impact": "croissance long terme"},
+        {"id": "mesure", "title": "Mesure des effets",
+         "description": "verifier que les modifications publiees produisent des resultats",
+         "work": progress(["mesures"]),
+         "seo_note": f"{published[0]['n']} modification(s) actuellement publiee(s) et mesuree(s)",
+         "impact": "pilotage — sans mesure, pas de strategie"},
+    ]
+
+    # progression SEO reelle — pas celle du travail
+    gsc = rows(conn, """SELECT SUM(clicks) AS c FROM gsc_stats
+        WHERE project_id=? AND dimensions='date' AND data_nature='real'
+        AND start_date >= date('now', '-30 days')""", (project_id,))
+    conn.close()
+    return {"objectives": objectives,
+            "note_honnete": "la progression 'travail' mesure vos actions ; la progression du referencement se lit dans la Vue d'ensemble — les deux sont distincts volontairement",
+            "data_nature": "real"}
+
+
+class ManualStepInput(BaseModel):
+    step_id: str
+
+
+@app.post("/api/workplan/missions/{mission_id}/manual-step")
+def validate_manual_step(mission_id: int, inp: ManualStepInput):
+    """Validation manuelle d'une etape humaine — distinguee des validations auto."""
+    conn = db()
+    m = conn.execute("SELECT id, verify_spec_json FROM workplan_missions WHERE id=?", (mission_id,)).fetchone()
+    if not m:
+        conn.close()
+        raise HTTPException(404, "mission inconnue")
+    spec = json.loads(m["verify_spec_json"] or "{}")
+    st = next((s for s in spec.get("steps", []) if s["id"] == inp.step_id), None)
+    if not st:
+        conn.close()
+        raise HTTPException(404, "etape inconnue")
+    if not st.get("manual"):
+        conn.close()
+        raise HTTPException(400, "cette etape est verifiee automatiquement — pas de validation manuelle possible")
+    conn.execute("INSERT OR REPLACE INTO workplan_manual_steps (mission_id, step_id, validated_at) VALUES (?,?,?)",
+                 (mission_id, inp.step_id, datetime.now(timezone.utc).isoformat()))
+    proj = conn.execute("SELECT project_id FROM workplan_missions WHERE id=?", (mission_id,)).fetchone()
+    conn.commit()
+    wp.reconcile(conn, proj["project_id"] if proj else "vintalyze")
+    conn.close()
+    return {"ok": True, "note": "etape validee manuellement — horodatee et distinguee des preuves automatiques"}
+
+
+@app.delete("/api/workplan/missions/{mission_id}/manual-step/{step_id}")
+def unvalidate_manual_step(mission_id: int, step_id: str):
+    conn = db()
+    conn.execute("DELETE FROM workplan_manual_steps WHERE mission_id=? AND step_id=?", (mission_id, step_id))
+    # retirer aussi la preuve pour que la reconciliation recalcule
+    m = conn.execute("SELECT evidence_json FROM workplan_missions WHERE id=?", (mission_id,)).fetchone()
+    if m:
+        ev = json.loads(m["evidence_json"] or "{}")
+        ev.pop(step_id, None)
+        conn.execute("UPDATE workplan_missions SET evidence_json=? WHERE id=?",
+                     (json.dumps(ev, ensure_ascii=False), mission_id))
+    conn.commit()
+    conn.close()
+    return {"ok": True}
+
+
+class IgnoreInput(BaseModel):
+    reason: str
+
+
+@app.post("/api/workplan/missions/{mission_id}/ignore")
+def ignore_workplan_mission(mission_id: int, inp: IgnoreInput):
+    if len(inp.reason.strip()) < 5:
+        raise HTTPException(400, "justification requise (5 caracteres min) — une mission ignoree doit etre explicable")
+    conn = db()
+    conn.execute("UPDATE workplan_missions SET status='ignoree', ignore_reason=?, status_updated_at=? WHERE id=?",
+                 (inp.reason.strip(), datetime.now(timezone.utc).isoformat(), mission_id))
+    conn.commit()
+    conn.close()
+    return {"ok": True}
+
+
+@app.post("/api/workplan/missions/{mission_id}/postpone")
+def postpone_workplan_mission(mission_id: int):
+    """Report au lendemain — la mission garde son historique, n'est jamais recreee."""
+    conn = db()
+    tomorrow = (dt_date.today() + timedelta(days=1)).isoformat()
+    conn.execute("UPDATE workplan_missions SET status='reportee', plan_date=?, status_updated_at=? WHERE id=?",
+                 (tomorrow, datetime.now(timezone.utc).isoformat(), mission_id))
+    conn.commit()
+    conn.close()
+    return {"ok": True, "note": f"mission reportee au {tomorrow} — historique conserve"}
+
+
+@app.post("/api/workplan/missions/{mission_id}/reactivate")
+def reactivate_workplan_mission(mission_id: int):
+    conn = db()
+    conn.execute("UPDATE workplan_missions SET status='a_faire', status_updated_at=? WHERE id=? AND status IN ('reportee','ignoree')",
+                 (datetime.now(timezone.utc).isoformat(), mission_id))
+    conn.commit()
+    conn.close()
+    return {"ok": True}
 
 
 @app.get("/api/implementations")

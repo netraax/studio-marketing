@@ -2,6 +2,7 @@ import './App.css'
 import { useState, useEffect } from 'react'
 import { get } from './api'
 import Overview from './pages/Overview'
+import PlanTravail from './pages/PlanTravail'
 import Keywords from './pages/Keywords'
 import Pages from './pages/Pages'
 import Missions from './pages/Missions'
@@ -14,6 +15,7 @@ import Settings from './pages/Settings'
 
 const NAV = [
   ['overview', 'Vue d\'ensemble'],
+  ['plan', 'Mon plan de travail'],
   ['keywords', 'Mots-clés'],
   ['pages', 'Pages'],
   ['opportunities', 'Opportunités'],
@@ -82,6 +84,7 @@ export default function App() {
   const props = { project }
   const screens = {
     overview: <Overview {...props} />,
+    plan: <PlanTravail {...props} />,
     keywords: <Keywords {...props} />,
     pages: <Pages {...props} />,
     opportunities: <Opportunities {...props} />,

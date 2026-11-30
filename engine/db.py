@@ -276,6 +276,55 @@ MIGRATIONS = {
     -- date de publication prevue (calendrier editorial)
     ALTER TABLE recommendations ADD COLUMN scheduled_date TEXT;
     """,
+
+    5: """
+    -- plan de travail quotidien : missions guidees avec criteres de verification.
+    -- les missions referencent les vraies entites (recs, implementations, runs, articles)
+    -- sans dupliquer leurs donnees — la reconciliation recalcule les etats depuis les
+    -- evenements reels a chaque lecture.
+    CREATE TABLE IF NOT EXISTS workplan_missions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id TEXT NOT NULL REFERENCES projects(project_id),
+        mission_key TEXT NOT NULL,       -- cle fonctionnelle stable (ex: 'tech:1,2,3') — anti-doublon
+        plan_date TEXT NOT NULL,         -- date du jour ou la mission est apparue la premiere fois
+        theme TEXT,
+        title TEXT NOT NULL,
+        mission_type TEXT NOT NULL,      -- template dont elle est issue
+        priority TEXT NOT NULL DEFAULT 'moyenne',
+        status TEXT NOT NULL DEFAULT 'a_faire',
+        -- a_faire|en_cours|attente_validation|attente_donnees|terminee|bloquee|echouee|reportee|ignoree
+        estimated_minutes INTEGER DEFAULT 15,
+        reason TEXT,                     -- pourquoi cette mission est utile
+        instructions_json TEXT,          -- etapes numerotees pedagoqiques (statiques)
+        verify_spec_json TEXT,           -- criteres verifiables par le moteur (steps)
+        links_json TEXT,                 -- references: rec_ids, implementation_id, run_id, article_id
+        evidence_json TEXT,              -- preuves horodatees des validations automatiques
+        completion_mode TEXT NOT NULL DEFAULT 'auto',  -- auto | manuel | mixte
+        completed_steps INTEGER DEFAULT 0,
+        total_steps INTEGER DEFAULT 1,
+        ignore_reason TEXT,
+        week_objective TEXT,             -- objectif hebdomadaire rattache
+        roadmap_objective TEXT,          -- objectif 30 jours rattache
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        status_updated_at TEXT
+    );
+
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_workplan_key_active
+        ON workplan_missions(project_id, mission_key);
+    """,
+
+    6: """
+    -- validations manuelles d'etapes humaines (relecture diff, revue opportunites...)
+    -- horodatees et distinguees des validations automatiques
+    CREATE TABLE IF NOT EXISTS workplan_manual_steps (
+        mission_id INTEGER NOT NULL REFERENCES workplan_missions(id),
+        step_id TEXT NOT NULL,
+        validated_at TEXT NOT NULL,
+        actor TEXT NOT NULL DEFAULT 'utilisateur',
+        PRIMARY KEY (mission_id, step_id)
+    );
+    """,
 }
 
 # statuts canoniques du cycle de vie — cles techniques, libelles francais dans l'UI

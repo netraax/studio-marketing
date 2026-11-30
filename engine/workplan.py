@@ -1,0 +1,664 @@
+"""Moteur de plan de travail quotidien — generation et verification DETERMINISTES.
+
+Aucun token IA : le planning est calcule depuis les donnees reelles SQLite
+(recommandations, implementations, runs Devin, articles, mesures GSC).
+
+Principes :
+- chaque mission a une cle fonctionnelle stable (anti-doublon, survive aux jours)
+- chaque etape a un critere de verification evaluable sur l'etat reel
+- la reconciliation recalcule les etats a chaque lecture — une action faite
+  depuis un autre onglet est detectee automatiquement
+- jamais de mission terminee sur simple arret d'un processus : il faut la preuve
+- certaines etapes sont humaines par nature (relire un diff) — marquees 'manuel'
+  et distinguees dans l'UI
+"""
+from __future__ import annotations
+
+import json
+import sqlite3
+from datetime import date, datetime, timedelta, timezone
+
+MAX_MISSIONS_PER_DAY = 3
+CYCLE_INTERVAL_DAYS = 6  # un cycle SEO par semaine maximum
+
+DONE_REC_STATES = ("production_confirmee", "mesure_en_cours", "terminee")
+ACTIVE_IMPL_STATES = ("en_cours", "modifications_pretes", "commit_effectue", "push_effectue", "creation_worktree")
+
+
+def now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def today_str() -> str:
+    return date.today().isoformat()
+
+
+def week_key(d: date | None = None) -> str:
+    d = d or date.today()
+    iso = d.isocalendar()
+    return f"{iso[0]}W{iso[1]:02d}"
+
+
+def _rows(conn, q, params=()):
+    conn.row_factory = sqlite3.Row
+    return [dict(r) for r in conn.execute(q, params).fetchall()]
+
+
+# ---------------------------------------------------------------------------
+# Collecte de l'etat reel du projet
+# ---------------------------------------------------------------------------
+
+def project_state(conn: sqlite3.Connection, project_id: str) -> dict:
+    recs = _rows(conn, """
+        SELECT id, action_type, title, detail, priority, lifecycle, validation_status, scheduled_date
+        FROM recommendations WHERE project_id=? AND lifecycle NOT IN ('fusionnee','rejetee','terminee')
+    """, (project_id,))
+    impls = _rows(conn, """
+        SELECT i.id, i.status, i.run_id, i.branch, i.created_at,
+               GROUP_CONCAT(ir.recommendation_id) AS rec_ids
+        FROM implementations i LEFT JOIN implementation_recs ir ON ir.implementation_id = i.id
+        WHERE i.project_id=? GROUP BY i.id ORDER BY i.id DESC
+    """, (project_id,))
+    runs = _rows(conn, """
+        SELECT run_id, mission_type, status, started_at, ended_at FROM devin_runs
+        WHERE project_id=? ORDER BY started_at DESC LIMIT 30
+    """, (project_id,))
+    articles_versions = _rows(conn, """
+        SELECT recommendation_id, COUNT(*) AS n FROM article_versions GROUP BY recommendation_id
+    """)
+    opp_count = conn.execute(
+        "SELECT COUNT(*) FROM opportunities WHERE project_id=? AND status='proposed' AND score>=70",
+        (project_id,)).fetchone()[0]
+    last_engine = conn.execute(
+        "SELECT MAX(started_at) FROM missions WHERE project_id=? AND status IN ('completed','partial')",
+        (project_id,)).fetchone()[0]
+    published = _rows(conn, """
+        SELECT id, title, validated_at FROM recommendations
+        WHERE project_id=? AND validation_status='published'
+    """, (project_id,))
+    measurements = _rows(conn, """
+        SELECT recommendation_id, measured_at FROM measurements WHERE project_id=?
+    """, (project_id,)) if _has_table(conn, "measurements") else []
+    return {
+        "recs": recs, "impls": impls, "runs": runs,
+        "versions": {v["recommendation_id"]: v["n"] for v in articles_versions},
+        "hot_opportunities": opp_count, "last_engine_cycle": last_engine,
+        "published": published, "measurements": measurements,
+    }
+
+
+def _has_table(conn, name) -> bool:
+    return conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone() is not None
+
+
+# ---------------------------------------------------------------------------
+# Templates de missions — chaque generateur produit 0 ou 1 mission candidate
+# ---------------------------------------------------------------------------
+
+def step(sid, label, vtype, manual=False, **kw):
+    s = {"id": sid, "label": label, "type": vtype, "manual": manual}
+    s.update(kw)
+    return s
+
+
+def tmpl_suivi_implementation(impl: dict) -> dict:
+    """Mission dynamique de suivi — existe tant qu'une implementation n'est pas finalisee."""
+    rid_list = [int(x) for x in (impl.get("rec_ids") or "").split(",") if x.strip().isdigit()]
+    return {
+        "mission_key": f"suivi-impl:{impl['id']}",
+        "mission_type": "suivi_implementation",
+        "priority": "haute",
+        "theme": "suivre la réalisation en cours",
+        "title": f"Finaliser la mise en œuvre #{impl['id']}",
+        "estimated_minutes": 20,
+        "reason": "une mise en œuvre est en cours — elle ne produit de la valeur que lorsqu'elle est publiée et mesurée",
+        "links": {"implementation_id": impl["id"], "rec_ids": rid_list, "run_id": impl.get("run_id")},
+        "instructions": [
+            "Suivez la mission Devin dans Pilotage si elle tourne encore (permissions).",
+            "Quand elle est terminée, ouvrez Validations et examinez le diff git.",
+            "Autorisez le commit puis le push si le diff est correct.",
+            "Créez la pull request (ou suivez la procédure affichée) et fusionnez-la sur GitHub.",
+            "Vérifiez en ligne que la modification est visible, puis confirmez la mise en production.",
+        ],
+        "verify": {"steps": [
+            step("devin_done", "Mission Devin terminée", "run_done"),
+            step("diff", "Diff relu dans Validations", "manual", manual=True),
+            step("commit", "Commit autorisé", "impl_status", states=["commit_effectue", "push_effectue", "production_confirmee"]),
+            step("push", "Push autorisé vers GitHub", "impl_status", states=["push_effectue", "production_confirmee"]),
+            step("production", "Mise en production confirmée", "impl_status", states=["production_confirmee"]),
+        ]},
+        "completion_mode": "mixte",
+    }
+
+
+def tmpl_corrections_techniques(recs: list[dict]) -> dict:
+    ids = [r["id"] for r in recs]
+    titles = " + ".join(r["title"].split("(")[0].strip()[:40] for r in recs[:3])
+    return {
+        "mission_key": "tech:" + ",".join(str(i) for i in sorted(ids)),
+        "mission_type": "corrections_techniques",
+        "priority": "haute",
+        "theme": "fondations techniques",
+        "title": f"Corrections techniques groupées ({len(recs)})",
+        "estimated_minutes": 45,
+        "reason": f"ces corrections de fondation sont compatibles — une seule mission groupée économise des tokens : {titles}",
+        "links": {"rec_ids": ids},
+        "instructions": [
+            f"Dans Validations, approuvez les {len(recs)} recommandations (cochez-les).",
+            "Cliquez « mettre en œuvre en une seule mission » — modèle swe-2-flash-medium suffit.",
+            "Suivez dans Pilotage, répondez aux permissions.",
+            "Vérifiez le diff, autorisez commit et push, créez la PR.",
+            "Après fusion et vérification en ligne, confirmez la production.",
+        ],
+        "verify": {"steps": [
+            step("approve", "Recommandations approuvées", "recs_lifecycle",
+                 rec_ids=ids, states=["approuvee", "en_cours", "modifications_pretes", "commit_effectue",
+                                      "push_effectue", "production_confirmee", "mesure_en_cours", "terminee"]),
+            step("implement", "Mise en œuvre lancée", "impl_exists", rec_ids=ids),
+            step("diff", "Diff relu", "manual", manual=True),
+            step("commit", "Commit effectué", "impl_status_for_recs", rec_ids=ids,
+                 states=["commit_effectue", "push_effectue", "production_confirmee"]),
+            step("push", "Branche poussée", "impl_status_for_recs", rec_ids=ids,
+                 states=["push_effectue", "production_confirmee"]),
+            step("production", "Production confirmée", "impl_status_for_recs", rec_ids=ids,
+                 states=["production_confirmee"]),
+        ]},
+        "completion_mode": "mixte",
+    }
+
+
+def tmpl_optimisation_page(rec: dict) -> dict:
+    return {
+        "mission_key": f"page:{rec['id']}",
+        "mission_type": "optimisation_page",
+        "priority": "haute" if rec["priority"] == "haute" else "moyenne",
+        "theme": "optimisation des pages",
+        "title": rec["title"].split("(")[0].strip()[:60],
+        "estimated_minutes": 40,
+        "reason": (rec.get("detail") or "opportunité mesurée dans vos données GSC")[:200],
+        "links": {"rec_ids": [rec["id"]]},
+        "instructions": [
+            "Relisez les preuves de la recommandation dans Validations (bouton détails).",
+            "Approuvez puis cliquez « Mettre en œuvre » — modèle par défaut (travail de contenu).",
+            "Suivez la mission, vérifiez le diff attentivement : c'est du contenu visible par vos visiteurs.",
+            "Publiez (commit, push, PR, fusion) puis confirmez la production en ligne.",
+        ],
+        "verify": {"steps": [
+            step("approve", "Recommandation approuvée", "recs_lifecycle", rec_ids=[rec["id"]],
+                 states=["approuvee", "en_cours", "modifications_pretes", "commit_effectue",
+                         "push_effectue", "production_confirmee", "mesure_en_cours", "terminee"]),
+            step("implement", "Mise en œuvre lancée", "impl_exists", rec_ids=[rec["id"]]),
+            step("production", "Production confirmée", "impl_status_for_recs", rec_ids=[rec["id"]],
+                 states=["production_confirmee"]),
+        ]},
+        "completion_mode": "mixte",
+    }
+
+
+def tmpl_article(rec: dict, versions: int) -> dict:
+    steps_list = [
+        step("redaction", "Rédaction lancée (mission Devin)", "run_for_article", rec_id=rec["id"]),
+        step("import", "Rédaction importée dans l'éditeur", "article_versions", rec_id=rec["id"], minimum=1),
+        step("relecture", "Relecture et corrections personnelles", "manual", manual=True),
+        step("validation", "Contenu validé", "recs_lifecycle", rec_ids=[rec["id"]],
+             states=["approuvee", "en_cours", "modifications_pretes", "commit_effectue",
+                     "push_effectue", "production_confirmee"]),
+        step("integration", "Intégration au site lancée", "impl_exists", rec_ids=[rec["id"]]),
+        step("production", "Article en production", "impl_status_for_recs", rec_ids=[rec["id"]],
+             states=["production_confirmee"]),
+    ]
+    return {
+        "mission_key": f"article:{rec['id']}",
+        "mission_type": "article",
+        "priority": "moyenne",
+        "theme": "contenu éditorial",
+        "title": rec["title"].split("(")[0].strip()[:60],
+        "estimated_minutes": 50,
+        "reason": "un article pilier attire du trafic durable sur les requêtes cibles — relecture humaine obligatoire",
+        "links": {"rec_ids": [rec["id"]], "article_rec_id": rec["id"]},
+        "instructions": [
+            "Ouvrez l'espace éditorial de l'article dans l'onglet Articles.",
+            "Cliquez « rédiger avec Devin » si aucune version n'existe encore.",
+            "Une fois la mission finie : « importer la rédaction Devin ».",
+            "Relisez en entier et éditez — chaque sauvegarde crée une version.",
+            "Validez le contenu, puis « intégrer au site » et suivez la chaîne habituelle.",
+        ],
+        "verify": {"steps": steps_list},
+        "completion_mode": "mixte",
+    }
+
+
+def tmpl_cycle_hebdo() -> dict:
+    return {
+        "mission_key": f"cycle:{week_key()}",
+        "mission_type": "cycle_hebdo",
+        "priority": "haute",
+        "theme": "analyse de la semaine",
+        "title": "Cycle SEO hebdomadaire",
+        "estimated_minutes": 25,
+        "reason": "la photographie hebdomadaire actualise données, audit et opportunités — une fois par semaine suffit",
+        "links": {},
+        "instructions": [
+            "Lancez « Cycle SEO complet » depuis Pilotage Devin.",
+            "Répondez aux permissions — la mission travaille seule ensuite.",
+            "Quand elle est terminée, parcourez les nouvelles opportunités et recommandations.",
+        ],
+        "verify": {"steps": [
+            step("cycle_done", "Cycle terminé cette semaine", "engine_cycle_recent", days=7),
+            step("review", "Nouvelles opportunités examinées", "manual", manual=True),
+        ]},
+        "completion_mode": "mixte",
+    }
+
+
+def tmpl_revue_opportunites(count: int) -> dict:
+    return {
+        "mission_key": f"opps:{week_key()}",
+        "mission_type": "revue_opportunites",
+        "priority": "moyenne",
+        "theme": "veille des opportunités",
+        "title": "Examiner les opportunités chaudes",
+        "estimated_minutes": 15,
+        "reason": f"{count} opportunité(s) de score ≥ 70 attendent une décision — ignorer ou transformer en recommandation",
+        "links": {},
+        "instructions": [
+            "Ouvrez l'onglet Opportunités, triez par score.",
+            "Pour chaque score ≥ 70 : « détails » puis décidez — générer une recommandation ou ignorer.",
+            "Ne transformez que ce qui correspond à votre business.",
+        ],
+        "verify": {"steps": [
+            step("review", "Opportunités examinées et triées", "manual", manual=True),
+        ]},
+        "completion_mode": "manuel",
+    }
+
+
+def tmpl_mesures(published: list[dict]) -> dict | None:
+    if not published:
+        return None
+    return {
+        "mission_key": f"mesures:{week_key()}",
+        "mission_type": "mesures",
+        "priority": "moyenne",
+        "theme": "mesure des résultats",
+        "title": "Vérifier les mesures avant/après",
+        "estimated_minutes": 10,
+        "reason": f"{len(published)} modification(s) publiée(s) — les mesures J+7/14/28/60/90 arrivent progressivement",
+        "links": {},
+        "instructions": [
+            "Ouvrez la Vue d'ensemble, tableau « Actions SEO et mesures avant/après ».",
+            "Lisez les mesures disponibles — « en attente » signifie simplement délai non atteint.",
+            "Ne concluez rien avant J+28 minimum.",
+        ],
+        "verify": {"steps": [
+            step("check", "Mesures consultées dans la Vue d'ensemble", "manual", manual=True),
+        ]},
+        "completion_mode": "manuel",
+    }
+
+
+# ---------------------------------------------------------------------------
+# Generation du plan — deterministe, anti-doublon, jamais de remplissage artificiel
+# ---------------------------------------------------------------------------
+
+def generate_candidates(state: dict) -> list[dict]:
+    cands = []
+    # 1. implementations en vol — toujours prioritaires, jamais recreees si terminees
+    for impl in state["impls"]:
+        if impl["status"] in ACTIVE_IMPL_STATES:
+            cands.append(tmpl_suivi_implementation(impl))
+    # 2. corrections techniques groupables (haute+moyenne, en attente ou approuvee sans implementation)
+    impl_rec_ids = set()
+    for impl in state["impls"]:
+        for x in (impl.get("rec_ids") or "").split(","):
+            if x.strip().isdigit():
+                impl_rec_ids.add(int(x))
+    tech = [r for r in state["recs"] if r["action_type"] == "technical_fix"
+            and r["id"] not in impl_rec_ids
+            and (r.get("lifecycle") or "en_attente") in ("en_attente", "approuvee", "correction_demandee")]
+    if tech:
+        cands.append(tmpl_corrections_techniques(tech))
+    # 3. optimisation de pages (metadata/edit_page, une a la fois — la plus prioritaire)
+    pages = [r for r in state["recs"] if r["action_type"] in ("metadata", "edit_page")
+             and r["id"] not in impl_rec_ids
+             and (r.get("lifecycle") or "en_attente") in ("en_attente", "approuvee", "correction_demandee")]
+    prio_rank = {"haute": 0, "moyenne": 1, "basse": 2}
+    pages.sort(key=lambda r: (prio_rank.get(r["priority"], 3), r["id"]))
+    if pages:
+        cands.append(tmpl_optimisation_page(pages[0]))
+    # 4. article suivant dans le pipeline
+    articles = [r for r in state["recs"] if r["action_type"] == "new_article"
+                and r["id"] not in impl_rec_ids
+                and (r.get("lifecycle") or "en_attente") not in DONE_REC_STATES]
+    articles.sort(key=lambda r: (prio_rank.get(r["priority"], 3), r["id"]))
+    if articles:
+        a = articles[0]
+        cands.append(tmpl_article(a, state["versions"].get(a["id"], 0)))
+    # 5. cycle hebdo si aucun cycle recent
+    last = state.get("last_engine_cycle")
+    due = True
+    if last:
+        try:
+            last_dt = datetime.fromisoformat(last.replace("Z", "+00:00"))
+            due = (datetime.now(timezone.utc) - last_dt).days >= CYCLE_INTERVAL_DAYS
+        except (ValueError, TypeError):
+            due = True
+    if due:
+        cands.append(tmpl_cycle_hebdo())
+    # 6. revue opportunites si scores chauds non traites
+    if state["hot_opportunities"] > 0:
+        cands.append(tmpl_revue_opportunites(state["hot_opportunities"]))
+    # 7. mesures si publications existent
+    m = tmpl_mesures(state["published"])
+    if m:
+        cands.append(m)
+    return cands
+
+
+def upsert_missions(conn: sqlite3.Connection, project_id: str, candidates: list[dict]) -> None:
+    """INSERT OR IGNORE — la cle unique empeche les doublons meme apres redemarrage."""
+    now = now_iso()
+    today = today_str()
+    for c in candidates:
+        conn.execute("""
+            INSERT OR IGNORE INTO workplan_missions
+            (project_id, mission_key, plan_date, theme, title, mission_type, priority, status,
+             estimated_minutes, reason, instructions_json, verify_spec_json, links_json,
+             evidence_json, completion_mode, total_steps, created_at, updated_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        """, (project_id, c["mission_key"], today, c.get("theme"), c["title"], c["mission_type"],
+              c["priority"], "a_faire", c["estimated_minutes"], c.get("reason"),
+              json.dumps(c.get("instructions", []), ensure_ascii=False),
+              json.dumps(c["verify"], ensure_ascii=False),
+              json.dumps(c.get("links", {}), ensure_ascii=False),
+              json.dumps({}, ensure_ascii=False),
+              c.get("completion_mode", "auto"), len(c["verify"]["steps"]), now, now))
+    conn.commit()
+
+
+# ---------------------------------------------------------------------------
+# Reconciliation — le coeur de la validation automatique intelligente
+# ---------------------------------------------------------------------------
+
+def eval_step(conn: sqlite3.Connection, project_id: str, mission: dict, st: dict) -> tuple[bool, str | None]:
+    """Evalue un critere sur l'etat reel. Retourne (fait, preuve). Jamais de speculation."""
+    t = st["type"]
+    if t == "manual":
+        return (mission["id"], st["id"]) in mission.get("_manual_done", set()), None
+
+    if t == "recs_lifecycle":
+        ids = st.get("rec_ids", [])
+        if not ids:
+            return False, None
+        rows = _rows(conn, f"SELECT id, lifecycle FROM recommendations WHERE id IN ({','.join('?' * len(ids))})", ids)
+        ok = all((r.get("lifecycle") or "en_attente") in st["states"] for r in rows) and len(rows) == len(ids)
+        return ok, f"statuts: {', '.join('#' + str(r['id']) + '=' + (r.get('lifecycle') or '?') for r in rows)}" if ok else None
+
+    if t == "impl_exists":
+        ids = st.get("rec_ids", [])
+        if not ids:
+            return False, None
+        row = conn.execute(
+            f"""SELECT DISTINCT implementation_id FROM implementation_recs
+                WHERE recommendation_id IN ({','.join('?' * len(ids))}) LIMIT 1""", ids).fetchone()
+        return (row is not None), f"implémentation #{row[0]}" if row else None
+
+    if t in ("impl_status", "impl_status_for_recs"):
+        links = json.loads(mission["links_json"] or "{}")
+        impl_id = links.get("implementation_id")
+        if t == "impl_status_for_recs":
+            ids = st.get("rec_ids", [])
+            row = conn.execute(
+                f"""SELECT i.id, i.status FROM implementations i
+                    JOIN implementation_recs ir ON ir.implementation_id = i.id
+                    WHERE ir.recommendation_id IN ({','.join('?' * len(ids))})
+                    ORDER BY i.id DESC LIMIT 1""", ids).fetchone() if ids else None
+        else:
+            row = conn.execute("SELECT id, status FROM implementations WHERE id=?", (impl_id,)).fetchone() if impl_id else None
+        if not row:
+            return False, None
+        ok = row[1] in st["states"]
+        return ok, f"implémentation #{row[0]} : {row[1]}" if ok else None
+
+    if t == "run_done":
+        links = json.loads(mission["links_json"] or "{}")
+        rid = links.get("run_id")
+        if not rid:
+            # chercher un run lie aux recs de la mission via implementations
+            ids = links.get("rec_ids") or []
+            if ids:
+                row = conn.execute(
+                    f"""SELECT i.run_id FROM implementations i
+                        JOIN implementation_recs ir ON ir.implementation_id = i.id
+                        WHERE ir.recommendation_id IN ({','.join('?' * len(ids))}) AND i.run_id IS NOT NULL
+                        ORDER BY i.id DESC LIMIT 1""", ids).fetchone()
+                rid = row[0] if row else None
+        if not rid:
+            return False, None
+        r = conn.execute("SELECT status FROM devin_runs WHERE run_id=?", (rid,)).fetchone()
+        ok = r is not None and r[0] in ("completed", "done")
+        return ok, f"mission Devin {rid[:8]} : {r[0]}" if r and ok else None
+
+    if t == "run_for_article":
+        # une mission de redaction a-t-elle ete lancee ? heuristique honnete :
+        # la preuve la plus fiable est la presence de versions — verifie par l'etape suivante.
+        # ici on accepte un run custom dont le prompt mentionne l'article (trace reelle)
+        row = conn.execute(
+            """SELECT run_id, status FROM devin_runs
+               WHERE project_id=? AND mission_type='custom' ORDER BY started_at DESC LIMIT 10""",
+            (project_id,)).fetchall()
+        # pas assez fiable pour auto-valider — l'etape reste en attente tant qu'aucune version n'existe
+        vers = conn.execute("SELECT COUNT(*) FROM article_versions WHERE recommendation_id=?",
+                            (st["rec_id"],)).fetchone()[0]
+        if vers > 0:
+            return True, f"{vers} version(s) importee(s) — la redaction a forcement eu lieu"
+        return False, None
+
+    if t == "article_versions":
+        n = conn.execute("SELECT COUNT(*) FROM article_versions WHERE recommendation_id=?",
+                         (st["rec_id"],)).fetchone()[0]
+        ok = n >= st.get("minimum", 1)
+        return ok, f"{n} version(s) en base" if ok else None
+
+    if t == "engine_cycle_recent":
+        days = st.get("days", 7)
+        row = conn.execute(
+            "SELECT MAX(started_at) FROM missions WHERE project_id=? AND status IN ('completed','partial')",
+            (project_id,)).fetchone()
+        if not row or not row[0]:
+            return False, None
+        try:
+            last_dt = datetime.fromisoformat(row[0].replace("Z", "+00:00"))
+            ok = (datetime.now(timezone.utc) - last_dt).days < days
+            return ok, f"dernier cycle : {row[0][:10]}" if ok else None
+        except (ValueError, TypeError):
+            return False, None
+
+    return False, None
+
+
+FINAL_IMPL_STATES = ("production_confirmee",)
+BLOCKED_RUN_STATES = ("failed", "cancelled", "error", "interrupted")
+
+
+def reconcile(conn: sqlite3.Connection, project_id: str) -> None:
+    """Recalcule les etats depuis les evenements reels — appele a chaque lecture."""
+    missions = _rows(conn, """
+        SELECT * FROM workplan_missions
+        WHERE project_id=? AND status NOT IN ('terminee','ignoree','echouee')
+    """, (project_id,))
+    manual_done = {(r[0], r[1]) for r in conn.execute(
+        "SELECT mission_id, step_id FROM workplan_manual_steps").fetchall()} if _has_table(conn, "workplan_manual_steps") else set()
+    now = now_iso()
+    for m in missions:
+        m["_manual_done"] = manual_done
+        spec = json.loads(mission_spec(m))
+        evidence = json.loads(m["evidence_json"] or "{}")
+        steps = spec.get("steps", [])
+        done_count = 0
+        changed = False
+        for st in steps:
+            key = st["id"]
+            if key in evidence:
+                done_count += 1
+                continue
+            ok, proof = eval_step(conn, project_id, m, st)
+            if ok:
+                evidence[key] = {"at": now, "proof": proof or "validation manuelle",
+                                 "mode": "manuel" if st.get("manual") else "auto"}
+                done_count += 1
+                changed = True
+        # statut derive
+        new_status = m["status"]
+        links = json.loads(m["links_json"] or "{}")
+        total = len(steps)
+        if done_count >= total and total > 0:
+            new_status = "terminee"
+        elif m["status"] in ("reportee", "ignoree"):
+            new_status = m["status"]  # decision humaine conservee jusqu'a reactivation
+        else:
+            # blocage : implementation bloquee ou run echoue
+            blocked = False
+            impl_id = links.get("implementation_id")
+            if impl_id:
+                r = conn.execute("SELECT status FROM implementations WHERE id=?", (impl_id,)).fetchone()
+                if r and r[0] == "bloquee":
+                    blocked = True
+            rid = links.get("run_id")
+            if rid:
+                r = conn.execute("SELECT status FROM devin_runs WHERE run_id=?", (rid,)).fetchone()
+                if r and r[0] in BLOCKED_RUN_STATES:
+                    blocked = True
+            if blocked:
+                new_status = "bloquee"
+            elif done_count > 0:
+                new_status = "en_cours"
+                # attente humaine si la prochaine etape non faite est manuelle
+                next_steps = [s for s in steps if s["id"] not in evidence]
+                if next_steps and next_steps[0].get("manual"):
+                    new_status = "attente_validation"
+                # attente donnees si la prochaine etape depend d'une publication/mesure
+                elif next_steps and next_steps[0]["type"] in ("impl_status", "impl_status_for_recs") and "production_confirmee" in next_steps[0].get("states", []):
+                    if any(k in evidence for k in ("push", "commit")):
+                        new_status = "attente_donnees"
+            else:
+                new_status = "a_faire"
+        if changed or new_status != m["status"] or done_count != m["completed_steps"]:
+            conn.execute("""
+                UPDATE workplan_missions SET evidence_json=?, completed_steps=?, status=?,
+                       updated_at=?, status_updated_at=? WHERE id=?
+            """, (json.dumps(evidence, ensure_ascii=False), done_count, new_status, now,
+                  now if new_status != m["status"] else m.get("status_updated_at"), m["id"]))
+    conn.commit()
+
+
+def mission_spec(m: dict) -> str:
+    return m.get("verify_spec_json") or "{}"
+
+
+# ---------------------------------------------------------------------------
+# Plan du jour / semaine — lecture publique
+# ---------------------------------------------------------------------------
+
+STATUS_ORDER = {"en_cours": 0, "attente_validation": 1, "a_faire": 2, "attente_donnees": 3,
+                "bloquee": 4, "echouee": 5, "reportee": 6, "ignoree": 7, "terminee": 8}
+PRIO_ORDER = {"haute": 0, "moyenne": 1, "basse": 2}
+
+
+def get_daily_plan(conn: sqlite3.Connection, project_id: str) -> dict:
+    """Genere (si besoin) puis retourne le plan du jour reconcilie."""
+    state = project_state(conn, project_id)
+    candidates = generate_candidates(state)
+    upsert_missions(conn, project_id, candidates)
+    reconcile(conn, project_id)
+
+    all_missions = _rows(conn, """
+        SELECT * FROM workplan_missions WHERE project_id=?
+        ORDER BY plan_date DESC, id DESC
+    """, (project_id,))
+
+    # missions actives (non terminees/ignorees) — limite douce de 3 nouvelles par jour,
+    # les missions en cours continuent sans compter dans la limite
+    active = [m for m in all_missions if m["status"] not in ("terminee", "ignoree", "echouee")]
+    active.sort(key=lambda m: (STATUS_ORDER.get(m["status"], 5), PRIO_ORDER.get(m["priority"], 3), m["id"]))
+
+    today = today_str()
+    done_today = [m for m in all_missions if m["status"] == "terminee" and (m.get("status_updated_at") or "")[:10] == today]
+
+    # visible = en cours + les MAX_MISSIONS premieres a_faire/attente
+    in_progress = [m for m in active if m["status"] in ("en_cours", "attente_validation", "attente_donnees", "bloquee")]
+    todo = [m for m in active if m["status"] in ("a_faire", "reportee")][:MAX_MISSIONS_PER_DAY]
+    visible = in_progress + todo
+    deferred = [m for m in active if m not in visible]
+
+    for m in visible + deferred + done_today:
+        _enrich(conn, m)
+
+    total = len(visible)
+    done = len([m for m in visible if m["status"] == "terminee"]) + len(done_today)
+    progress = int(100 * sum(m["completed_steps"] / max(m["total_steps"], 1) for m in visible) / max(total, 1)) if visible else 0
+
+    theme = visible[0]["theme"] if visible else None
+    waiting_validation = len([m for m in active if m["status"] == "attente_validation"])
+    remaining_min = sum(m["estimated_minutes"] for m in visible if m["status"] not in ("terminee",))
+
+    return {
+        "date": today,
+        "weekday": ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"][date.today().weekday()],
+        "theme": theme or "aucune action nécessaire",
+        "missions": visible,
+        "deferred_count": len(deferred),
+        "deferred": deferred,
+        "done_today": done_today,
+        "stats": {
+            "total": total, "in_progress": len(in_progress),
+            "waiting_validation": waiting_validation,
+            "done_today": len(done_today),
+            "remaining_minutes": remaining_min,
+            "progress_pct": progress,
+        },
+        "empty": not visible,
+        "data_nature": "real",
+    }
+
+
+def _enrich(conn, m: dict) -> None:
+    spec = json.loads(m.get("verify_spec_json") or "{}")
+    evidence = json.loads(m.get("evidence_json") or "{}")
+    steps = []
+    for st in spec.get("steps", []):
+        ev = evidence.get(st["id"])
+        steps.append({
+            "id": st["id"], "label": st["label"],
+            "manual": bool(st.get("manual")),
+            "done": bool(ev),
+            "proof": ev.get("proof") if ev else None,
+            "at": ev.get("at") if ev else None,
+            "mode": ev.get("mode") if ev else None,
+        })
+    m["steps"] = steps
+    m["links"] = json.loads(m.get("links_json") or "{}")
+    m["instructions"] = json.loads(m.get("instructions_json") or "[]")
+    m["next_step"] = next((s for s in steps if not s["done"]), None)
+    for k in ("verify_spec_json", "instructions_json", "links_json", "evidence_json"):
+        m.pop(k, None)
+
+
+def get_week_plan(conn: sqlite3.Connection, project_id: str) -> dict:
+    get_daily_plan(conn, project_id)  # generation + reconciliation a jour
+    rows = _rows(conn, "SELECT * FROM workplan_missions WHERE project_id=? ORDER BY id", (project_id,))
+    days = {}
+    today = date.today()
+    monday = today - timedelta(days=today.weekday())
+    for i in range(7):
+        d = (monday + timedelta(days=i)).isoformat()
+        days[d] = {"date": d, "missions": [], "done": 0, "total": 0}
+    for m in rows:
+        d = m["plan_date"]
+        if d in days:
+            _enrich(conn, m)
+            days[d]["missions"].append(m)
+            days[d]["total"] += 1
+            if m["status"] == "terminee":
+                days[d]["done"] += 1
+    return {"week": list(days.values()), "data_nature": "real"}
