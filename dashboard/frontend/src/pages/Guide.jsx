@@ -296,37 +296,30 @@ export default function Guide() {
       </Section>
 
       {/* ============================= 11. EXEMPLE COMPLET ============================= */}
-      <Section title="11. Exemple réel de bout en bout — l'opportunité « vinted crm »">
+      <Section title="11. Exemple complet — du problème détecté à la mise en production, avec le nouveau fonctionnement">
         <p>
-          Voici, avec les vrais chiffres de Vintalyze mesurés par le studio, ce à quoi ressemble
-          un cycle complet de la détection à la mesure :
+          Parcours réel type avec la chaîne actionnable, illustré sur la correction du H1 multiple
+          de la page d'accueil Vintalyze (réellement exécutée pendant les tests du studio) :
         </p>
         <Steps items={[
-          <><strong>Détection (lundi, 5 min)</strong> — après une actualisation GSC, l'écran Opportunités montre :
-            « <em>vinted crm</em> — position 7.4, <strong>131 impressions, 0 clic</strong> en 28 jours ».
-            Traduction : Google vous montre en page 1 pour cette requête commerciale… et personne ne clique.</>,
-          <><strong>Validation (lundi, 2 min)</strong> — dans « Validations », la recommandation « Aligner la page
-            sur l'intention CRM » est proposée avec ces preuves. Vous l'<strong>approuvez</strong> : le sujet est
-            exactement votre cible business.</>,
-          <><strong>Diagnostic (lundi, 15 min)</strong> — mission « Optimisation d'une page ». Devin analyse la page
-            qui ranke et constate (exemple typique) : le titre ne contient pas le mot « CRM », la meta description
-            est générique. Il produit dans <code>reports/…/OPTIMISATION-….md</code> les propositions : nouveau titre
-            « CRM Vinted : suivi clients, ventes et marges — Vintalyze », nouvelle meta de 150 caractères, ajustements de contenu.</>,
-          <><strong>Mise en œuvre (mardi, 30 min)</strong> — mission personnalisée : « applique les propositions de
-            OPTIMISATION-xxx.md dans le dossier du site, sur une branche seo/crm-title ». Vous accordez les
-            permissions d'écriture, vérifiez le diff, testez la page en local.</>,
-          <><strong>Publication (mardi, 10 min) — manuelle</strong> — vous commitez, pushez sur GitHub, et le
-            déploiement part (selon votre hébergeur). Le studio n'a touché à rien en ligne : tout est passé
-            par vos mains.</>,
-          <><strong>Mesure (4 semaines plus tard)</strong> — mission « Analyse après modification ». Le rapport
-            compare : clics sur la requête « vinted crm » avant (0) / après. Même un passage à 3-4 clics par
-            28 jours serait un succès mesurable — et le studio l'attribuera avec la prudence requise
-            (« corrélation, pas preuve causale absolue »).</>,
+          <><strong>Détection (lundi, automatique)</strong> — le cycle SEO hebdomadaire audite le site et détecte : « la page d'accueil émet deux balises H1 ». La recommandation apparaît dans <strong>Validations</strong> avec ses preuves et sa priorité. Si une mission ultérieure redétecte le même problème, la recommandation existante est <em>actualisée</em> — jamais dupliquée.</>,
+          <><strong>Approbation (1 clic)</strong> — vous lisez les preuves, cliquez <strong>« approuver »</strong>. Rien ne se passe encore : approuver n'est pas autoriser la publication.</>,
+          <><strong>Mise en œuvre (1 clic)</strong> — vous cliquez <strong>« Mettre en œuvre »</strong>. Le studio crée un worktree isolé (<code>seo/impl-1-…</code> basé sur <code>master</code>) — votre copie de travail et vos 53 fichiers modifiés ne sont pas touchés — et lance Devin avec tout le contexte. Pour une correction simple comme celle-ci, vous pouvez choisir le modèle rapide dans le sélecteur pour économiser des tokens.</>,
+          <><strong>Suivi (5-15 min)</strong> — dans <strong>Pilotage</strong>, vous voyez Devin analyser l'architecture Nuxt et localiser le composant fautif. Les demandes de permission arrivent dans l'interface : vous pouvez autoriser une fois, pour la session, ou refuser — l'agent s'adapte honnêtement. Vous pouvez annuler à tout moment.</>,
+          <><strong>Vérification (2 min)</strong> — la mission terminée, la carte d'implémentation dans Validations passe à « modifications prêtes ». Cliquez <strong>« voir le diff git »</strong> : la correction exacte (le second <code>&lt;h1&gt;</code> devient <code>&lt;h2&gt;</code> dans <code>AnimatedShaderHero.vue</code>), fichier par fichier. Si quelque chose ne convient pas : « demander une révision » avec votre feedback.</>,
+          <><strong>Commit (1 clic)</strong> — <strong>« autoriser le commit »</strong> avec votre message. Il se produit dans la branche seo du worktree, jamais ailleurs.</>,
+          <><strong>Push (1 clic)</strong> — <strong>« autoriser le push »</strong> envoie la branche sur GitHub. Une branche <code>seo/*</code> ne déclenche normalement aucun déploiement — mais vérifiez la configuration de votre hébergeur.</>,
+          <><strong>Pull request</strong> — <strong>« créer la pull request »</strong> si GitHub CLI est installé ; sinon la procédure manuelle exacte s'affiche avec le lien direct. <strong>La fusion est votre décision</strong> — elle déclenchera probablement le déploiement automatique (Vercel/Railway).</>,
+          <><strong>Vérification en ligne (manuelle)</strong> — une fois déployé, ouvrez le site, inspectez le HTML : un seul H1. <em>C'est cette vérification humaine qui compte, pas le succès du push.</em></>,
+          <><strong>Confirmation (1 clic)</strong> — <strong>« confirmer la mise en production »</strong> dans Validations. Le studio refuse si rien n'a été commité, et avertit si la branche n'a pas été poussée. La mesure avant/après démarre alors : J+7, J+14, J+28, J+60, J+90 visibles dans la vue d'ensemble, avec la mention honnête « corrélation ≠ causalité ».</>,
         ]} />
-        <Box type="info" title="Ce que cet exemple illustre">
-          Le studio fait le travail de détective et de préparation (mesures, diagnostics, propositions
-          chiffrées) ; vous gardez toutes les décisions et toutes les actions irréversibles. C'est
-          exactement la division du travail pour laquelle il a été conçu.
+        <Box type="info" title="Récapitulatif des clics réels">
+          Approuver → Mettre en œuvre → (permissions) → voir le diff → autoriser le commit → autoriser le push →
+          créer la PR → fusionner sur GitHub (vous) → vérifier en ligne (vous) → confirmer la production.
+          Total : une dizaine de clics, zéro copier-coller de prompt, zéro manipulation manuelle de Markdown.
+        </Box>
+        <Box type="warning" title="Variante articles">
+          Pour un article : rédiger avec Devin → importer la rédaction → <strong>relire et éditer dans l'éditeur intégré</strong> (chaque sauvegarde crée une version) → valider le contenu → intégrer au site — la même chaîne worktree reprend la main, Devin analysant l'architecture Nuxt pour proposer l'intégration blog adaptée.
         </Box>
       </Section>
 

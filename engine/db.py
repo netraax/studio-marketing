@@ -258,6 +258,24 @@ MIGRATIONS = {
         PRIMARY KEY (implementation_id, recommendation_id)
     );
     """,
+
+    4: """
+    -- versions d'articles : chaque redaction/revision conservee avec auteur et date
+    CREATE TABLE IF NOT EXISTS article_versions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        recommendation_id INTEGER NOT NULL REFERENCES recommendations(id),
+        version_no INTEGER NOT NULL,
+        content TEXT NOT NULL,
+        author TEXT NOT NULL,            -- 'devin' ou 'utilisateur'
+        note TEXT,
+        created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_article_versions_rec ON article_versions(recommendation_id);
+
+    -- date de publication prevue (calendrier editorial)
+    ALTER TABLE recommendations ADD COLUMN scheduled_date TEXT;
+    """,
 }
 
 # statuts canoniques du cycle de vie — cles techniques, libelles francais dans l'UI

@@ -9,7 +9,7 @@ const ENGINE_STEP_LABELS = {
 const STATUS_LABELS = {
   completed: 'terminée', running: 'en cours', partial: 'partielle', failed: 'échouée',
   blocked: 'bloquée', cancelled: 'annulée', error: 'erreur', awaiting_permission: 'permission attendue',
-  done: 'terminée', queued: 'en file',
+  done: 'terminée', queued: 'en file', interrupted: 'interrompue',
 }
 
 function statusLabel(s) { return STATUS_LABELS[s] || s }

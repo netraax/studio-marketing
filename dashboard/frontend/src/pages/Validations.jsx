@@ -166,11 +166,14 @@ export default function Validations({ project }) {
   const [msg, setMsg] = useState(null)
   const [selected, setSelected] = useState([])
   const [filter, setFilter] = useState('tous')
+  const [implCfg, setImplCfg] = useState({ model: '', thought: '' })
+  const [caps, setCaps] = useState(null)
 
   const load = () => {
     if (!project) return
     get(`/api/projects/${project}/recommendations`).then(setData)
     get(`/api/implementations?project_id=${project}`).then(d => setImpls(d.implementations || []))
+    get(`/api/devin/capabilities`).then(setCaps).catch(() => {})
   }
   useEffect(() => { load().catch(() => setData(null)) }, [project])
   if (!data) return <p>chargement…</p>
@@ -183,14 +186,16 @@ export default function Validations({ project }) {
       await post(`/api/recommendations/${r.id}/request-revision`, { feedback })
       setMsg(`révision demandée pour #${r.id} — feedback enregistré`)
     } else if (action === 'implement') {
-      const res = await post(`/api/projects/${project}/implementations`, { recommendation_ids: [r.id] })
+      const res = await post(`/api/projects/${project}/implementations`, {
+        recommendation_ids: [r.id], model: implCfg.model || null, thought: implCfg.thought || null })
       setMsg(`implémentation #${res.implementation_id} lancée — mission Devin en cours dans le worktree isolé (${res.branch}). Suivez-la dans Pilotage Devin.`)
     }
     load()
   }
 
   async function implementGroup() {
-    const res = await post(`/api/projects/${project}/implementations`, { recommendation_ids: selected })
+    const res = await post(`/api/projects/${project}/implementations`, {
+      recommendation_ids: selected, model: implCfg.model || null, thought: implCfg.thought || null })
     setMsg(`implémentation groupée #${res.implementation_id} lancée (${selected.length} recommandations, branche ${res.branch})`)
     setSelected([])
     load()
@@ -220,6 +225,20 @@ export default function Validations({ project }) {
         </div>
       )}
 
+      {caps?.models?.length > 0 && (
+        <div className="impl-cfg">
+          <span className="small dim" title="les missions simples (correction ciblée, meta, titre) consomment moins avec un modèle rapide ; les tâches d'architecture ou multi-fichiers gardent le modèle par défaut">moteur des mises en œuvre :</span>
+          <select value={implCfg.model} onChange={e => setImplCfg({ ...implCfg, model: e.target.value })}>
+            <option value="">modèle par défaut (recommandé)</option>
+            {caps.models.map(m => <option key={m} value={m}>{m}</option>)}
+          </select>
+          <select value={implCfg.thought} onChange={e => setImplCfg({ ...implCfg, thought: e.target.value })}>
+            <option value="">réflexion par défaut</option>
+            {(caps.thought_levels || []).map(t => <option key={t} value={t}>{t}</option>)}
+          </select>
+          <span className="small dim">économie : modèle rapide + réflexion faible pour les corrections simples uniquement</span>
+        </div>
+      )}
       <div className="table-tools">
         <div className="filters">
           {[['tous', 'toutes'], ['en_attente', 'en attente'], ['approuvee', 'approuvées'],

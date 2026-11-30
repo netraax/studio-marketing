@@ -29,6 +29,30 @@ app = FastAPI(
     version="1.0.0",
 )
 
+
+@app.on_event("startup")
+def recover_interrupted_runs():
+    """Au redemarrage : les missions restees 'running'/'awaiting_permission' etaient
+    orphelines (leur thread est mort avec le serveur). Statut honnete : interrompue,
+    avec evenement explicite — jamais masquees."""
+    try:
+        conn = db()
+        stale = conn.execute(
+            "SELECT run_id, events_json FROM devin_runs WHERE status IN ('running','awaiting_permission','queued')").fetchall()
+        now = datetime.now(timezone.utc).isoformat()
+        for r in stale:
+            evs = json.loads(r["events_json"] or "[]")
+            evs.append({"t": now, "kind": "interrupted",
+                        "text": "serveur redemarre pendant l'execution — mission interrompue. "
+                                "La session Devin ne peut pas etre reprise en l'etat ; relancez la mission."})
+            conn.execute("UPDATE devin_runs SET status='interrupted', events_json=? WHERE run_id=?",
+                         (json.dumps(evs[-200:], ensure_ascii=False), r["run_id"]))
+        conn.commit()
+        conn.close()
+    except Exception:
+        pass  # la recuperation ne doit jamais empecher le demarrage
+
+
 # CORS restreint au dev local React
 app.add_middleware(
     CORSMiddleware,
@@ -688,7 +712,7 @@ def recommendations(project_id: str, status: str | None = None):
     from engine.db import LIFECYCLE_LABELS
     conn = db()
     q = """SELECT id, action_type, title, detail, priority, validation_status, created_at,
-                  validated_at, lifecycle, lifecycle_updated_at, opportunity_id, mission_id
+                  validated_at, lifecycle, lifecycle_updated_at, opportunity_id, mission_id, scheduled_date
            FROM recommendations WHERE project_id=?"""
     params: list = [project_id]
     if status:
@@ -788,6 +812,130 @@ def refresh_gsc(project_id: str):
         return {"ok": False, "error": "timeout 180s"}
     except Exception as exc:
         return {"ok": False, "error": str(exc)[:300]}
+
+
+# ---------- Articles : espace editorial ----------
+
+def _article_rec(conn: sqlite3.Connection, rec_id: int) -> sqlite3.Row:
+    r = conn.execute(
+        "SELECT * FROM recommendations WHERE id=? AND action_type='new_article'", (rec_id,)).fetchone()
+    if not r:
+        raise HTTPException(404, "article inconnu (recommandation de type new_article requise)")
+    return r
+
+
+@app.get("/api/articles/{rec_id}")
+def article_detail(rec_id: int):
+    """Detail editorial : recommandation d'origine, versions, date prevue."""
+    conn = db()
+    r = _article_rec(conn, rec_id)
+    versions = rows(conn,
+        "SELECT id, version_no, author, note, created_at, length(content) AS size FROM article_versions WHERE recommendation_id=? ORDER BY version_no DESC",
+        (rec_id,))
+    conn.close()
+    d = dict(r)
+    d["versions"] = versions
+    return {"article": d, "data_nature": "real"}
+
+
+@app.get("/api/articles/{rec_id}/versions/{version_no}")
+def article_version_content(rec_id: int, version_no: int):
+    conn = db()
+    _article_rec(conn, rec_id)
+    v = conn.execute(
+        "SELECT * FROM article_versions WHERE recommendation_id=? AND version_no=?",
+        (rec_id, version_no)).fetchone()
+    conn.close()
+    if not v:
+        raise HTTPException(404, "version inconnue")
+    return dict(v)
+
+
+class VersionInput(BaseModel):
+    content: str
+    note: str | None = None
+
+
+@app.post("/api/articles/{rec_id}/versions")
+def save_article_version(rec_id: int, inp: VersionInput):
+    """Sauvegarde une version editee manuellement — auteur 'utilisateur'."""
+    if len(inp.content.strip()) < 50:
+        raise HTTPException(400, "contenu trop court pour un article (50 caracteres min)")
+    conn = db()
+    _article_rec(conn, rec_id)
+    last = conn.execute(
+        "SELECT MAX(version_no) AS v FROM article_versions WHERE recommendation_id=?", (rec_id,)).fetchone()
+    vno = (last["v"] or 0) + 1
+    now = datetime.now(timezone.utc).isoformat()
+    conn.execute(
+        "INSERT INTO article_versions (recommendation_id, version_no, content, author, note, created_at) VALUES (?,?,?,?,?,?)",
+        (rec_id, vno, inp.content, "utilisateur", inp.note, now))
+    conn.commit()
+    conn.close()
+    return {"ok": True, "version_no": vno}
+
+
+@app.post("/api/articles/{rec_id}/import")
+def import_article_version(rec_id: int):
+    """Importe le fichier redige par Devin (content/{projet}/article-{id}.md) comme nouvelle version.
+    Le fichier doit avoir ete reellement ecrit par la mission — aucun contenu n'est invente."""
+    conn = db()
+    r = _article_rec(conn, rec_id)
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    path = os.path.join(root, "content", r["project_id"], f"article-{rec_id}.md")
+    if not os.path.exists(path):
+        conn.close()
+        raise HTTPException(404, f"fichier introuvable: content/{r['project_id']}/article-{rec_id}.md — la mission de redaction a-t-elle termine ?")
+    content = open(path, encoding="utf-8").read()
+    if len(content.strip()) < 100:
+        conn.close()
+        raise HTTPException(400, "fichier trop court — contenu suspect, verification manuelle requise")
+    last = conn.execute(
+        "SELECT MAX(version_no) AS v FROM article_versions WHERE recommendation_id=?", (rec_id,)).fetchone()
+    vno = (last["v"] or 0) + 1
+    now = datetime.now(timezone.utc).isoformat()
+    conn.execute(
+        "INSERT INTO article_versions (recommendation_id, version_no, content, author, note, created_at) VALUES (?,?,?,?,?,?)",
+        (rec_id, vno, content, "devin", f"importe depuis {path}", now))
+    conn.commit()
+    conn.close()
+    return {"ok": True, "version_no": vno, "size": len(content)}
+
+
+class ScheduleInput(BaseModel):
+    date: str | None = None
+
+
+@app.post("/api/articles/{rec_id}/schedule")
+def schedule_article(rec_id: int, inp: ScheduleInput):
+    """Date de publication prevue — calendrier editorial."""
+    conn = db()
+    _article_rec(conn, rec_id)
+    conn.execute("UPDATE recommendations SET scheduled_date=? WHERE id=?", (inp.date, rec_id))
+    conn.commit()
+    conn.close()
+    return {"ok": True, "scheduled_date": inp.date}
+
+
+@app.post("/api/articles/{rec_id}/validate-content")
+def validate_article_content(rec_id: int):
+    """Validation editoriale : exige au moins une version reelle — jamais a vide."""
+    conn = db()
+    _article_rec(conn, rec_id)
+    n = conn.execute(
+        "SELECT COUNT(*) AS n FROM article_versions WHERE recommendation_id=?", (rec_id,)).fetchone()
+    if not n["n"]:
+        conn.close()
+        raise HTTPException(400, "aucune version redigee — impossible de valider un article sans contenu")
+    conn.execute(
+        "UPDATE recommendations SET validation_status='approved', validated_at=? WHERE id=?",
+        (datetime.now(timezone.utc).isoformat(), rec_id))
+    from engine.db import set_lifecycle
+    set_lifecycle(conn, rec_id, "approuvee", "validation_editoriale",
+                  evidence=f"{n['n']} version(s) relues — contenu valide par l'utilisateur")
+    conn.commit()
+    conn.close()
+    return {"ok": True, "note": "article valide — integration au site desormais possible"}
 
 
 @app.get("/api/implementations")

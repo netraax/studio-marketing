@@ -57,7 +57,12 @@ MISSION :
 7. Termine par un resume en francais clair de 5 lignes maximum : quoi, ou, resultat des tests.
 
 Aucune invention : si une recommandation est inapplicable en l'etat, explique pourquoi
-honnetement dans le rapport plutot que de forcer une modification douteuse."""
+honnetement dans le rapport plutot que de forcer une modification douteuse.
+
+EFFICACITE TOKENS : travaille de maniere ciblee — lis d'abord la structure (arborescence),
+puis uniquement les fichiers directement concernes par les recommandations. Ne relis jamais
+un fichier deja lu, ne liste pas les dossiers en profondeur sans necessite, et evite les
+commandes exploratoires larges (find/grep recursifs complets) quand un chemin precis suffit."""
 
 
 def start_implementation(conn: sqlite3.Connection, manager, project_id: str,
@@ -80,6 +85,12 @@ def start_implementation(conn: sqlite3.Connection, manager, project_id: str,
                ("en_cours", "modifications_pretes", "terminee", "fusionnee", "rejetee")]
     if blocked:
         return {"ok": False, "error": f"recommandations non implementables dans leur statut actuel: {blocked}"}
+    # garde-fou : la mise en oeuvre exige une approbation humaine prealable
+    not_approved = [r["id"] for r in recs if (r.get("lifecycle") or "en_attente") not in
+                    ("approuvee", "correction_demandee")]
+    if not_approved:
+        return {"ok": False,
+                "error": f"approbation requise avant mise en oeuvre — recommandations non approuvees: {not_approved}. Approuvez-les d'abord dans Validations."}
 
     now = datetime.now(timezone.utc).isoformat()
     cur = conn.execute(
@@ -250,6 +261,16 @@ def confirm_production(conn: sqlite3.Connection, impl_id: int, deployed_at: str 
     impl = conn.execute("SELECT * FROM implementations WHERE id=?", (impl_id,)).fetchone()
     if not impl:
         return {"ok": False, "error": "implementation inconnue"}
+    impl = dict(impl)
+    # garde-fou : impossible de confirmer une production sans code commité —
+    # et avertissement explicite si la branche n'a meme pas ete poussee
+    if impl["status"] not in ("commit_effectue", "push_effectue"):
+        return {"ok": False,
+                "error": f"confirmation impossible au statut '{impl['status']}' — le code doit au minimum etre commité dans la branche seo"}
+    warning = None
+    if impl["status"] == "commit_effectue":
+        warning = ("attention : la branche n'a jamais ete poussee vers GitHub — la confirmation est "
+                   "enregistree mais verifiez que le code est reellement en ligne par un autre canal")
     stamp = deployed_at or datetime.now(timezone.utc).date().isoformat()
     conn.execute("UPDATE implementations SET status='production_confirmee' WHERE id=?", (impl_id,))
     conn.commit()
@@ -264,4 +285,7 @@ def confirm_production(conn: sqlite3.Connection, impl_id: int, deployed_at: str 
             "UPDATE recommendations SET validation_status='published', validated_at=? WHERE id=?",
             (stamp + "T00:00:00+00:00", rid))
     conn.commit()
-    return {"ok": True, "note": "production confirmee — la mesure avant/apres est activee dans la vue d'ensemble"}
+    note = "production confirmee — la mesure avant/apres est activee dans la vue d'ensemble"
+    if warning:
+        note = note + " — " + warning
+    return {"ok": True, "note": note}

@@ -166,6 +166,13 @@ def upsert_recommendation(conn: sqlite3.Connection, project_id: str, title: str,
             new_prio = priority if PRIORITY_RANK.get(priority, 0) > PRIORITY_RANK.get(r["priority"], 0) else r["priority"]
             conn.execute("UPDATE recommendations SET detail=?, priority=? WHERE id=?",
                          (new_detail, new_prio, r["id"]))
+            # backfill des liens manquants — la navigation inter-onglets en depend
+            if opportunity_id and not r["opportunity_id"]:
+                conn.execute("UPDATE recommendations SET opportunity_id=? WHERE id=?",
+                             (opportunity_id, r["id"]))
+            if mission_id and not r["mission_id"]:
+                conn.execute("UPDATE recommendations SET mission_id=? WHERE id=?",
+                             (mission_id, r["id"]))
             conn.execute(
                 """INSERT INTO recommendation_events
                    (recommendation_id, occurred_at, event_type, status_from, status_to, evidence, actor)
