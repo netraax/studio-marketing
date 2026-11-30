@@ -370,7 +370,7 @@ function ImplementationCard({ impl, onRefresh, caps }) {
       <div className="actions">
         <button disabled={busy} onClick={loadDiff}>{showDiff ? 'masquer le diff' : 'voir le diff git'}</button>
 
-        {correctable && !inMission && (
+        {correctable && !inMission && st !== 'commit_effectue' && (
           <button className="correction-btn" disabled={busy}
             title="Devin reprend son travail dans le MEME worktree — il corrige, il ne recommence pas"
             onClick={() => setShowCorrection(true)}>demander une correction à Devin</button>
@@ -394,14 +394,14 @@ function ImplementationCard({ impl, onRefresh, caps }) {
               onClick={() => setShowCorrection(true)}>demander une correction à Devin</button>
           </>
         )}
-        {['push_effectue', 'commit_effectue'].includes(st) && (
-          <button className="ok" disabled={busy}
-            title="confirme que les modifications sont réellement en production — active la mesure avant/après"
+        {st === 'push_effectue' && (
+          <button className="correction-btn" disabled={busy}
+            title="uniquement si le deploiement est deja fait par un autre canal — le parcours normal est : pull request, fusion, verification automatique"
             onClick={() => {
               if (window.confirm('Confirmez-vous que ces modifications sont réellement déployées en production ?')) {
                 post(`/api/implementations/${impl.id}/confirm-production`, {}).then(() => onRefresh())
               }
-            }}>confirmer la mise en production</button>
+            }}>confirmer la mise en production (déjà déployé ?)</button>
         )}
       </div>
 
