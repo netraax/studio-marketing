@@ -348,6 +348,108 @@ def striking_distance(project_id: str):
             "methodology": "positions 4-20, impressions>=20, CTR attendu documente (CrawlSEO/MIT)"}
 
 
+
+
+# ---------- Pilotage Devin (ACP) ----------
+
+from .devin_bridge import manager, MISSION_TYPES
+
+
+@app.get("/api/devin/mission-types")
+def devin_mission_types():
+    """Types de missions disponibles — definitions reelles, aucune fictive."""
+    return {"types": [{"id": k, "label": v["label"], "default_mode": v["default_mode"]}
+                      for k, v in MISSION_TYPES.items()],
+            "modes": ["plan", "ask", "accept-edits", "smart", "bypass"],
+            "mode_warning": "plan = lecture seule analyse; accept-edits = ecriture locale autorisee; "
+                            "bypass = deconseille. Aucune publication externe n'est jamais automatisee."}
+
+
+@app.get("/api/devin/capabilities")
+def devin_capabilities():
+    """Capacites verifiees reellement par handshake ACP le 2026-12-01."""
+    import os
+    cli = os.path.expandvars(r"%LOCALAPPDATA%\Programs\Devin\resources\app\extensions\windsurf\devin\bin\devin.exe")
+    return {
+        "cli_found": os.path.exists(cli),
+        "cli_path_detected": cli if os.path.exists(cli) else None,
+        "protocol_version": 1,
+        "tested": True,
+        "evidence": "handshake reel 2026-12-01: initialize+session/new+prompt+streaming+usage verifies",
+        "models": ["adaptive", "swe-2-1-medium", "swe-2-high", "swe-2-flash-medium",
+                   "claude-fable-5-2-medium", "claude-opus-5-5-medium",
+                   "gpt-6-2-astra-medium", "gpt-6-astra-medium"],
+        "thought_levels": ["medium", "high", "max"],
+    }
+
+
+class StartMissionInput(BaseModel):
+    project_id: str
+    mission_type: str
+    mode: str | None = None
+    model: str | None = None
+    thought_level: str | None = None
+    custom_prompt: str | None = None
+
+
+@app.post("/api/devin/missions")
+def start_mission(inp: StartMissionInput):
+    if inp.mode == "bypass":
+        raise HTTPException(400, "mode bypass interdit par la politique du studio")
+    try:
+        run = manager.start(inp.project_id, inp.mission_type, inp.mode,
+                            inp.model, inp.thought_level, inp.custom_prompt)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    return {"run_id": run.run_id, "status": run.status,
+            "note": "mission lancee — suivre via /api/devin/missions/{run_id}"}
+
+
+@app.get("/api/devin/missions")
+def list_devin_missions(project_id: str | None = None):
+    active = [r.to_dict(events_since=max(0, len(r.events) - 3))
+              for r in manager.runs.values() if r.status in ("starting", "running", "awaiting_permission")]
+    return {"active": active, "history": manager.history(project_id)}
+
+
+@app.get("/api/devin/missions/{run_id}")
+def get_devin_mission(run_id: str, events_since: int = 0):
+    run = manager.get(run_id)
+    if run:
+        return run.to_dict(events_since=events_since)
+    conn = db()
+    conn.row_factory = sqlite3.Row
+    row = conn.execute("SELECT * FROM devin_runs WHERE run_id=?", (run_id,)).fetchone()
+    conn.close()
+    if not row:
+        raise HTTPException(404, "mission inconnue")
+    import json as jsonlib
+    d = dict(row)
+    d["events"] = jsonlib.loads(d.pop("events_json") or "[]")
+    d["usage"] = jsonlib.loads(d.pop("usage_json") or "{}")
+    d["pending_permission"] = None
+    d["label"] = d["mission_type"]
+    return d
+
+
+@app.post("/api/devin/missions/{run_id}/cancel")
+def cancel_mission(run_id: str):
+    if manager.cancel(run_id):
+        return {"ok": True, "note": "annulation demandee — stopReason cancelled attendu"}
+    raise HTTPException(404, "mission introuvable ou deja terminee")
+
+
+class PermissionAnswer(BaseModel):
+    option_id: str
+
+
+@app.post("/api/devin/missions/{run_id}/permission")
+def answer_permission(run_id: str, inp: PermissionAnswer):
+    if manager.answer_permission(run_id, inp.option_id):
+        return {"ok": True}
+    raise HTTPException(404, "aucune permission en attente pour cette mission")
+
+
 # ---------- Service statique du build React (production locale) ----------
 
 from fastapi.staticfiles import StaticFiles

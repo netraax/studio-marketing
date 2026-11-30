@@ -181,3 +181,38 @@ Mission `vintalyze-20261130T141621Z-398f29d3` — statut global `partial` (honn�
 - Build production vérifié ; navigation réelle testée (Overview, Mots-clés, Validations, Missions).
 - Lancement de missions depuis le dashboard : NON fait — le cahier le prévoit "dans un second temps"
   et exige que l'interface soit d'abord fonctionnelle. Prochaine étape logique.
+
+---
+
+## Intégration Devin ACP dans le dashboard (2026-12-01) — VALIDÉE PAR MISSION RÉELLE
+
+### Étude préalable (exigée)
+- Studio UE analysé (`netraax/test-gpt` branche feature/devin-acp-integration) : patterns ACP
+  réutilisés (ndjson JSON-RPC, spawn `--process-model in-process`, permissions, modes) —
+  réécrits en Python pur car le studio est TypeScript couplé à son daemon. Aucun composant
+  copiable tel quel, mais le protocole et les patterns ont été repris fidèlement.
+
+### Capacités testées RÉELLEMENT (pas supposées)
+- Handshake initialize : OK — protocolVersion 1
+- session/new : OK — modes accept-edits/smart/ask/plan/bypass
+- Sélection modèle : 8 modèles réels (swe-2-*, claude-*, gpt-*) + thought_level medium/high/max
+- Streaming : agent_message_chunk, agent_thought_chunk, tool_call, usage_update — tous reçus
+- Usage réel : tokens comptés (24 889 pour la mission de validation)
+- Permissions : demandes forwardées au dashboard, réponses renvoyées — flux complet vérifié
+- Annulation : session/cancel implémentée (non testée en mission réelle — documenté)
+
+### Mission de validation end-to-end (run 9942d480d01a)
+Mission refresh_gsc lancée depuis l'API dashboard. Preuves :
+- Le sous-Devin a INVOQUÉ LE SKILL seo-gsc de lui-même (visible dans les événements)
+- 3 permissions outils forwardées et approuvées via l'API (python.exe x2, fd)
+- Collecte GSC réelle exécutée (52 lignes) — 0 nouvelle insérée car anti-doublons actif
+  (données déjà à jour) — le sous-Devin l'a analysé honnêtement dans son rapport final
+- Statut completed, stopReason end_turn, 24 889 tokens réels
+- Chaîne complète validée : dashboard → ACP → skill → moteur Python → GSC → SQLite
+
+### Limitations documentées
+- session/cancel non encore exercé en conditions réelles
+- Reprise de session (session/load) implémentée dans acp.py mais non testée
+- Mode bypass INTERDIT côté API (politique studio)
+- Les permissions sont par outil — une mission complexe peut en demander plusieurs
+  (c'est le contrôle humain voulu, pas un bug)

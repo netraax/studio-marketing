@@ -1,0 +1,22 @@
+{
+  "project_id": "vintalyze",
+  "mission_id": "vintalyze-20261130T150832Z-0bd7c8bc",
+  "step": "init",
+  "status": "completed",
+  "data_nature": "real",
+  "results": {
+    "project": "vintalyze",
+    "site_url": "https://www.vintalyze.fr",
+    "credential_tier": 1,
+    "gsc_available": true,
+    "fixture_mode": false
+  },
+  "evidence": [],
+  "errors": [],
+  "warnings": [],
+  "next_action": "gsc_collect",
+  "data_source": "",
+  "timestamp": "2026-11-30T15:08:32.939923+00:00",
+  "schema_version": "1.0",
+  "step_id": "ad452b3f8d71"
+}
