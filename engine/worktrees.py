@@ -104,6 +104,23 @@ def worktree_diff(wt_path: str, max_chars: int = 30000) -> dict:
         return {"ok": False, "error": "worktree introuvable"}
     d = git(wt, ["diff", "HEAD"], timeout=30)
     text = d["stdout"] or ""
+    # les fichiers nouvellement crees (non suivis) ne sont pas dans git diff —
+    # sans eux, un sitemap.xml fraichement genere serait invisible a la relecture
+    untracked = git(wt, ["ls-files", "--others", "--exclude-standard"], timeout=15)
+    for f in (untracked["stdout"] or "").strip().splitlines():
+        f = f.strip()
+        if not f:
+            continue
+        fp = wt / f
+        try:
+            if fp.exists() and fp.stat().st_size < 100000:
+                content = fp.read_text(encoding="utf-8", errors="replace")
+                lines = content.splitlines()
+                header = "\ndiff --git a/" + f + " b/" + f + "\nnew file\n--- /dev/null\n+++ b/" + f + "\n"
+                body = "\n".join("+" + ln for ln in lines[:400]) + "\n"
+                text += header + body
+        except (OSError, UnicodeDecodeError):
+            pass
     source = "non_commite"
     if not text.strip():
         # tout est commite — montrer le diff de la branche vs master

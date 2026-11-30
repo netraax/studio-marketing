@@ -203,11 +203,105 @@ function PrPanel({ impl, onRefresh }) {
   )
 }
 
-function ImplementationCard({ impl, onRefresh }) {
+function CorrectionModal({ impl, caps, onClose, onLaunched }) {
+  const [feedback, setFeedback] = useState('')
+  const [extra, setExtra] = useState('')
+  const [model, setModel] = useState('')
+  const [thought, setThought] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState(null)
+
+  async function launch() {
+    setBusy(true); setErr(null)
+    try {
+      const r = await post(`/api/implementations/${impl.id}/correct`, {
+        feedback, extra_prompt: extra || null, model: model || null, thought: thought || null })
+      onLaunched(r)
+    } catch (e) {
+      setErr(e.detail || e.message)
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="modal-overlay" onClick={onClose}>
+      <div className="modal correction-modal" onClick={e => e.stopPropagation()}>
+        <h3>Demander une correction à Devin — implémentation #{impl.id}</h3>
+        <p className="note">
+          Devin reprendra son travail <strong>dans le même worktree et la même branche</strong> —
+          il corrige, il ne recommence pas. Votre validation précédente du diff sera invalidée :
+          vous devrez relire le nouveau diff avant toute publication.
+        </p>
+        <label className="modal-label">vos observations — qu'est-ce qui ne va pas ?</label>
+        <textarea rows={5} value={feedback} onChange={e => setFeedback(e.target.value)}
+          placeholder="Ex : le prix 14,90 € dans le schema ne correspond pas au tarif actuel. La page X ne devrait pas être modifiée. Le sitemap devrait inclure…"
+          autoFocus />
+        <label className="modal-label">instructions complémentaires (optionnel — prompt complet si vous souhaitez)</label>
+        <textarea rows={3} value={extra} onChange={e => setExtra(e.target.value)}
+          placeholder="Ex : utilise la constante de prix existante plutôt qu'une valeur en dur…" />
+        <div className="modal-row">
+          {caps?.models?.length > 0 && (
+            <select value={model} onChange={e => setModel(e.target.value)}>
+              <option value="">modèle par défaut</option>
+              {caps.models.map(m => <option key={m} value={m}>{m}</option>)}
+            </select>
+          )}
+          {caps?.thought_levels?.length > 0 && (
+            <select value={thought} onChange={e => setThought(e.target.value)}>
+              <option value="">réflexion par défaut</option>
+              {caps.thought_levels.map(t => <option key={t} value={t}>{t}</option>)}
+            </select>
+          )}
+        </div>
+        {err && <p className="flash error-flash">{err}</p>}
+        <div className="actions">
+          <button className="ok" disabled={busy || feedback.trim().length < 10} onClick={launch}>
+            {busy ? 'lancement…' : 'lancer la correction'}
+          </button>
+          <button className="link" onClick={onClose}>annuler</button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+
+function DiffSummary({ impl }) {
+  const [summary, setSummary] = useState(null)
+  useEffect(() => {
+    get(`/api/implementations/${impl.id}/diff-summary`).then(setSummary).catch(() => setSummary({ error: true }))
+  }, [impl.id, impl.status])
+  if (!summary) return <p className="small dim">analyse des modifications…</p>
+  if (summary.error) return null
+  if (!summary.file_count) return <p className="small dim">aucune modification détectée dans le worktree pour l'instant</p>
+  return (
+    <div className="diff-summary">
+      <div className="diff-stats">
+        <span><strong>{summary.file_count}</strong> fichier{summary.file_count > 1 ? 's' : ''} modifié{summary.file_count > 1 ? 's' : ''}</span>
+        <span className="diff-add">+{summary.total_added} lignes ajoutées</span>
+        {summary.total_removed > 0 && <span className="diff-del">-{summary.total_removed} lignes supprimées</span>}
+      </div>
+      <p className="small dim">objectifs détectés automatiquement dans le contenu réel du diff :</p>
+      <div className="diff-files">
+        {summary.files.map(f => (
+          <div key={f.file} className="diff-file-row">
+            <span className="diff-file-name mono">{f.file}{f.new_file && <em className="new-file-tag">nouveau</em>}</span>
+            <span className="diff-file-changes">+{f.added}{f.removed > 0 ? ` -${f.removed}` : ''}</span>
+            <span className="diff-file-hints">{f.hints.join(' · ') || '—'}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+
+function ImplementationCard({ impl, onRefresh, caps }) {
   const [diff, setDiff] = useState(null)
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState(null)
-  const [gitMsg, setGitMsg] = useState('')
+  const [showCorrection, setShowCorrection] = useState(false)
+  const [showDiff, setShowDiff] = useState(false)
 
   async function op(operation, body = {}) {
     setBusy(true); setMsg(null)
@@ -221,7 +315,19 @@ function ImplementationCard({ impl, onRefresh }) {
     setBusy(false)
   }
 
+  async function loadDiff() {
+    if (showDiff) { setShowDiff(false); return }
+    if (!diff) {
+      const d = await get(`/api/implementations/${impl.id}/diff`).catch(() => null)
+      setDiff(d || { diff: '', error: true })
+    }
+    setShowDiff(true)
+  }
+
   const st = impl.status
+  const correctable = ['modifications_pretes', 'en_cours', 'commit_effectue', 'correction_echouee'].includes(st)
+  const inMission = ['en_cours', 'correction_en_cours'].includes(st)
+  const revisions = impl.revisions || []
   return (
     <div className="rec impl-card" data-focus-type="implementation" data-focus-id={impl.id}>
       <div className="rec-head">
@@ -234,15 +340,34 @@ function ImplementationCard({ impl, onRefresh }) {
         {impl.commit_hash && <> · commit {impl.commit_hash.slice(0, 8)}</>}
         {impl.pr_url && <> · <a href={impl.pr_url} target="_blank" rel="noreferrer" className="pr-link">{impl.pr_url}</a></>}
       </p>
+      {st === 'correction_en_cours' && (
+        <p className="correction-banner">🔧 Devin corrige son travail en ce moment — les opérations git sont bloquées pendant la correction.
+          Vous devrez relire le nouveau diff ensuite.</p>
+      )}
+      {revisions.length > 0 && (
+        <div className="revision-history">
+          <span className="small dim">corrections : </span>
+          {revisions.map(r => (
+            <span key={r.id} className={`rev-badge rev-${r.status}`} title={r.feedback}>
+              #{r.id} {r.status === 'en_cours' ? 'en cours' : r.status === 'terminee' ? 'terminée' : r.status}
+            </span>
+          ))}
+        </div>
+      )}
       {msg && <p className="flash">{msg}</p>}
-      <div className="actions">
-        <button disabled={busy} onClick={async () => {
-          if (diff) { setDiff(null); return }
-          const d = await get(`/api/implementations/${impl.id}/diff`).catch(() => null)
-          setDiff(d || { diff: '', error: true })
-        }}>{diff ? 'masquer le diff' : 'voir le diff git'}</button>
 
-        {st === 'en_cours' && (
+      {!inMission && st !== 'production_confirmee' && <DiffSummary impl={impl} />}
+
+      <div className="actions">
+        <button disabled={busy} onClick={loadDiff}>{showDiff ? 'masquer le diff' : 'voir le diff git'}</button>
+
+        {correctable && !inMission && (
+          <button className="correction-btn" disabled={busy}
+            title="Devin reprend son travail dans le MEME worktree — il corrige, il ne recommence pas"
+            onClick={() => setShowCorrection(true)}>demander une correction à Devin</button>
+        )}
+
+        {st === 'modifications_pretes' && (
           <button className="ok" disabled={busy}
             title="commit UNIQUEMENT dans la branche seo du worktree — votre copie personnelle n'est pas concernée"
             onClick={() => {
@@ -251,9 +376,14 @@ function ImplementationCard({ impl, onRefresh }) {
             }}>autoriser le commit</button>
         )}
         {st === 'commit_effectue' && (
-          <button className="ok" disabled={busy}
-            title="pousse la branche seo vers GitHub — ne déclenche normalement aucun déploiement (branche non principale)"
-            onClick={() => op('push')}>autoriser le push</button>
+          <>
+            <button className="ok" disabled={busy}
+              title="pousse la branche seo vers GitHub — ne déclenche normalement aucun déploiement (branche non principale)"
+              onClick={() => op('push')}>autoriser le push</button>
+            <button className="correction-btn" disabled={busy}
+              title="correction possible meme apres commit — un nouveau commit sera necessaire"
+              onClick={() => setShowCorrection(true)}>demander une correction à Devin</button>
+          </>
         )}
         {['push_effectue', 'commit_effectue'].includes(st) && (
           <button className="ok" disabled={busy}
@@ -268,8 +398,19 @@ function ImplementationCard({ impl, onRefresh }) {
 
       <PrPanel impl={impl} onRefresh={onRefresh} />
 
-      {diff && (
+      {showDiff && diff && (
         <pre className="diff-view">{diff.diff || '(aucune modification non commitée dans le worktree)'}</pre>
+      )}
+
+      {showCorrection && (
+        <CorrectionModal impl={impl} caps={caps}
+          onClose={() => setShowCorrection(false)}
+          onLaunched={(r) => {
+            setShowCorrection(false)
+            setMsg(`correction #${r.revision_id} lancée — Devin reprend son travail dans le même worktree. Suivez-la dans Pilotage Devin.`)
+            setDiff(null); setShowDiff(false)
+            onRefresh()
+          }} />
       )}
     </div>
   )
@@ -415,7 +556,7 @@ const filteredAll = filter === 'tous' ? active : active.filter(r => (r.lifecycle
       {impls.length > 0 && (
         <>
           <h3>Réalisations — suivi des implémentations</h3>
-          {impls.map(i => <ImplementationCard key={i.id} impl={i} onRefresh={load} />)}
+          {impls.map(i => <ImplementationCard key={i.id} impl={i} onRefresh={load} caps={caps} />)}
         </>
       )}
 

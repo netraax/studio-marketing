@@ -1306,6 +1306,108 @@ def implementation_git_op(impl_id: int, operation: str, inp: GitOpInput):
     return result
 
 
+def _parse_diff_pedagogique(diff_text: str) -> dict:
+    """Analyse deterministe du diff — stats par fichier + indices d'objectif SEO.
+    Aucune invention : les objectifs sont deduits de motifs reels dans le contenu,
+    et etiquetes comme detection automatique."""
+    files = []
+    cur = None
+    for line in diff_text.splitlines():
+        if line.startswith("diff --git"):
+            if cur:
+                files.append(cur)
+            parts = line.split(" b/")
+            cur = {"file": parts[-1] if len(parts) > 1 else line, "added": 0, "removed": 0,
+                   "new_file": False, "hints": [], "lines": []}
+        elif cur is not None:
+            if line.startswith("new file"):
+                cur["new_file"] = True
+            elif line.startswith("+") and not line.startswith("+++"):
+                cur["added"] += 1
+                cur["lines"].append(("+", line[1:]))
+            elif line.startswith("-") and not line.startswith("---"):
+                cur["removed"] += 1
+                cur["lines"].append(("-", line[1:]))
+    if cur:
+        files.append(cur)
+
+    # detection automatique d'objectifs SEO — motifs reels dans le contenu ajoute
+    patterns = [
+        ("canonical", "balise canonical", ["canonical"]),
+        ("sitemap", "sitemap XML", ["<urlset", "<loc>", "sitemap"]),
+        ("dimensions", "dimensions d'images (width/height)", ["width=", "height="]),
+        ("schema", "donnees structurees JSON-LD schema.org", ["application/ld+json", "@type", "SoftwareApplication", "FAQPage"]),
+        ("robots", "regles robots.txt", ["User-agent", "Disallow", "Sitemap:"]),
+        ("meta", "balises meta (title/description)", ["useHead", "meta", "description"]),
+    ]
+    for f in files:
+        content = "\n".join(txt for op, txt in f["lines"] if op == "+").lower()
+        seen = set()
+        for _, label, kws in patterns:
+            if any(kw.lower() in content for kw in kws) and label not in seen:
+                f["hints"].append(label)
+                seen.add(label)
+        del f["lines"]  # le detail brut reste dispo via le diff complet
+
+    total_add = sum(f["added"] for f in files)
+    total_del = sum(f["removed"] for f in files)
+    return {
+        "file_count": len(files), "total_added": total_add, "total_removed": total_del,
+        "files": [{"file": f["file"], "added": f["added"], "removed": f["removed"],
+                   "new_file": f["new_file"], "hints": f["hints"]} for f in files],
+        "hints_source": "detection automatique par motifs — pas une analyse humaine",
+    }
+
+
+@app.get("/api/implementations/{impl_id}/diff-summary")
+def implementation_diff_summary(impl_id: int):
+    """Resume pedagogique du diff — pour non-experts, fonde sur le diff reel."""
+    conn = db()
+    d = impl_mod.implementation_diff(conn, impl_id)
+    conn.close()
+    if not d.get("ok"):
+        raise HTTPException(404, d.get("error", "diff indisponible"))
+    result = _parse_diff_pedagogique(d.get("diff", ""))
+    result["truncated"] = d.get("truncated", False)
+    return result
+
+
+class CorrectionInput(BaseModel):
+    feedback: str
+    extra_prompt: str | None = None
+    model: str | None = None
+    thought: str | None = None
+
+
+@app.post("/api/implementations/{impl_id}/correct")
+def correct_implementation(impl_id: int, inp: CorrectionInput):
+    """Demande de correction a Devin — meme worktree, meme branche, jamais de zero.
+    Invalide automatiquement la validation du diff dans le plan de travail :
+    toute nouvelle modification exige une nouvelle verification humaine."""
+    if len(inp.feedback.strip()) < 10:
+        raise HTTPException(400, "observations requises (10 caracteres min) — soyez precis pour une correction efficace")
+    conn = db()
+    result = impl_mod.start_correction(
+        conn, manager, impl_id, inp.feedback.strip(), inp.extra_prompt, inp.model, inp.thought)
+    if result.get("ok"):
+        # invalidation de la validation du diff dans la mission de finalisation liee
+        rows = conn.execute(
+            "SELECT id, evidence_json FROM workplan_missions WHERE mission_key=?",
+            (f"suivi-impl:{impl_id}",)).fetchall()
+        for mid, evj in rows:
+            conn.execute("DELETE FROM workplan_manual_steps WHERE mission_id=? AND step_id IN ('diff_verified', 'diff')", (mid,))
+            ev = json.loads(evj or "{}")
+            for k in ("diff_verified", "diff"):
+                ev.pop(k, None)
+            conn.execute("UPDATE workplan_missions SET evidence_json=?, status='en_cours' WHERE id=?",
+                         (json.dumps(ev, ensure_ascii=False), mid))
+        conn.commit()
+    conn.close()
+    if not result.get("ok"):
+        raise HTTPException(400, result.get("error", "echec correction"))
+    return result
+
+
 class ProductionInput(BaseModel):
     deployed_at: str | None = None
 

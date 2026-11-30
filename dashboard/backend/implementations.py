@@ -20,6 +20,122 @@ from engine.worktrees import (
 from dashboard.backend import settings as proj_settings
 
 
+def ensure_revision_table(conn: sqlite3.Connection) -> None:
+    conn.execute("""CREATE TABLE IF NOT EXISTS implementation_revisions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        implementation_id INTEGER NOT NULL,
+        feedback TEXT NOT NULL,
+        run_id TEXT,
+        status TEXT NOT NULL DEFAULT 'en_cours',
+        created_at TEXT NOT NULL,
+        completed_at TEXT,
+        note TEXT)""")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_revisions_impl ON implementation_revisions(implementation_id)")
+    conn.commit()
+
+
+def build_correction_prompt(project_id: str, recs: list[dict], worktree_path: str,
+                            branch: str, feedback: str, extra_prompt: str | None) -> str:
+    """Prompt de CORRECTION — Devin reprend son travail existant, il ne recommence pas."""
+    cfg = proj_settings.load_config(project_id) or {}
+    recs_text = ", ".join("#" + str(r["id"]) + " " + r["title"] for r in recs)
+    parts = ["Tu es Devin, agent d'implementation SEO pour le projet " + project_id +
+             " (" + str(cfg.get("site_url")) + ").\n\n"
+             "SITUATION : tu as DEJA implemente les recommandations " + recs_text +
+             " dans ce meme worktree.\n"
+             "L'utilisateur a relu ton diff et demande des CORRECTIONS — tu ne recommences PAS de zero,\n"
+             "tu corriges ton travail existant.\n\n"
+             "ENVIRONNEMENT — REGLES STRICTES :\n"
+             "1. Tu travailles EXCLUSIVEMENT dans le worktree isole existant : " + worktree_path + "\n"
+             "   (branche " + branch + "). Tes modifications precedentes y sont deja presentes.\n"
+             "2. NE TOUCHE JAMAIS a la copie personnelle du developpeur.\n"
+             "3. INTERDIT de commit, push, ou toute operation git d'ecriture — l'humain decide apres relecture.\n"
+             "4. NE cree AUCUN fichier de documentation dans le projet cible — ton rapport est ton message final.\n"
+             "5. Ne casse pas ce qui fonctionne deja : corrige uniquement ce qui est demande,\n"
+             "   ou ce que tu confirmes etre objectivement errone.\n\n"
+             "OBSERVATIONS DE L'UTILISATEUR (prioritaires) :\n" + feedback + "\n"]
+    if extra_prompt:
+        parts.append("\nINSTRUCTIONS COMPLEMENTAIRES DE L'UTILISATEUR :\n" + extra_prompt + "\n")
+    parts.append("\nCONTROLE QUALITE — memes exigences que la mission initiale :\n"
+                 "1. Verifie chaque information factuelle dans le vrai projet — jamais de valeur inventee.\n"
+                 "2. Si une valeur est codee en dur alors qu'une source de verite existe dans le code, utilise-la.\n"
+                 "3. Les donnees structurees doivent correspondre exactement au contenu visible.\n"
+                 "4. Execute les verifications disponibles et rapporte honnetement teste / non teste.\n"
+                 "5. Si une observation de l'utilisateur est fondee sur un malentendu, explique-le\n"
+                 "   honnetement plutot que de modifier a tort.\n\n"
+                 "Termine par un rapport en francais dans ton message final : corrections appliquees,\n"
+                 "observations non appliquees et pourquoi, resultats des verifications, points de vigilance.")
+    return "\n".join(parts)
+
+
+def revision_status_sync(conn: sqlite3.Connection, impl_id: int) -> None:
+    """Synchronisation paresseuse : correction terminee => nouvelle verification necessaire."""
+    row = conn.execute("SELECT status FROM implementations WHERE id=?", (impl_id,)).fetchone()
+    if not row or row[0] != "correction_en_cours":
+        return
+    rev = conn.execute(
+        "SELECT id, run_id FROM implementation_revisions WHERE implementation_id=? AND status='en_cours' ORDER BY id DESC LIMIT 1",
+        (impl_id,)).fetchone()
+    if not rev:
+        return
+    run = conn.execute("SELECT status FROM devin_runs WHERE run_id=?", (rev[1],)).fetchone()
+    if run and run[0] in ("completed", "done"):
+        now = datetime.now(timezone.utc).isoformat()
+        conn.execute("UPDATE implementation_revisions SET status='terminee', completed_at=? WHERE id=?", (now, rev[0]))
+        conn.execute("UPDATE implementations SET status='modifications_pretes' WHERE id=?", (impl_id,))
+        _recs_lifecycle(conn, impl_id, "modifications_pretes", "correction_terminee",
+                        "corrections terminees — nouvelle verification humaine requise avant publication")
+        conn.commit()
+    elif run and run[0] in ("failed", "cancelled", "error"):
+        conn.execute("UPDATE implementation_revisions SET status='echouee' WHERE id=?", (rev[0],))
+        conn.execute("UPDATE implementations SET status='correction_echouee' WHERE id=?", (impl_id,))
+        conn.commit()
+
+
+def start_correction(conn: sqlite3.Connection, manager, impl_id: int,
+                     feedback: str, extra_prompt: str | None = None,
+                     model: str | None = None, thought: str | None = None) -> dict:
+    """Lance une mission de correction dans le MEME worktree, meme branche.
+    Nouvelle session ACP contextualisee (la reprise de session n'est pas supportee par ACP —
+    le contexte est reconstruit integralement dans le prompt)."""
+    ensure_revision_table(conn)
+    row = conn.execute("SELECT * FROM implementations WHERE id=?", (impl_id,)).fetchone()
+    if not row:
+        return {"ok": False, "error": "implementation inconnue"}
+    impl = dict(row)
+    if impl["status"] == "production_confirmee":
+        return {"ok": False, "error": "implementation deja en production — correction impossible sur cette branche"}
+    if impl["status"] in ("correction_en_cours", "en_cours"):
+        return {"ok": False, "error": "une mission est deja en cours sur cette implementation"}
+    wt = impl.get("worktree_path")
+    branch = impl.get("branch")
+    if not wt or not branch:
+        return {"ok": False, "error": "worktree ou branche introuvable"}
+    from pathlib import Path as _P
+    if not _P(wt).exists():
+        return {"ok": False, "error": "le worktree n'existe plus sur le disque"}
+
+    recs = [dict(r) for r in conn.execute(
+        """SELECT r.id, r.title, r.action_type, r.detail FROM recommendations r
+           JOIN implementation_recs ir ON ir.recommendation_id = r.id
+           WHERE ir.implementation_id=?""", (impl_id,)).fetchall()]
+    prompt = build_correction_prompt(impl["project_id"], recs, wt, branch, feedback, extra_prompt)
+    run = manager.start(impl["project_id"], "custom", "accept-edits", model, thought, prompt)
+
+    now = datetime.now(timezone.utc).isoformat()
+    cur = conn.execute(
+        "INSERT INTO implementation_revisions (implementation_id, feedback, run_id, status, created_at) VALUES (?,?,?,?,?)",
+        (impl_id, feedback, run.run_id, "en_cours", now))
+    rev_id = cur.lastrowid
+    # l'implementation repasse en correction — toute approbation de diff precedente est invalidee
+    conn.execute("UPDATE implementations SET status='correction_en_cours' WHERE id=?", (impl_id,))
+    _recs_lifecycle(conn, impl_id, "en_cours", "correction",
+                    "correction #" + str(rev_id) + " demandee par l'utilisateur : " + feedback[:150])
+    conn.commit()
+    return {"ok": True, "revision_id": rev_id, "run_id": run.run_id,
+            "note": "correction lancee dans le meme worktree — le diff devra etre relu entierement"}
+
+
 def build_implementation_prompt(project_id: str, recs: list[dict], worktree_path: str,
                                 branch: str, base_branch: str) -> str:
     """Prompt complet et contextualise — l'utilisateur n'a rien a rediger."""
@@ -38,24 +154,37 @@ CONTEXTE : les recommandations suivantes ont ete approuvees par l'utilisateur.
 OBJECTIFS BUSINESS DU PROJET : {objectives or 'croissance organique du trafic qualifie'}
 
 ENVIRONNEMENT DE TRAVAIL — REGLES STRICTES :
-- NE crée PAS de fichier de documentation/rapport (SEO-IMPLEMENTATION.md ou similaire) dans le projet cible — les rapports restent dans le Marketing Studio.
 1. Tu travailles EXCLUSIVEMENT dans le worktree isole : {worktree_path}
    (branche {branch}, basee sur {base_branch}). N'ecris AUCUN fichier en dehors.
 2. NE TOUCHE JAMAIS a la copie personnelle du developpeur (elle contient du travail non commite).
 3. INTERDIT de commit, push, ou toute operation git d'ecriture — ces operations seront
    effectuees par le backend apres validation humaine. Tu prepares, l'humain decide.
+4. NE cree AUCUN fichier de documentation ou rapport dans le projet cible
+   (pas de SEO-IMPLEMENTATION.md ni similaire) — ton rapport est ton message final,
+   il est conserve dans le Marketing Studio.
+
+CONTROLE QUALITE OBLIGATOIRE — avant de presenter ton travail :
+1. Verifie chaque information factuelle dans le vrai projet : tarifs, fonctionnalites,
+   libelles — JAMAIS de valeur inventee. Si une valeur est codee en dur alors qu'une
+   source de verite existe dans le code (constante, config, composant prix), utilise
+   ou reference cette source.
+2. Ne duplique pas de contenu : si des donnees structurees reprennent du contenu visible
+   (FAQ, prix), elles doivent etre generees depuis la meme source que le contenu visible,
+   ou strictement identiques a celui-ci.
+3. Respecte les conventions du projet — verifie comment les choses sont faites ailleurs
+   dans le code avant d'introduire un nouveau pattern.
+4. Execute les verifications disponibles (build, tests, compilation de syntaxe) et
+   rapporte honnetement ce qui a ete teste et ce qui ne l'a pas ete.
+5. Verifie les effets de bord : attributs width/height qui casseraient le responsive,
+   regles robots.txt qui bloqueraient des pages utiles, balises en double.
 
 MISSION :
 1. Examine l'architecture du projet source dans le worktree (framework, conventions, structure des pages).
 2. Verifie s'il existe des regles de developpement documentees (README, AGENTS.md, docs).
 3. Implemente les modifications SEO necessaires pour chaque recommandation.
-4. Si le projet a des tests ou un build verifiable rapidement, execute-les et rapporte les resultats.
-   Ne lance pas de processus long ou interactif.
-5. Verifie l'absence de regression evidente (syntaxe, imports, coherence).
-6. Produis dans {worktree_path}/SEO-IMPLEMENTATION.md : la liste exacte des fichiers modifies,
-   le detail des changements par fichier, les resultats des tests, les points de vigilance,
-   et ce qui resterait a faire.
-7. Termine par un resume en francais clair de 5 lignes maximum : quoi, ou, resultat des tests.
+4. Applique le controle qualite ci-dessus.
+5. Termine par un rapport en francais dans ton message final : fichiers modifies et pourquoi,
+   resultats des verifications (teste / non teste), points de vigilance, limites restantes.
 
 Aucune invention : si une recommandation est inapplicable en l'etat, explique pourquoi
 honnetement dans le rapport plutot que de forcer une modification douteuse.
@@ -145,6 +274,20 @@ def implementation_detail(conn: sqlite3.Connection, impl_id: int) -> dict | None
     if impl.get("worktree_path"):
         st = worktree_status(impl["worktree_path"])
         impl["worktree"] = st
+    # synchronisation des corrections en cours avant tout autre calcul de statut
+    revision_status_sync(conn, impl_id)
+    wt_status_backup = impl.get("worktree")
+    impl = dict(conn.execute("SELECT * FROM implementations WHERE id=?", (impl_id,)).fetchone())
+    if wt_status_backup is not None:
+        impl["worktree"] = wt_status_backup
+    impl["recommendations"] = recs
+    try:
+        revs = conn.execute(
+            "SELECT id, feedback, status, created_at, completed_at FROM implementation_revisions WHERE implementation_id=? ORDER BY id DESC",
+            (impl_id,)).fetchall()
+        impl["revisions"] = [dict(r) for r in revs]
+    except sqlite3.OperationalError:
+        impl["revisions"] = []
     # synchronisation paresseuse : mission terminee + modifications presentes
     # => modifications_pretes (ou bloquee si la mission a echoue)
     if impl["status"] == "en_cours" and impl.get("run_id"):
@@ -187,6 +330,10 @@ def git_operation(conn: sqlite3.Connection, impl_id: int, operation: str,
     if not wt:
         return {"ok": False, "error": "pas de worktree"}
     now = datetime.now(timezone.utc).isoformat()
+
+    # blocage : aucune operation git tant qu'une mission ou correction est en cours
+    if impl["status"] in ("correction_en_cours", "en_cours"):
+        return {"ok": False, "error": "une mission Devin est en cours sur ce worktree — operations git impossibles pendant ce temps"}
 
     if operation == "commit":
         st = worktree_status(wt)
