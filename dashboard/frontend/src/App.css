@@ -130,7 +130,7 @@ textarea { width: 100%; max-width: 790px; margin-bottom: 10px; }
 ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 5px; }
 
 /* ---------- Guide d'utilisation ---------- */
-.guide { max-width: 900px; }
+.guide { max-width: 1200px; }
 .guide .note { margin-bottom: 14px; }
 .glegend { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 22px; }
 .glegend .gbox { margin: 0; padding: 5px 12px; font-size: 11.5px; display: inline-block; }
@@ -309,3 +309,20 @@ td .delta { margin-left: 0; font-size: 11px; padding: 1px 7px; }
 /* ---------- selecteur moteur implementation ---------- */
 .impl-cfg { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 8px 14px; margin-bottom: 12px; }
 .impl-cfg select { background: var(--surface-2); border: 1px solid var(--border); color: var(--text); border-radius: 6px; padding: 4px 8px; font-size: 12px; }
+
+/* ---------- Guide : routine pédagogique ---------- */
+.gnavlink { background: rgba(194, 247, 133, .12); border: 1px solid rgba(194, 247, 133, .4); color: var(--lime); border-radius: 6px; padding: 2px 10px; font-size: 12.5px; cursor: pointer; transition: background .15s; }
+.gnavlink:hover { background: rgba(194, 247, 133, .25); }
+.gchecklist { list-style: none; padding: 0; margin: 8px 0; }
+.gchecklist li { display: flex; gap: 10px; padding: 5px 0; align-items: flex-start; }
+.gcheck { color: var(--lime); font-weight: 700; flex-shrink: 0; margin-top: 1px; }
+.gsub { color: var(--purple-light); font-size: 14px; margin: 18px 0 8px; border-bottom: 1px solid #232837; padding-bottom: 4px; }
+.gday { background: rgba(28, 32, 44, .5); border: 1px solid #232837; border-radius: 10px; padding: 12px 16px; margin: 10px 0; }
+.gday-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+.gday-head strong { color: var(--lime); font-size: 14px; }
+.gday-time { font-size: 11.5px; color: var(--purple-light); background: rgba(163, 145, 255, .1); border-radius: 20px; padding: 2px 10px; }
+.gday-body .small { margin-top: 6px; }
+.gcontent table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 12.5px; }
+.gcontent table th { text-align: left; color: var(--purple-light); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; padding: 5px 8px; border-bottom: 1px solid #3B4050; }
+.gcontent table td { padding: 5px 8px; border-bottom: 1px solid #232837; vertical-align: top; }
+.gcontent table code { font-size: 11.5px; }

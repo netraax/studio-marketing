@@ -21,6 +21,33 @@ function Steps({ items }) {
   )
 }
 
+function NavLink({ to, children }) {
+  // lien direct vers un onglet du dashboard — navigation interne reelle
+  return (
+    <button type="button" className="gnavlink"
+      onClick={() => window.dispatchEvent(new CustomEvent('nav', { detail: to }))}>
+      {children}
+    </button>
+  )
+}
+
+function Checklist({ items }) {
+  return (
+    <ul className="gchecklist">
+      {items.map((it, i) => <li key={i}><span className="gcheck">✓</span><div>{it}</div></li>)}
+    </ul>
+  )
+}
+
+function DayPlan({ day, time, children }) {
+  return (
+    <div className="gday">
+      <div className="gday-head"><strong>{day}</strong><span className="gday-time">{time}</span></div>
+      <div className="gday-body">{children}</div>
+    </div>
+  )
+}
+
 function Section({ title, children, open = false }) {
   return (
     <details className="gsection" open={open}>
@@ -29,6 +56,8 @@ function Section({ title, children, open = false }) {
     </details>
   )
 }
+
+import GuideRoutine from './GuideRoutine'
 
 export default function Guide() {
   return (
@@ -322,6 +351,8 @@ export default function Guide() {
           Pour un article : rédiger avec Devin → importer la rédaction → <strong>relire et éditer dans l'éditeur intégré</strong> (chaque sauvegarde crée une version) → valider le contenu → intégrer au site — la même chaîne worktree reprend la main, Devin analysant l'architecture Nuxt pour proposer l'intégration blog adaptée.
         </Box>
       </Section>
+
+      <GuideRoutine />
 
       <div className="gfooter">
         <p>

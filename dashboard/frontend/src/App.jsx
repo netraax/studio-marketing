@@ -41,6 +41,10 @@ export default function App() {
     get('/api/projects/vintalyze/timeseries')
       .then(d => d.series.length && setTs(d.series[d.series.length - 1].date))
       .catch(() => {})
+    // navigation interne declenchee depuis les contenus (guide, liens inter-ecrans)
+    const onNav = e => { if (e.detail) setScreen(e.detail) }
+    window.addEventListener('nav', onNav)
+    return () => window.removeEventListener('nav', onNav)
   }, [])
 
   if (error) return <div className="fatal">
