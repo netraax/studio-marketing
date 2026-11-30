@@ -1609,6 +1609,16 @@ def answer_permission(run_id: str, inp: PermissionAnswer):
 
 from fastapi.staticfiles import StaticFiles
 
+
+class NoCacheStaticFiles(StaticFiles):
+    """index.html et assets servis sans cache navigateur — sinon l'utilisateur
+    voit une version perimee de l'interface apres chaque mise a jour."""
+    async def get_response(self, path, scope):
+        resp = await super().get_response(path, scope)
+        resp.headers["Cache-Control"] = "no-cache, must-revalidate"
+        return resp
+
+
 DIST = ROOT / "dashboard" / "frontend" / "dist"
 if DIST.exists():
-    app.mount("/", StaticFiles(directory=str(DIST), html=True), name="static")
+    app.mount("/", NoCacheStaticFiles(directory=str(DIST), html=True), name="static")
