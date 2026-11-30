@@ -79,11 +79,18 @@ def project_state(conn: sqlite3.Connection, project_id: str) -> dict:
     measurements = _rows(conn, """
         SELECT recommendation_id, measured_at FROM measurements WHERE project_id=?
     """, (project_id,)) if _has_table(conn, "measurements") else []
+    active_types = set()
+    if _has_table(conn, "workplan_missions"):
+        rows_t = conn.execute(
+            "SELECT DISTINCT mission_type FROM workplan_missions WHERE project_id=? AND status NOT IN ('terminee','ignoree','echouee')",
+            (project_id,)).fetchall()
+        active_types = {r[0] for r in rows_t}
     return {
         "recs": recs, "impls": impls, "runs": runs,
         "versions": {v["recommendation_id"]: v["n"] for v in articles_versions},
         "hot_opportunities": opp_count, "last_engine_cycle": last_engine,
         "published": published, "measurements": measurements,
+        "active_mission_types": active_types,
     }
 
 
@@ -145,28 +152,20 @@ def tmpl_corrections_techniques(recs: list[dict]) -> dict:
         "priority": "haute",
         "theme": "fondations techniques",
         "title": f"Corrections techniques groupées ({len(recs)})",
-        "estimated_minutes": 45,
+        "estimated_minutes": 15,
         "reason": f"ces corrections de fondation sont compatibles — une seule mission groupée économise des tokens : {titles}",
         "links": {"rec_ids": ids},
         "instructions": [
             f"Dans Validations, approuvez les {len(recs)} recommandations (cochez-les).",
             "Cliquez « mettre en œuvre en une seule mission » — modèle swe-2-flash-medium suffit.",
-            "Suivez dans Pilotage, répondez aux permissions.",
-            "Vérifiez le diff, autorisez commit et push, créez la PR.",
-            "Après fusion et vérification en ligne, confirmez la production.",
+            "Répondez aux permissions dans Pilotage si demandé.",
+            "Ensuite une mission « Finaliser la mise en œuvre » prendra le relais automatiquement pour toute la publication — vous serez guidé comme la fois précédente.",
         ],
         "verify": {"steps": [
             step("approve", "Recommandations approuvées", "recs_lifecycle",
                  rec_ids=ids, states=["approuvee", "en_cours", "modifications_pretes", "commit_effectue",
                                       "push_effectue", "production_confirmee", "mesure_en_cours", "terminee"]),
-            step("implement", "Mise en œuvre lancée", "impl_exists", rec_ids=ids),
-            step("diff", "Diff relu", "manual", manual=True),
-            step("commit", "Commit effectué", "impl_status_for_recs", rec_ids=ids,
-                 states=["commit_effectue", "push_effectue", "production_confirmee"]),
-            step("push", "Branche poussée", "impl_status_for_recs", rec_ids=ids,
-                 states=["push_effectue", "production_confirmee"]),
-            step("production", "Production confirmée", "impl_status_for_recs", rec_ids=ids,
-                 states=["production_confirmee"]),
+            step("implement", "Mise en œuvre lancée — la publication suit dans la mission de finalisation", "impl_exists", rec_ids=ids),
         ]},
         "completion_mode": "mixte",
     }
@@ -179,7 +178,7 @@ def tmpl_optimisation_page(rec: dict) -> dict:
         "priority": "haute" if rec["priority"] == "haute" else "moyenne",
         "theme": "optimisation des pages",
         "title": rec["title"].split("(")[0].strip()[:60],
-        "estimated_minutes": 40,
+        "estimated_minutes": 15,
         "reason": (rec.get("detail") or "opportunité mesurée dans vos données GSC")[:200],
         "links": {"rec_ids": [rec["id"]]},
         "instructions": [
@@ -192,9 +191,7 @@ def tmpl_optimisation_page(rec: dict) -> dict:
             step("approve", "Recommandation approuvée", "recs_lifecycle", rec_ids=[rec["id"]],
                  states=["approuvee", "en_cours", "modifications_pretes", "commit_effectue",
                          "push_effectue", "production_confirmee", "mesure_en_cours", "terminee"]),
-            step("implement", "Mise en œuvre lancée", "impl_exists", rec_ids=[rec["id"]]),
-            step("production", "Production confirmée", "impl_status_for_recs", rec_ids=[rec["id"]],
-                 states=["production_confirmee"]),
+            step("implement", "Mise en œuvre lancée — la publication suit dans la mission de finalisation", "impl_exists", rec_ids=[rec["id"]]),
         ]},
         "completion_mode": "mixte",
     }
@@ -208,9 +205,7 @@ def tmpl_article(rec: dict, versions: int) -> dict:
         step("validation", "Contenu validé", "recs_lifecycle", rec_ids=[rec["id"]],
              states=["approuvee", "en_cours", "modifications_pretes", "commit_effectue",
                      "push_effectue", "production_confirmee"]),
-        step("integration", "Intégration au site lancée", "impl_exists", rec_ids=[rec["id"]]),
-        step("production", "Article en production", "impl_status_for_recs", rec_ids=[rec["id"]],
-             states=["production_confirmee"]),
+        step("integration", "Intégration au site lancée — la publication suit dans la mission de finalisation", "impl_exists", rec_ids=[rec["id"]]),
     ]
     return {
         "mission_key": f"article:{rec['id']}",
@@ -321,7 +316,8 @@ def generate_candidates(state: dict) -> list[dict]:
     tech = [r for r in state["recs"] if r["action_type"] == "technical_fix"
             and r["id"] not in impl_rec_ids
             and (r.get("lifecycle") or "en_attente") in ("en_attente", "approuvee", "correction_demandee")]
-    if tech:
+    # jamais deux groupes techniques en parallele — les nouvelles recs attendent le prochain groupe
+    if tech and "corrections_techniques" not in state.get("active_mission_types", set()):
         cands.append(tmpl_corrections_techniques(tech))
     # 3. optimisation de pages (metadata/edit_page, une a la fois — la plus prioritaire)
     pages = [r for r in state["recs"] if r["action_type"] in ("metadata", "edit_page")
@@ -329,14 +325,14 @@ def generate_candidates(state: dict) -> list[dict]:
              and (r.get("lifecycle") or "en_attente") in ("en_attente", "approuvee", "correction_demandee")]
     prio_rank = {"haute": 0, "moyenne": 1, "basse": 2}
     pages.sort(key=lambda r: (prio_rank.get(r["priority"], 3), r["id"]))
-    if pages:
+    if pages and "optimisation_page" not in state.get("active_mission_types", set()):
         cands.append(tmpl_optimisation_page(pages[0]))
     # 4. article suivant dans le pipeline
     articles = [r for r in state["recs"] if r["action_type"] == "new_article"
                 and r["id"] not in impl_rec_ids
                 and (r.get("lifecycle") or "en_attente") not in DONE_REC_STATES]
     articles.sort(key=lambda r: (prio_rank.get(r["priority"], 3), r["id"]))
-    if articles:
+    if articles and "article" not in state.get("active_mission_types", set()):
         a = articles[0]
         cands.append(tmpl_article(a, state["versions"].get(a["id"], 0)))
     # 5. cycle hebdo si aucun cycle recent
@@ -365,6 +361,17 @@ def upsert_missions(conn: sqlite3.Connection, project_id: str, candidates: list[
     now = now_iso()
     today = today_str()
     for c in candidates:
+        # mise a niveau : si la mission existe mais n'a pas commence (aucune preuve),
+        # sa spec suit la version actuelle du template — les ameliorations profitent a tous
+        existing = conn.execute(
+            "SELECT id, evidence_json, completed_steps FROM workplan_missions WHERE project_id=? AND mission_key=?",
+            (project_id, c["mission_key"])).fetchone()
+        if existing and existing[2] == 0:
+            ev = json.loads(existing[1] or "{}")
+            if not [k for k in ev if k != "_cache"]:
+                conn.execute("UPDATE workplan_missions SET verify_spec_json=?, total_steps=?, instructions_json=?, estimated_minutes=? WHERE id=?",
+                             (json.dumps(c["verify"], ensure_ascii=False), len(c["verify"]["steps"]),
+                              json.dumps(c.get("instructions", []), ensure_ascii=False), c["estimated_minutes"], existing[0]))
         conn.execute("""
             INSERT OR IGNORE INTO workplan_missions
             (project_id, mission_key, plan_date, theme, title, mission_type, priority, status,

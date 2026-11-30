@@ -17,7 +17,7 @@ function refreshBanner() {
   window.dispatchEvent(new CustomEvent('workplan-changed'))
 }
 
-function StepRow({ missionId, step, onChanged }) {
+function StepRow({ missionId, step, num, onChanged }) {
   const [busy, setBusy] = useState(false)
   async function toggle() {
     setBusy(true)
@@ -31,7 +31,7 @@ function StepRow({ missionId, step, onChanged }) {
   }
   return (
     <div className={`wp-step ${step.done ? 'wp-step-done' : ''}`}>
-      <span className={`wp-step-check ${step.done ? 'done' : ''}`}>{step.done ? '✓' : ''}</span>
+      <span className={`wp-step-check ${step.done ? 'done' : ''}`}>{step.done ? '✓' : num}</span>
       <div className="wp-step-body">
         <span className="wp-step-label">{step.label}</span>
         {step.manual && <span className="wp-tag manual" title="cette étape ne peut pas être vérifiée automatiquement — c'est vous qui décidez">à valider vous-même</span>}
@@ -79,8 +79,8 @@ function MissionCard({ mission, onChanged, onIgnore, onPostpone, onActivate, isA
       {open && (
         <div className="wp-card-body">
           <div className="wp-steps">
-            {mission.steps.map(st => (
-              <StepRow key={st.id} missionId={mission.id} step={st} onChanged={onChanged} />
+            {mission.steps.map((st, idx) => (
+              <StepRow key={st.id} missionId={mission.id} step={st} num={idx + 1} onChanged={onChanged} />
             ))}
           </div>
 
