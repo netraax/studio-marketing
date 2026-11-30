@@ -120,8 +120,12 @@ FAIT : config.json + context.md crees (clients/pianity/), projet enregistre en b
 visible dans /api/projects aux cotes de vintalyze, 25/25 tests verts.
 Adapte des le depart : branche main, propriete GSC prefixe www, backend hors perimetre,
 langues x5, cluster alternatives dans les objectifs.
-RESTE : verification isolation multi-projets dans l'interface (selecteur, donnees separees),
-collecte GSC en base (etape 3), premier audit studio.
+FAIT EGALEMENT (~01:15) : premiere collecte GSC en base (28 jours reels),
+vue d'ensemble Pianity fonctionnelle dans le dashboard — isolation confirmee visuellement.
+Bug 'premier second projet' corrige au passage : l'endpoint gsc/refresh utilisait une
+table inexistante (gsc_metrics au lieu de gsc_stats) — il n'avait jamais marche, meme
+pour vintalyze (dont les donnees venaient du pipeline missions).
+RESTE : premier audit studio (etape 3) puis premiere mission de contenu.
 
 ## Étape 2bis — details initiaux
 
