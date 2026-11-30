@@ -205,7 +205,106 @@ MIGRATIONS = {
         note TEXT
     );
     """,
+    2: """
+    -- cycle de vie des recommandations : statuts comprehensibles en francais,
+    -- historique horodate de chaque transition avec preuves
+    ALTER TABLE recommendations ADD COLUMN lifecycle TEXT;
+    ALTER TABLE recommendations ADD COLUMN lifecycle_updated_at TEXT;
+
+    CREATE TABLE IF NOT EXISTS recommendation_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        recommendation_id INTEGER NOT NULL REFERENCES recommendations(id),
+        occurred_at TEXT NOT NULL,
+        event_type TEXT NOT NULL,        -- validation | implementation | git | publication | mesure | revision | dedup | blocage
+        status_from TEXT,
+        status_to TEXT,
+        evidence TEXT,                   -- preuves : diff, resultats tests, liens, details
+        actor TEXT DEFAULT 'utilisateur' -- utilisateur | devin | moteur
+    );
+    CREATE INDEX IF NOT EXISTS idx_rec_events ON recommendation_events(recommendation_id, occurred_at);
+
+    -- initialisation depuis l'existant : validation_status -> lifecycle
+    UPDATE recommendations SET lifecycle = CASE validation_status
+        WHEN 'pending' THEN 'en_attente'
+        WHEN 'approved' THEN 'approuvee'
+        WHEN 'rejected' THEN 'rejetee'
+        WHEN 'published' THEN 'production_confirmee'
+        ELSE 'en_attente' END,
+        lifecycle_updated_at = COALESCE(validated_at, created_at)
+    WHERE lifecycle IS NULL;
+    """,
+    3: """
+    -- implementations : une mission d'implementation peut regrouper plusieurs
+    -- recommandations compatibles, isolee dans un worktree git dedie
+    CREATE TABLE IF NOT EXISTS implementations (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id TEXT NOT NULL REFERENCES projects(project_id),
+        run_id TEXT,                     -- mission Devin ACP ayant produit les modifications
+        branch TEXT,
+        worktree_path TEXT,
+        base_branch TEXT,
+        created_at TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'en_cours',  -- meme vocabulaire que le lifecycle
+        diff_stat TEXT,
+        test_results TEXT,
+        commit_hash TEXT,
+        pr_url TEXT,
+        notes TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS implementation_recs (
+        implementation_id INTEGER NOT NULL REFERENCES implementations(id),
+        recommendation_id INTEGER NOT NULL REFERENCES recommendations(id),
+        PRIMARY KEY (implementation_id, recommendation_id)
+    );
+    """,
 }
+
+# statuts canoniques du cycle de vie — cles techniques, libelles francais dans l'UI
+LIFECYCLE_STATUSES = [
+    "en_attente", "approuvee", "rejetee", "en_cours", "modifications_pretes",
+    "tests_valides", "correction_demandee", "commit_effectue", "push_effectue",
+    "production_confirmee", "mesure_en_cours", "terminee", "bloquee", "fusionnee",
+]
+
+LIFECYCLE_LABELS = {
+    "en_attente": "En attente",
+    "approuvee": "Approuvée",
+    "rejetee": "Rejetée",
+    "en_cours": "En cours de réalisation",
+    "modifications_pretes": "Modifications prêtes",
+    "tests_valides": "Tests validés",
+    "correction_demandee": "En attente de correction",
+    "commit_effectue": "Commit effectué",
+    "push_effectue": "Push effectué",
+    "production_confirmee": "Mise en production confirmée",
+    "mesure_en_cours": "Mesure des résultats en cours",
+    "terminee": "Terminée",
+    "bloquee": "Bloquée ou en échec",
+    "fusionnee": "Fusionnée (doublon)",
+}
+
+
+def set_lifecycle(conn: sqlite3.Connection, rec_id: int, new_status: str,
+                  event_type: str, evidence: str | None = None,
+                  actor: str = "utilisateur") -> None:
+    """Transition de cycle de vie — enregistre l'evenement horodate avec preuves.
+    Chaque changement est trace : qui, quand, quoi, pourquoi."""
+    if new_status not in LIFECYCLE_STATUSES:
+        raise ValueError(f"statut inconnu: {new_status}")
+    row = conn.execute("SELECT lifecycle FROM recommendations WHERE id=?", (rec_id,)).fetchone()
+    if not row:
+        raise KeyError(f"recommandation #{rec_id} inconnue")
+    now = datetime.now(timezone.utc).isoformat()
+    conn.execute(
+        "UPDATE recommendations SET lifecycle=?, lifecycle_updated_at=? WHERE id=?",
+        (new_status, now, rec_id))
+    conn.execute(
+        """INSERT INTO recommendation_events
+           (recommendation_id, occurred_at, event_type, status_from, status_to, evidence, actor)
+           VALUES (?, ?, ?, ?, ?, ?, ?)""",
+        (rec_id, now, event_type, row["lifecycle"], new_status, evidence, actor))
+    conn.commit()
 
 
 def connect(db_path: Path | None = None) -> sqlite3.Connection:

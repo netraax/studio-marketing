@@ -31,7 +31,7 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
-    allow_methods=["GET", "POST"],
+    allow_methods=["GET", "POST", "PUT"],
     allow_headers=["*"],
 )
 
@@ -70,6 +70,61 @@ def list_projects():
     data = rows(conn, "SELECT project_id, name, site_url, market, language, active FROM projects WHERE active=1")
     conn.close()
     return {"projects": data, "data_nature": "real"}
+
+
+# ---------- Parametres projet ----------
+
+from dashboard.backend import settings as proj_settings  # noqa: E402
+
+
+class SettingsInput(BaseModel):
+    name: str | None = None
+    site_url: str | None = None
+    gsc_property: str | None = None
+    local_path: str | None = None
+    github_repo: str | None = None
+    main_branch: str | None = None
+    deploy_system: str | None = None
+    competitors: list[str] | None = None
+    objectives: list[str] | None = None
+
+
+@app.get("/api/projects/{project_id}/settings")
+def get_settings(project_id: str):
+    cfg = proj_settings.load_config(project_id)
+    if not cfg:
+        raise HTTPException(404, "configuration introuvable")
+    return {"project_id": project_id, "config": cfg, "data_nature": "real"}
+
+
+@app.put("/api/projects/{project_id}/settings")
+def put_settings(project_id: str, inp: SettingsInput):
+    cfg = proj_settings.load_config(project_id)
+    if not cfg:
+        raise HTTPException(404, "configuration introuvable")
+    for key in ("name", "site_url", "gsc_property"):
+        v = getattr(inp, key)
+        if v is not None:
+            cfg[key] = v
+    src = cfg.setdefault("source", {})
+    for key, target in (("local_path", "local_path"), ("github_repo", "github_repo"),
+                        ("main_branch", "main_branch"), ("deploy_system", "deploy_system")):
+        v = getattr(inp, key)
+        if v is not None:
+            src[target] = v
+    biz = cfg.setdefault("business", {})
+    if inp.competitors is not None:
+        biz["competitors"] = inp.competitors
+    if inp.objectives is not None:
+        biz["objectives"] = inp.objectives
+    proj_settings.save_config(project_id, cfg)
+    return {"ok": True, "config": cfg}
+
+
+@app.post("/api/projects/{project_id}/settings/verify")
+def verify_settings(project_id: str):
+    """Verification reelle de l'acces au projet source — git, chemins, etat."""
+    return proj_settings.verify_source_access(project_id)
 
 
 # ---------- Vue d'ensemble ----------
@@ -504,22 +559,134 @@ def mission_detail(mission_id: str):
 
 @app.get("/api/projects/{project_id}/opportunities")
 def opportunities(project_id: str):
+    """Opportunites enrichies : metriques GSC reelles des 28 derniers jours par requete,
+    preuves decodees, intention, impact/effort estimes."""
+    import json as jsonlib
     conn = db()
     data = rows(conn, """
-        SELECT id, query, page_url, type, score, confidence, status, detected_at
-        FROM opportunities WHERE project_id=? ORDER BY score DESC
+        SELECT id, query, page_url, type, score, confidence, status, detected_at,
+               intent, impact_estimate, effort_estimate, evidence_json
+        FROM opportunities WHERE project_id=? AND status != 'rejected' ORDER BY score DESC
+    """, (project_id,))
+    # metriques reelles 28j par requete depuis la granularite jour x requete
+    series = _daily_series(conn, project_id)
+    if series:
+        ce = _parse_date(series[-1]["date"])
+        cs = ce - timedelta(days=27)
+    else:
+        cs = ce = None
+    dq = rows(conn, """
+        SELECT dimension_keys, clicks, impressions, ctr, position
+        FROM gsc_stats WHERE project_id=? AND dimensions='date,query' AND data_nature='real'
     """, (project_id,))
     conn.close()
-    return {"project_id": project_id, "opportunities": data, "data_nature": "real",
+    metrics: dict = {}
+    if cs:
+        for r in dq:
+            parts = r["dimension_keys"].split("|", 1)
+            if len(parts) != 2 or not (cs <= _parse_date(parts[0]) <= ce):
+                continue
+            q = parts[1]
+            e = metrics.setdefault(q, {"clicks": 0, "impressions": 0, "_wpos": 0.0})
+            e["clicks"] += r["clicks"] or 0
+            e["impressions"] += r["impressions"] or 0
+            e["_wpos"] += (r["position"] or 0) * (r["impressions"] or 0)
+    TYPE_LABELS = {
+        "quick_win": "victoire rapide", "declining": "en déclin", "ctr_gap": "écart de CTR",
+        "cannibalization": "cannibalisation", "content_gap": "contenu manquant", "technical": "technique",
+    }
+    TYPE_ACTIONS = {
+        "quick_win": "optimiser la page existante (titre, meta, contenu)",
+        "declining": "diagnostiquer la chute et rafraîchir le contenu",
+        "ctr_gap": "réécrire titre et meta description pour l'intention exacte",
+        "cannibalization": "consolider les pages concurrentes (fusion ou redirection)",
+        "content_gap": "créer le contenu manquant ciblant cette requête",
+        "technical": "correction technique du site",
+    }
+    out = []
+    for o in data:
+        ev = {}
+        if o.get("evidence_json"):
+            try:
+                ev = jsonlib.loads(o["evidence_json"])
+            except (jsonlib.JSONDecodeError, TypeError):
+                pass
+        m = metrics.get(o["query"], {})
+        imps = m.get("impressions", 0)
+        out.append({
+            **{k: o[k] for k in ("id", "query", "page_url", "type", "score", "confidence", "status", "detected_at")},
+            "type_label": TYPE_LABELS.get(o["type"], o["type"]),
+            "recommended_action": TYPE_ACTIONS.get(o["type"], "analyse approfondie"),
+            "intent": o.get("intent"),
+            "impact_estimate": o.get("impact_estimate"),
+            "effort_estimate": o.get("effort_estimate"),
+            "evidence": ev,
+            "metrics_28d": {
+                "clicks": m.get("clicks", 0), "impressions": imps,
+                "ctr": round(100 * m.get("clicks", 0) / imps, 2) if imps else 0,
+                "position": round(m["_wpos"] / imps, 1) if imps else None,
+            } if m else None,
+        })
+    return {"project_id": project_id, "opportunities": out, "data_nature": "real",
+            "period": {"start": cs.isoformat() if cs else None, "end": ce.isoformat() if ce else None},
             "methodology": "45% demande + 30% atteignabilite + 25% ctr_gap — engine/opportunities.py"}
+
+
+@app.post("/api/opportunities/{opp_id}/generate-recommendation")
+def opportunity_to_recommendation(opp_id: int):
+    """Transforme une opportunite en recommandation concrete — deduplication automatique."""
+    from engine.dedup import upsert_recommendation
+    conn = db()
+    opp = conn.execute("SELECT * FROM opportunities WHERE id=?", (opp_id,)).fetchone()
+    if not opp:
+        conn.close()
+        raise HTTPException(404, "opportunite inconnue")
+    TYPE_ACTIONS = {
+        "quick_win": ("edit_page", "Optimiser la page pour « {q} »"),
+        "declining": ("edit_page", "Diagnostiquer et rafraîchir le contenu sur « {q} »"),
+        "ctr_gap": ("metadata", "Aligner titre/meta sur l'intention de « {q} »"),
+        "cannibalization": ("edit_page", "Consolider les pages en cannibalisation sur « {q} »"),
+        "content_gap": ("new_article", "Créer le contenu ciblant « {q} »"),
+        "technical": ("technical_fix", "Correction technique liée à « {q} »"),
+    }
+    atype, tmpl = TYPE_ACTIONS.get(opp["type"], ("edit_page", "Traiter l'opportunité « {q} »"))
+    title = tmpl.format(q=opp["query"] or opp["page_url"] or "opportunité")
+    detail = (f"Opportunité #{opp_id} ({opp['type']}, score {opp['score']}). "
+              f"Page : {opp['page_url'] or 'non determinee'}. "
+              f"Detectee le {(opp['detected_at'] or '')[:10]}.")
+    result = upsert_recommendation(
+        conn, opp["project_id"], title, atype, detail=detail,
+        priority="haute" if (opp["score"] or 0) >= 70 else "moyenne",
+        opportunity_id=opp_id, evidence=f"generee depuis opportunite #{opp_id}")
+    conn.execute("UPDATE opportunities SET status='accepted' WHERE id=?", (opp_id,))
+    conn.commit()
+    conn.close()
+    return {"ok": True, "recommendation": result,
+            "dedupliquee": not result["created"],
+            "note": "recommendation creee ou actualisee — doublons fusionnes automatiquement"}
+
+
+@app.post("/api/opportunities/{opp_id}/ignore")
+def ignore_opportunity(opp_id: int):
+    conn = db()
+    cur = conn.execute("UPDATE opportunities SET status='rejected' WHERE id=?", (opp_id,))
+    conn.commit()
+    conn.close()
+    if cur.rowcount == 0:
+        raise HTTPException(404, "opportunite inconnue")
+    return {"ok": True, "note": "opportunite ignoree — re-apparaitra si re-detectee avec de nouvelles preuves"}
 
 
 # ---------- Recommandations / validations ----------
 
 @app.get("/api/projects/{project_id}/recommendations")
 def recommendations(project_id: str, status: str | None = None):
+    """Recommandations avec cycle de vie complet, libelles francais, evenements,
+    liens opportunites/missions/implementations."""
+    from engine.db import LIFECYCLE_LABELS
     conn = db()
-    q = """SELECT id, action_type, title, detail, priority, validation_status, created_at, validated_at
+    q = """SELECT id, action_type, title, detail, priority, validation_status, created_at,
+                  validated_at, lifecycle, lifecycle_updated_at, opportunity_id, mission_id
            FROM recommendations WHERE project_id=?"""
     params: list = [project_id]
     if status:
@@ -527,8 +694,144 @@ def recommendations(project_id: str, status: str | None = None):
         params.append(status)
     q += " ORDER BY CASE priority WHEN 'haute' THEN 0 WHEN 'moyenne' THEN 1 ELSE 2 END, id"
     data = rows(conn, q, tuple(params))
+    events = rows(conn, """
+        SELECT recommendation_id, occurred_at, event_type, status_to, evidence, actor
+        FROM recommendation_events ORDER BY occurred_at
+    """)
+    impl_links = rows(conn, """
+        SELECT ir.recommendation_id, ir.implementation_id, i.status AS impl_status, i.branch
+        FROM implementation_recs ir JOIN implementations i ON i.id = ir.implementation_id
+    """)
     conn.close()
-    return {"project_id": project_id, "recommendations": data, "data_nature": "real"}
+    ev_by_rec: dict = {}
+    for e in events:
+        ev_by_rec.setdefault(e["recommendation_id"], []).append(e)
+    impl_by_rec: dict = {}
+    for l in impl_links:
+        impl_by_rec.setdefault(l["recommendation_id"], []).append(l)
+    for r in data:
+        lc = r.get("lifecycle") or "en_attente"
+        r["lifecycle_label"] = LIFECYCLE_LABELS.get(lc, lc)
+        r["events"] = ev_by_rec.get(r["id"], [])
+        r["implementations"] = impl_by_rec.get(r["id"], [])
+    return {"project_id": project_id, "recommendations": data,
+            "lifecycle_labels": LIFECYCLE_LABELS, "data_nature": "real"}
+
+
+# ---------- Implementations : mise en oeuvre reelle dans le projet source ----------
+
+from dashboard.backend import implementations as impl_mod  # noqa: E402
+
+
+class ImplementInput(BaseModel):
+    recommendation_ids: list[int]
+    mode: str = "accept-edits"
+    model: str | None = None
+    thought: str | None = None
+
+
+@app.post("/api/projects/{project_id}/implementations")
+def start_implementation(project_id: str, inp: ImplementInput):
+    """Lance la mise en oeuvre reelle : worktree isole + mission Devin contextualisee.
+    La copie personnelle du developpeur n'est jamais touchee."""
+    if inp.mode == "bypass":
+        raise HTTPException(400, "mode bypass interdit")
+    if not inp.recommendation_ids:
+        raise HTTPException(400, "au moins une recommandation requise")
+    conn = db()
+    result = impl_mod.start_implementation(
+        conn, manager, project_id, inp.recommendation_ids, inp.mode, inp.model, inp.thought)
+    conn.close()
+    if not result["ok"]:
+        raise HTTPException(400, result["error"])
+    return result
+
+
+@app.get("/api/implementations")
+def list_implementations(project_id: str):
+    conn = db()
+    data = rows(conn, """
+        SELECT i.*, GROUP_CONCAT(ir.recommendation_id) AS rec_ids
+        FROM implementations i LEFT JOIN implementation_recs ir ON ir.implementation_id = i.id
+        WHERE i.project_id=? GROUP BY i.id ORDER BY i.id DESC
+    """, (project_id,))
+    conn.close()
+    return {"implementations": data, "data_nature": "real"}
+
+
+@app.get("/api/implementations/{impl_id}")
+def get_implementation(impl_id: int):
+    conn = db()
+    d = impl_mod.implementation_detail(conn, impl_id)
+    conn.close()
+    if not d:
+        raise HTTPException(404, "implementation inconnue")
+    return d
+
+
+@app.get("/api/implementations/{impl_id}/diff")
+def get_implementation_diff(impl_id: int):
+    conn = db()
+    d = impl_mod.implementation_diff(conn, impl_id)
+    conn.close()
+    if not d.get("ok"):
+        raise HTTPException(404, d.get("error", "diff indisponible"))
+    return d
+
+
+class GitOpInput(BaseModel):
+    message: str | None = None
+
+
+@app.post("/api/implementations/{impl_id}/git/{operation}")
+def implementation_git_op(impl_id: int, operation: str, inp: GitOpInput):
+    """Operations Git deterministes — chacune est une autorisation explicite.
+    Aucune ne touche la copie personnelle du developpeur."""
+    if operation not in ("commit", "push", "create-pr"):
+        raise HTTPException(400, "operation doit etre commit|push|create-pr")
+    conn = db()
+    result = impl_mod.git_operation(conn, impl_id, operation, inp.message)
+    conn.close()
+    if not result.get("ok") and not result.get("gh_missing"):
+        raise HTTPException(400, result.get("error", "echec operation"))
+    return result
+
+
+class ProductionInput(BaseModel):
+    deployed_at: str | None = None
+
+
+@app.post("/api/implementations/{impl_id}/confirm-production")
+def confirm_production(impl_id: int, inp: ProductionInput):
+    """Confirmation humaine de mise en production — un push n'est JAMAIS une preuve."""
+    conn = db()
+    result = impl_mod.confirm_production(conn, impl_id, inp.deployed_at)
+    conn.close()
+    if not result["ok"]:
+        raise HTTPException(400, result["error"])
+    return result
+
+
+class RevisionInput(BaseModel):
+    feedback: str
+
+
+@app.post("/api/recommendations/{rec_id}/request-revision")
+def request_revision(rec_id: int, inp: RevisionInput):
+    """Demande de revision — repasse la recommandation en correction demandee,
+    avec le feedback conserve pour la prochaine mission."""
+    if len(inp.feedback.strip()) < 5:
+        raise HTTPException(400, "feedback requis (5 caracteres min)")
+    from engine.db import set_lifecycle
+    conn = db()
+    try:
+        set_lifecycle(conn, rec_id, "correction_demandee", "revision",
+                      evidence=f"revision demandee : {inp.feedback.strip()}", actor="utilisateur")
+    except (KeyError, ValueError) as exc:
+        conn.close()
+        raise HTTPException(404, str(exc))
+    conn.close()
+    return {"ok": True, "note": "feedback enregistre — relancez la mise en oeuvre pour correction"}
 
 
 class ValidationInput(BaseModel):
@@ -558,6 +861,14 @@ def validate_recommendation(rec_id: int, inp: ValidationInput):
            WHERE id=?""",
         (inp.decision, stamp, inp.actor, rec_id))
     conn.commit()
+    # synchronisation cycle de vie — chaque validation est un evenement trace
+    if cur.rowcount:
+        from engine.db import set_lifecycle
+        lc = {'approved': 'approuvee', 'rejected': 'rejetee', 'pending': 'en_attente',
+              'published': 'production_confirmee'}.get(inp.decision)
+        if lc:
+            ev = 'date de deploiement declaree: ' + inp.deployed_at if inp.deployed_at else None
+            set_lifecycle(conn, rec_id, lc, 'validation', evidence=ev, actor=inp.actor)
     if cur.rowcount == 0:
         conn.close()
         raise HTTPException(404, "recommandation inconnue")

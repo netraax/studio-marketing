@@ -7,6 +7,23 @@
   "language": "fr",
   "active": true,
   "created_at": "2026-11-30",
+  "source": {
+    "local_path": "C:\\Users\\Dils\\Desktop\\Vintalyze_New",
+    "github_repo": "https://github.com/netraax/Vintalyze.git",
+    "main_branch": "master",
+    "deploy_system": "vercel",
+    "deploy_note": "vercel.json present a la racine du projet — push/merge sur la branche surveillee peut declencher un deploiement automatique",
+    "frontend_dir": "front",
+    "framework": "nuxt-vue"
+  },
+  "business": {
+    "competitors": ["Vintra", "VintManager", "Trendresell", "DressKare"],
+    "objectives": [
+      "generer des inscriptions qualifiees via le trafic organique",
+      "capter les requetes commerciales outil/crm/dashboard vinted",
+      "construire l'autorite informationnelle vendre-sur-vinted"
+    ]
+  },
   "seo": {
     "target_intents": ["commercial", "transactional", "informational"],
     "excluded_paths": ["/app/", "/api/"],

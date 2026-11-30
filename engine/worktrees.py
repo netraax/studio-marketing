@@ -1,0 +1,113 @@
+"""Gestion des worktrees Git pour l'isolation des missions SEO.
+
+REGLE ABSOLUE : le working tree personnel de l'utilisateur (ex: Vintalyze_New)
+n'est JAMAIS touche par les missions du studio. Chaque implementation travaille
+dans un worktree separe (git worktree add) base sur la branche principale,
+avec une branche seo/<id>-<slug> dediee. Aucune modification personnelle n'est
+jamais supprimee, reinitialisee ou commitee par le studio.
+
+Les worktrees sont crees dans <repo>/.seo-worktrees/ — a l'interieur du depot
+pour rester sur le meme volume, mais ignores si .gitignore les couvre (sinon
+signale honnetement).
+"""
+from __future__ import annotations
+
+import re
+import subprocess
+from pathlib import Path
+
+
+def git(repo: Path, args: list[str], timeout: int = 60) -> dict:
+    try:
+        proc = subprocess.run(
+            ["git"] + args, capture_output=True, text=True, timeout=timeout,
+            cwd=str(repo), encoding="utf-8", errors="replace",
+        )
+        return {"ok": proc.returncode == 0, "stdout": (proc.stdout or "").strip(),
+                "stderr": (proc.stderr or "").strip()}
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return {"ok": False, "stdout": "", "stderr": str(exc)}
+
+
+def slugify(text: str, maxlen: int = 30) -> str:
+    import unicodedata
+    text = unicodedata.normalize("NFD", text.lower())
+    text = "".join(c for c in text if unicodedata.category(c) != "Mn")
+    slug = re.sub(r"[^a-z0-9]+", "-", text).strip("-")
+    return slug[:maxlen].strip("-") or "action"
+
+
+def create_seo_worktree(repo_path: str, impl_id: int, title: str,
+                        base_branch: str = "master") -> dict:
+    """Cree un worktree isole + branche seo dediee. Ne touche JAMAIS le working
+    tree personnel — git worktree add opere en dehors."""
+    repo = Path(repo_path)
+    if not (repo / ".git").exists():
+        return {"ok": False, "error": "pas un depot git"}
+
+    slug = slugify(title)
+    branch = f"seo/impl-{impl_id}-{slug}"
+    wt_dir = repo / ".seo-worktrees" / f"impl-{impl_id}"
+
+    if wt_dir.exists():
+        return {"ok": False, "error": f"le worktree existe deja: {wt_dir}"}
+
+    # rafraichir la reference distante — lecture seule, aucune ecriture sur le working tree
+    git(repo, ["fetch", "origin", base_branch], timeout=120)
+
+    base = f"origin/{base_branch}"
+    check = git(repo, ["rev-parse", "--verify", base])
+    if not check["ok"]:
+        base = base_branch  # repli sur la branche locale si pas de distante
+        check = git(repo, ["rev-parse", "--verify", base])
+        if not check["ok"]:
+            return {"ok": False, "error": f"branche de base introuvable: {base_branch}"}
+
+    res = git(repo, ["worktree", "add", str(wt_dir), "-b", branch, base], timeout=120)
+    if not res["ok"]:
+        return {"ok": False, "error": f"echec worktree add: {res['stderr'][:300]}"}
+
+    # verifier que .seo-worktrees est ignore — sinon le signaler honnetement
+    ign = git(repo, ["check-ignore", ".seo-worktrees"])
+    ignored = ign["ok"]
+
+    return {
+        "ok": True, "worktree_path": str(wt_dir), "branch": branch, "base": base,
+        "gitignore_covered": ignored,
+        "note": None if ignored else ".seo-worktrees n'est pas dans .gitignore — invisible dans le working tree personnel uniquement si ignore",
+    }
+
+
+def worktree_status(wt_path: str) -> dict:
+    """Etat reel d'un worktree : branche, modifications, diff stat — lecture seule."""
+    wt = Path(wt_path)
+    if not wt.exists():
+        return {"ok": False, "error": "worktree introuvable"}
+    branch = git(wt, ["branch", "--show-current"])
+    status = git(wt, ["status", "--porcelain"])
+    files = [l.strip() for l in status["stdout"].splitlines() if l.strip()] if status["ok"] else []
+    diffstat = git(wt, ["diff", "--stat", "HEAD"])
+    log = git(wt, ["log", "--oneline", "-5"])
+    return {
+        "ok": True, "branch": branch["stdout"], "modified_files": files,
+        "diff_stat": diffstat["stdout"], "recent_commits": log["stdout"].splitlines(),
+        "uncommitted_count": len(files),
+    }
+
+
+def worktree_diff(wt_path: str, max_chars: int = 30000) -> dict:
+    """Diff complet des modifications non commitees + diff vs branche de base."""
+    wt = Path(wt_path)
+    if not wt.exists():
+        return {"ok": False, "error": "worktree introuvable"}
+    d = git(wt, ["diff", "HEAD"], timeout=30)
+    text = d["stdout"] or ""
+    return {"ok": True, "diff": text[:max_chars], "truncated": len(text) > max_chars}
+
+
+def remove_worktree(repo_path: str, wt_path: str) -> dict:
+    """Supprime un worktree proprement — UNIQUEMENT apres validation explicite
+    (merge effectue ou abandon confirmé). Jamais automatique."""
+    repo = Path(repo_path)
+    res = git(repo, ["worktree", "remove", wt_path, "--force"], timeout=60)
+    return {"ok": res["ok"], "error": res["stderr"][:300] if not res["ok"] else None}

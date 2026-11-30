@@ -10,6 +10,7 @@ import Validations from './pages/Validations'
 import Articles from './pages/Articles'
 import Pilotage from './pages/Pilotage'
 import Guide from './pages/Guide'
+import Settings from './pages/Settings'
 
 const NAV = [
   ['overview', 'Vue d\'ensemble'],
@@ -58,6 +59,7 @@ export default function App() {
     articles: <Articles {...props} />,
     pilotage: <Pilotage {...props} />,
     guide: <Guide />,
+    settings: <Settings {...props} />,
   }
 
   return (
