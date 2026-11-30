@@ -1,0 +1,55 @@
+{
+  "project_id": "vintalyze",
+  "mission_id": "vintalyze-20261130T141621Z-398f29d3",
+  "step": "gsc_collect",
+  "status": "completed",
+  "data_nature": "fixture",
+  "results": {
+    "rows_count": 14,
+    "totals": {
+      "clicks": 41,
+      "impressions": 3120,
+      "ctr": 1.31,
+      "position": 24.7
+    },
+    "period": {
+      "days": 28,
+      "start": "2026-11-02",
+      "end": "2026-11-27"
+    },
+    "credential_tier": -1,
+    "rows_inserted_db": 14,
+    "cannibalization": [
+      {
+        "query": "vendre sur vinted conseils",
+        "pages": [
+          {
+            "page": "https://www.vintalyze.fr/faq",
+            "clicks": 2,
+            "impressions": 340,
+            "position": 16.2
+          },
+          {
+            "page": "https://www.vintalyze.fr/",
+            "clicks": 1,
+            "impressions": 210,
+            "position": 19.4
+          }
+        ],
+        "page_count": 2,
+        "total_impressions": 550
+      }
+    ]
+  },
+  "evidence": [],
+  "errors": [],
+  "warnings": [
+    "credentials Google absents (tier -1) — pas de donnee reelle GSC",
+    "FIXTURE — donnees de test, NE PAS utiliser pour des decisions reelles"
+  ],
+  "next_action": "",
+  "data_source": "",
+  "timestamp": "2026-11-30T14:16:21.891020+00:00",
+  "schema_version": "1.0",
+  "step_id": "ede69c4473e8"
+}

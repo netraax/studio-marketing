@@ -1,0 +1,21 @@
+{
+  "_comment": "FIXTURE — donnees de test inventees pour le developpement. NE JAMAIS presenter comme reelles. Structure conforme a la sortie gsc_query.py (rows avec keys [query, page]).",
+  "period": {"start": "2026-11-02", "end": "2026-11-27", "days": 28},
+  "totals": {"clicks": 41, "impressions": 3120, "ctr": 1.31, "position": 24.7},
+  "rows": [
+    {"keys": ["vintalyze", "https://www.vintalyze.fr/"], "clicks": 12, "impressions": 180, "ctr": 6.67, "position": 1.8},
+    {"keys": ["outil vendeur vinted", "https://www.vintalyze.fr/"], "clicks": 3, "impressions": 240, "ctr": 1.25, "position": 8.4},
+    {"keys": ["statistiques vinted", "https://www.vintalyze.fr/features"], "clicks": 2, "impressions": 310, "ctr": 0.65, "position": 12.3},
+    {"keys": ["analyse boutique vinted", "https://www.vintalyze.fr/features"], "clicks": 4, "impressions": 150, "ctr": 2.67, "position": 6.1},
+    {"keys": ["comment vendre plus sur vinted", "https://www.vintalyze.fr/"], "clicks": 1, "impressions": 420, "ctr": 0.24, "position": 15.6},
+    {"keys": ["trouver niche vinted", "https://www.vintalyze.fr/features"], "clicks": 5, "impressions": 95, "ctr": 5.26, "position": 4.2},
+    {"keys": ["gestion stock vinted", "https://www.vintalyze.fr/"], "clicks": 0, "impressions": 260, "ctr": 0.0, "position": 18.9},
+    {"keys": ["meilleur outil vinted", "https://www.vintalyze.fr/"], "clicks": 2, "impressions": 140, "ctr": 1.43, "position": 11.4},
+    {"keys": ["vintalyze avis", "https://www.vintalyze.fr/about"], "clicks": 3, "impressions": 60, "ctr": 5.0, "position": 3.1},
+    {"keys": ["suivi commandes vinted", "https://www.vintalyze.fr/features"], "clicks": 1, "impressions": 180, "ctr": 0.56, "position": 13.8},
+    {"keys": ["vendre sur vinted conseils", "https://www.vintalyze.fr/faq"], "clicks": 2, "impressions": 340, "ctr": 0.59, "position": 16.2},
+    {"keys": ["vendre sur vinted conseils", "https://www.vintalyze.fr/"], "clicks": 1, "impressions": 210, "ctr": 0.48, "position": 19.4},
+    {"keys": ["synchronisation vinted leboncoin", "https://www.vintalyze.fr/features"], "clicks": 4, "impressions": 85, "ctr": 4.71, "position": 5.3},
+    {"keys": ["prix vintalyze", "https://www.vintalyze.fr/"], "clicks": 1, "impressions": 45, "ctr": 2.22, "position": 7.7}
+  ]
+}

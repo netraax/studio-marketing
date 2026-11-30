@@ -67,3 +67,51 @@ AUCUNE. Aucune donnée simulée n'a été produite ni présentée comme réelle.
 
 **Phase 2** : construire `engine/` (db, contrats, missions) + connecteur GSC testé avec fixtures
 marquées + skill seo-cycle orchestrant le cycle complet en mode dégradé.
+
+---
+
+## PHASE 2 — Moteur SEO (2026-11-30) — EN COURS, noyau fonctionnel
+
+### Réalisé et testé
+
+- **Contrats** (`engine/contracts.py`) : StepEnvelope avec invariant métier — une étape
+  avec erreurs ne peut pas porter le statut `completed` (validation à la construction).
+  Distinction obligatoire real/fixture/simulated/missing/error/derived.
+- **Persistance SQLite** (`engine/db.py`) : 16 tables (projects, keywords, pages,
+  gsc_stats avec dimensions, missions, mission_steps, audits, issues, opportunities,
+  recommendations, articles, measurements, errors, costs). Migrations versionnées.
+  Prévention doublons par contraintes UNIQUE. Isolation multi-projets par project_id.
+  Testé : schema version 1 appliqué.
+- **Connecteur GSC** (`engine/gsc.py`) : détection tier credentials AVANT tout appel
+  (vérifié : tier -1 actuellement, aucune prétention de connexion). Retry/backoff sur
+  erreurs transitoires (429/5xx). Mode fixture explicite jamais mélangé aux données
+  réelles (data_nature dans la clé unique). Détection cannibalisation (recette mcp-gsc).
+- **Scoring opportunités** (`engine/opportunities.py`) : méthodologie documentée —
+  45% demande normalisée + 30% atteignabilité + 25% gap CTR (répondéré car GA4 absent,
+  documenté). CTR de référence par position explicite comme heuristique. Jamais de
+  prédiction présentée comme certitude.
+- **Orchestrateur** (`engine/missions.py`) : cycle complet avec états par étape,
+  enveloppes persistées en base ET en fichiers, reprise sans doublon (INSERT OR contraintes).
+
+### Preuve de chaînage de bout en bout (mode fixture marqué)
+
+Mission `vintalyze-20261130T141621Z-398f29d3` — statut global `partial` (honnête) :
+- init: completed (tier -1 détecté, mode dégradé annoncé)
+- gsc_collect: completed — 14 lignes fixture MARQUÉES insérées en base
+- audit: completed — 18 findings réels repris des artefacts seo-audit
+- opportunities: completed — 13 opportunités scorées, cannibalisation détectée
+  ("vendre sur vinted conseils" partagé entre /faq et /)
+- competitors/actions: blocked — correctement non maquillées en succès
+
+### Skills créés
+
+- `seo-cycle` : skill maître — orchestration complète ANALYSER→AGIR→MESURER
+- `seo-gsc` : consultation GSC lecture seule avec règles d'interprétation
+- `seo-report` : rapport structuré avec statuts honnêtes
+
+### Reste à faire (phase 2 non clôturée)
+
+- Test du chaînage complet piloté par /seo-cycle dans Devin (jugement agent : SERP
+  concurrentielle, préparation actions, contrôle qualité)
+- Données GSC réelles (bloqué : credentials — voir docs/BLOCKERS.md)
+- Sous-skills éditoriaux (brief, article, linking interne) — phase 3

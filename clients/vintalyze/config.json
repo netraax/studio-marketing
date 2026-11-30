@@ -1,0 +1,21 @@
+{
+  "project_id": "vintalyze",
+  "name": "Vintalyze",
+  "site_url": "https://www.vintalyze.fr",
+  "gsc_property": "sc-domain:vintalyze.fr",
+  "market": "fr-FR",
+  "language": "fr",
+  "active": true,
+  "created_at": "2026-11-30",
+  "seo": {
+    "target_intents": ["commercial", "transactional", "informational"],
+    "excluded_paths": ["/app/", "/api/"],
+    "audit_sample_size": 15,
+    "crawl_delay_seconds": 1.2
+  },
+  "constraints": {
+    "gsc_scope": "readonly",
+    "publication": "manual_validation_required",
+    "paid_apis": "forbidden_without_authorization"
+  }
+}

@@ -1,0 +1,221 @@
+{
+  "project_id": "vintalyze",
+  "mission_id": "vintalyze-20261130T141621Z-398f29d3",
+  "step": "opportunities",
+  "status": "completed",
+  "data_nature": "fixture",
+  "results": {
+    "count": 13,
+    "top": [
+      {
+        "query": "outil vendeur vinted",
+        "page_url": "https://www.vintalyze.fr/",
+        "position": 8.4,
+        "impressions": 240,
+        "clicks": 3,
+        "ctr_percent": 1.25,
+        "type": "ctr_gap",
+        "score_parts": {
+          "reachability": 0.773,
+          "ctr_gap_estime": 1.9,
+          "demande_log": 5.485,
+          "demande_norm": 0.908,
+          "ctr_gap_norm": 0.596
+        },
+        "note": "heuristique — pas une prediction ; ctr_reference est une approximation documentee",
+        "score": 78.9,
+        "confidence": "faible",
+        "data_nature": "fixture"
+      },
+      {
+        "query": "comment vendre plus sur vinted",
+        "page_url": "https://www.vintalyze.fr/",
+        "position": 15.6,
+        "impressions": 420,
+        "clicks": 1,
+        "ctr_percent": 0.24,
+        "type": "quick_win",
+        "score_parts": {
+          "reachability": 0.293,
+          "ctr_gap_estime": 3.19,
+          "demande_log": 6.043,
+          "demande_norm": 1.0,
+          "ctr_gap_norm": 1.0
+        },
+        "note": "heuristique — pas une prediction ; ctr_reference est une approximation documentee",
+        "score": 78.8,
+        "confidence": "faible",
+        "data_nature": "fixture"
+      },
+      {
+        "query": "vintalyze avis",
+        "page_url": "https://www.vintalyze.fr/about",
+        "position": 3.1,
+        "impressions": 60,
+        "clicks": 3,
+        "ctr_percent": 5.0,
+        "type": "ctr_gap",
+        "score_parts": {
+          "reachability": 1.0,
+          "ctr_gap_estime": 2.22,
+          "demande_log": 4.111,
+          "demande_norm": 0.68,
+          "ctr_gap_norm": 0.696
+        },
+        "note": "heuristique — pas une prediction ; ctr_reference est une approximation documentee",
+        "score": 78.0,
+        "confidence": "faible",
+        "data_nature": "fixture"
+      },
+      {
+        "query": "analyse boutique vinted",
+        "page_url": "https://www.vintalyze.fr/features",
+        "position": 6.1,
+        "impressions": 150,
+        "clicks": 4,
+        "ctr_percent": 2.67,
+        "type": "ctr_gap",
+        "score_parts": {
+          "reachability": 0.927,
+          "ctr_gap_estime": 1.14,
+          "demande_log": 5.017,
+          "demande_norm": 0.83,
+          "ctr_gap_norm": 0.357
+        },
+        "note": "heuristique — pas une prediction ; ctr_reference est une approximation documentee",
+        "score": 74.1,
+        "confidence": "faible",
+        "data_nature": "fixture"
+      },
+      {
+        "query": "trouver niche vinted",
+        "page_url": "https://www.vintalyze.fr/features",
+        "position": 4.2,
+        "impressions": 95,
+        "clicks": 5,
+        "ctr_percent": 5.26,
+        "type": "ctr_gap",
+        "score_parts": {
+          "reachability": 1.0,
+          "ctr_gap_estime": 0.42,
+          "demande_log": 4.564,
+          "demande_norm": 0.755,
+          "ctr_gap_norm": 0.132
+        },
+        "note": "heuristique — pas une prediction ; ctr_reference est une approximation documentee",
+        "score": 67.3,
+        "confidence": "faible",
+        "data_nature": "fixture"
+      },
+      {
+        "query": "statistiques vinted",
+        "page_url": "https://www.vintalyze.fr/features",
+        "position": 12.3,
+        "impressions": 310,
+        "clicks": 2,
+        "ctr_percent": 0.65,
+        "type": "quick_win",
+        "score_parts": {
+          "reachability": 0.513,
+          "ctr_gap_estime": 1.08,
+          "demande_log": 5.74,
+          "demande_norm": 0.95,
+          "ctr_gap_norm": 0.339
+        },
+        "note": "heuristique — pas une prediction ; ctr_reference est une approximation documentee",
+        "score": 66.6,
+        "confidence": "faible",
+        "data_nature": "fixture"
+      },
+      {
+        "query": "gestion stock vinted",
+        "page_url": "https://www.vintalyze.fr/",
+        "position": 18.9,
+        "impressions": 260,
+        "clicks": 0,
+        "ctr_percent": 0.0,
+        "type": "quick_win",
+        "score_parts": {
+          "reachability": 0.073,
+          "ctr_gap_estime": 2.6,
+          "demande_log": 5.565,
+          "demande_norm": 0.921,
+          "ctr_gap_norm": 0.815
+        },
+        "note": "heuristique — pas une prediction ; ctr_reference est une approximation documentee",
+        "score": 64.0,
+        "confidence": "faible",
+        "data_nature": "fixture"
+      },
+      {
+        "query": "synchronisation vinted leboncoin",
+        "page_url": "https://www.vintalyze.fr/features",
+        "position": 5.3,
+        "impressions": 85,
+        "clicks": 4,
+        "ctr_percent": 4.71,
+        "type": "quick_win",
+        "score_parts": {
+          "reachability": 0.98,
+          "ctr_gap_estime": 0.0,
+          "demande_log": 4.454,
+          "demande_norm": 0.737,
+          "ctr_gap_norm": 0.0
+        },
+        "note": "heuristique — pas une prediction ; ctr_reference est une approximation documentee",
+        "score": 62.6,
+        "confidence": "faible",
+        "data_nature": "fixture"
+      },
+      {
+        "query": "vendre sur vinted conseils",
+        "page_url": "https://www.vintalyze.fr/faq",
+        "position": 16.2,
+        "impressions": 340,
+        "clicks": 2,
+        "ctr_percent": 0.59,
+        "type": "quick_win",
+        "score_parts": {
+          "reachability": 0.253,
+          "ctr_gap_estime": 1.39,
+          "demande_log": 5.832,
+          "demande_norm": 0.965,
+          "ctr_gap_norm": 0.436
+        },
+        "note": "heuristique — pas une prediction ; ctr_reference est une approximation documentee",
+        "score": 61.9,
+        "confidence": "faible",
+        "data_nature": "fixture"
+      },
+      {
+        "query": "suivi commandes vinted",
+        "page_url": "https://www.vintalyze.fr/features",
+        "position": 13.8,
+        "impressions": 180,
+        "clicks": 1,
+        "ctr_percent": 0.56,
+        "type": "quick_win",
+        "score_parts": {
+          "reachability": 0.413,
+          "ctr_gap_estime": 0.79,
+          "demande_log": 5.198,
+          "demande_norm": 0.86,
+          "ctr_gap_norm": 0.248
+        },
+        "note": "heuristique — pas une prediction ; ctr_reference est une approximation documentee",
+        "score": 57.3,
+        "confidence": "faible",
+        "data_nature": "fixture"
+      }
+    ],
+    "methodology": "45% demande_norm + 30% atteignabilite + 25% ctr_gap_norm — voir engine/opportunities.py"
+  },
+  "evidence": [],
+  "errors": [],
+  "warnings": [],
+  "next_action": "",
+  "data_source": "",
+  "timestamp": "2026-11-30T14:16:22.092822+00:00",
+  "schema_version": "1.0",
+  "step_id": "b7e61c9ad8cd"
+}

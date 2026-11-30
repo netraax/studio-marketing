@@ -1,0 +1,24 @@
+{
+  "project_id": "vintalyze",
+  "mission_id": "vintalyze-20261130T141621Z-398f29d3",
+  "step": "init",
+  "status": "completed",
+  "data_nature": "real",
+  "results": {
+    "project": "vintalyze",
+    "site_url": "https://www.vintalyze.fr",
+    "credential_tier": -1,
+    "gsc_available": false,
+    "fixture_mode": true
+  },
+  "evidence": [],
+  "errors": [],
+  "warnings": [
+    "pas de credentials GSC — cycle en mode DEGRADE avec fixtures marquees"
+  ],
+  "next_action": "gsc_collect",
+  "data_source": "",
+  "timestamp": "2026-11-30T14:16:21.736776+00:00",
+  "schema_version": "1.0",
+  "step_id": "66a37d166f8d"
+}

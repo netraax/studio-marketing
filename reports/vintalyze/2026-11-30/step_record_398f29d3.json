@@ -1,0 +1,28 @@
+{
+  "project_id": "vintalyze",
+  "mission_id": "vintalyze-20261130T141621Z-398f29d3",
+  "step": "record",
+  "status": "completed",
+  "data_nature": "real",
+  "results": {
+    "steps_completed": [
+      "init",
+      "gsc_collect",
+      "audit",
+      "opportunities"
+    ],
+    "steps_blocked_or_error": [
+      "competitors",
+      "actions"
+    ],
+    "data_nature_gsc": "fixture"
+  },
+  "evidence": [],
+  "errors": [],
+  "warnings": [],
+  "next_action": "mesurer lors de la prochaine mission — comparer avec ce baseline",
+  "data_source": "",
+  "timestamp": "2026-11-30T14:16:22.106388+00:00",
+  "schema_version": "1.0",
+  "step_id": "fcd615efbd09"
+}

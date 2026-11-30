@@ -1,0 +1,320 @@
+"""Persistance SQLite du Marketing Studio — section 11 de la mission.
+
+Conventions :
+- isolation multi-projets : project_id sur toutes les tables métier
+- migrations versionnées dans MIGRATIONS (appliquées une fois, journalisées)
+- prevention des doublons par contraintes UNIQUE
+- aucune donnée supprimée par l'engine : historisation systematique
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+DB_PATH = ROOT / "storage" / "marketing-studio.db"
+
+SCHEMA_VERSION = 1
+
+MIGRATIONS = {
+    1: """
+    CREATE TABLE IF NOT EXISTS schema_migrations (
+        version INTEGER PRIMARY KEY,
+        applied_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS projects (
+        project_id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        site_url TEXT NOT NULL,
+        gsc_property TEXT,
+        market TEXT,
+        language TEXT DEFAULT 'fr',
+        config_json TEXT,
+        active INTEGER DEFAULT 1,
+        created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS keywords (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id TEXT NOT NULL REFERENCES projects(project_id),
+        query TEXT NOT NULL,
+        first_seen TEXT NOT NULL,
+        UNIQUE(project_id, query)
+    );
+
+    CREATE TABLE IF NOT EXISTS pages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id TEXT NOT NULL REFERENCES projects(project_id),
+        url TEXT NOT NULL,
+        first_seen TEXT NOT NULL,
+        UNIQUE(project_id, url)
+    );
+
+    -- Statistiques GSC historisees : une ligne par periode x combinaison de dimensions
+    CREATE TABLE IF NOT EXISTS gsc_stats (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id TEXT NOT NULL REFERENCES projects(project_id),
+        collected_at TEXT NOT NULL,
+        start_date TEXT NOT NULL,
+        end_date TEXT NOT NULL,
+        dimensions TEXT NOT NULL,        -- ex: "query,page" ou "" pour totaux site
+        dimension_keys TEXT NOT NULL,    -- ex: "vendre sur vinted|https://..." ou "_site_total"
+        clicks REAL,
+        impressions REAL,
+        ctr REAL,
+        position REAL,
+        data_nature TEXT NOT NULL,       -- real | fixture | missing | error
+        row_hash TEXT,
+        UNIQUE(project_id, start_date, end_date, dimensions, dimension_keys, data_nature)
+    );
+    CREATE INDEX IF NOT EXISTS idx_gsc_stats_lookup
+        ON gsc_stats(project_id, dimensions, end_date);
+
+    CREATE TABLE IF NOT EXISTS missions (
+        mission_id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL REFERENCES projects(project_id),
+        started_at TEXT NOT NULL,
+        ended_at TEXT,
+        status TEXT NOT NULL,            -- cf. StepStatus
+        trigger_source TEXT,             -- manual | dashboard | scheduled
+        notes TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS mission_steps (
+        step_id TEXT NOT NULL,
+        mission_id TEXT NOT NULL REFERENCES missions(mission_id),
+        project_id TEXT NOT NULL,
+        step TEXT NOT NULL,
+        status TEXT NOT NULL,
+        data_nature TEXT,
+        envelope_json TEXT NOT NULL,     -- StepEnvelope complet
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (mission_id, step)
+    );
+
+    CREATE TABLE IF NOT EXISTS audits (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id TEXT NOT NULL REFERENCES projects(project_id),
+        mission_id TEXT,
+        page_url TEXT NOT NULL,
+        audited_at TEXT NOT NULL,
+        summary_json TEXT NOT NULL,      -- facts + findings du script
+        report_path TEXT,
+        data_nature TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS issues (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id TEXT NOT NULL REFERENCES projects(project_id),
+        audit_id INTEGER REFERENCES audits(id),
+        finding_id TEXT NOT NULL,        -- ex: missing-canonical
+        severity TEXT NOT NULL,
+        page_url TEXT NOT NULL,
+        evidence TEXT,
+        status TEXT DEFAULT 'open',      -- open | fixed | wontfix | false_positive
+        first_seen TEXT NOT NULL,
+        UNIQUE(project_id, finding_id, page_url)
+    );
+
+    CREATE TABLE IF NOT EXISTS opportunities (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id TEXT NOT NULL REFERENCES projects(project_id),
+        mission_id TEXT,
+        detected_at TEXT NOT NULL,
+        query TEXT,
+        page_url TEXT,
+        intent TEXT,
+        type TEXT NOT NULL,              -- quick_win | declining | ctr_gap | cannibalization | content_gap | technical
+        score REAL,
+        impact_estimate TEXT,
+        effort_estimate TEXT,
+        confidence TEXT,
+        evidence_json TEXT,
+        status TEXT DEFAULT 'proposed',  -- proposed | accepted | rejected | in_progress | done | expired
+        UNIQUE(project_id, type, query, page_url)
+    );
+
+    CREATE TABLE IF NOT EXISTS recommendations (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id TEXT NOT NULL REFERENCES projects(project_id),
+        opportunity_id INTEGER REFERENCES opportunities(id),
+        mission_id TEXT,
+        created_at TEXT NOT NULL,
+        action_type TEXT NOT NULL,       -- edit_page | new_article | technical_fix | internal_linking | metadata
+        title TEXT NOT NULL,
+        detail TEXT,
+        priority TEXT,
+        validation_status TEXT DEFAULT 'pending',  -- pending | approved | rejected | published
+        validated_at TEXT,
+        validated_by TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS articles (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id TEXT NOT NULL REFERENCES projects(project_id),
+        created_at TEXT NOT NULL,
+        topic TEXT NOT NULL,
+        target_keyword TEXT,
+        intent TEXT,
+        status TEXT DEFAULT 'brief',     -- brief | draft | review | approved | published | rejected
+        brief_path TEXT,
+        draft_path TEXT,
+        final_url TEXT,                  -- renseigne SEULEMENT apres publication reelle
+        published_at TEXT,
+        UNIQUE(project_id, target_keyword)
+    );
+
+    CREATE TABLE IF NOT EXISTS measurements (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id TEXT NOT NULL REFERENCES projects(project_id),
+        recommendation_id INTEGER REFERENCES recommendations(id),
+        measured_at TEXT NOT NULL,
+        period_start TEXT NOT NULL,
+        period_end TEXT NOT NULL,
+        metric TEXT NOT NULL,            -- clicks | impressions | ctr | position
+        scope TEXT NOT NULL,             -- query/page concernee
+        value_before REAL,
+        value_after REAL,
+        data_nature TEXT NOT NULL,
+        note TEXT                        -- prudence attribution : saisonnalite, recul
+    );
+
+    CREATE TABLE IF NOT EXISTS errors (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id TEXT,
+        mission_id TEXT,
+        occurred_at TEXT NOT NULL,
+        step TEXT,
+        message TEXT NOT NULL,
+        detail TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS costs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id TEXT,
+        mission_id TEXT,
+        occurred_at TEXT NOT NULL,
+        provider TEXT NOT NULL,          -- google_api (gratuit) | dataforseo | devin | ...
+        operation TEXT,
+        cost_usd REAL DEFAULT 0.0,
+        note TEXT
+    );
+    """,
+}
+
+
+def connect(db_path: Path | None = None) -> sqlite3.Connection:
+    path = db_path or DB_PATH
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(path))
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    return conn
+
+
+def migrate(conn: sqlite3.Connection) -> int:
+    """Applique les migrations manquantes. Retourne la version finale."""
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS schema_migrations "
+        "(version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)"
+    )
+    row = conn.execute("SELECT MAX(version) AS v FROM schema_migrations").fetchone()
+    current = row["v"] or 0
+    for version in sorted(MIGRATIONS):
+        if version > current:
+            conn.executescript(MIGRATIONS[version])
+            conn.execute(
+                "INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)",
+                (version, datetime.now(timezone.utc).isoformat()),
+            )
+    conn.commit()
+    row = conn.execute("SELECT MAX(version) AS v FROM schema_migrations").fetchone()
+    return row["v"] or 0
+
+
+def upsert_project(conn: sqlite3.Connection, config: dict) -> None:
+    conn.execute(
+        """INSERT INTO projects (project_id, name, site_url, gsc_property, market, language, config_json, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(project_id) DO UPDATE SET
+             name=excluded.name, site_url=excluded.site_url,
+             gsc_property=excluded.gsc_property, config_json=excluded.config_json""",
+        (
+            config["project_id"], config["name"], config["site_url"],
+            config.get("gsc_property"), config.get("market"),
+            config.get("language", "fr"), json.dumps(config, ensure_ascii=False),
+            datetime.now(timezone.utc).isoformat(),
+        ),
+    )
+    conn.commit()
+
+
+def insert_step(conn: sqlite3.Connection, envelope_dict: dict) -> None:
+    conn.execute(
+        """INSERT INTO mission_steps (step_id, mission_id, project_id, step, status, data_nature, envelope_json, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(mission_id, step) DO UPDATE SET
+             status=excluded.status, data_nature=excluded.data_nature,
+             envelope_json=excluded.envelope_json, created_at=excluded.created_at""",
+        (
+            envelope_dict["step_id"], envelope_dict["mission_id"], envelope_dict["project_id"],
+            envelope_dict["step"], envelope_dict["status"], envelope_dict["data_nature"],
+            json.dumps(envelope_dict, ensure_ascii=False),
+            datetime.now(timezone.utc).isoformat(),
+        ),
+    )
+    conn.commit()
+
+
+def insert_gsc_rows(conn: sqlite3.Connection, project_id: str, collected_at: str,
+                    start_date: str, end_date: str, dimensions: str,
+                    rows: list[dict], data_nature: str) -> int:
+    """Insere des lignes de stats GSC. Idempotent via la contrainte UNIQUE.
+
+    data_nature doit etre 'real' ou 'fixture' — jamais confondus grace a la cle unique.
+    """
+    import hashlib
+    count = 0
+    for row in rows:
+        keys = row.get("keys") or []
+        dim_keys = "|".join(keys) if keys else "_site_total"
+        row_hash = hashlib.sha256(
+            f"{project_id}{start_date}{end_date}{dimensions}{dim_keys}".encode()
+        ).hexdigest()[:16]
+        try:
+            conn.execute(
+                """INSERT INTO gsc_stats
+                   (project_id, collected_at, start_date, end_date, dimensions, dimension_keys,
+                    clicks, impressions, ctr, position, data_nature, row_hash)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (project_id, collected_at, start_date, end_date, dimensions, dim_keys,
+                 row.get("clicks"), row.get("impressions"), row.get("ctr"), row.get("position"),
+                 data_nature, row_hash),
+            )
+            count += 1
+        except sqlite3.IntegrityError:
+            pass  # doublon — deja collecte, ne pas re-inserer (reprise sans doublon)
+    conn.commit()
+    return count
+
+
+def get_connection(db_path: Path | None = None) -> sqlite3.Connection:
+    conn = connect(db_path)
+    migrate(conn)
+    return conn
+
+
+if __name__ == "__main__":
+    conn = get_connection()
+    version = conn.execute("SELECT MAX(version) AS v FROM schema_migrations").fetchone()["v"]
+    tables = [r["name"] for r in conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")]
+    print(f"schema version: {version}")
+    print(f"tables ({len(tables)}): {', '.join(tables)}")
+    conn.close()
+    sys.exit(0)
