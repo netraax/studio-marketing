@@ -263,3 +263,12 @@ Note runtime : le correctif n'est actif qu'après redémarrage du backend (le pr
 ### Avis UX propriétaire sur l'aperçu Publicité (2026-12-01)
 
 Retour du propriétaire après essai du parcours complet en mode dev : **positif — « très bien, simple et ludique »**. La demande de la roadmap (recueillir l'avis sur la simplicité avant de développer plus) est satisfaite. Les étapes suivantes du module Ads restent conditionnées aux gates P0 (isolation OS, autorité humaine) avant toute connexion ; le développement UX peut continuer sur cette validation (contrats serveur, persistance, intégration Keyword Planner/opportunités — sans activation).
+
+### Phase 2 Ads — conversion des exports réels de l'interface Google Ads (2026-12-01)
+
+- Nouveau module `engine/ads/ui_export.py` : convertit un export CSV réel de l'interface web Google Ads (FR ou EN) vers la projection stricte, puis `normalize_report` reste le validateur final (défense en profondeur).
+- Gère : lignes de titre, ligne Total, noms de colonnes localisés, coûts en unités monétaires convertis en micros exacts (Decimal), dates jj/mm/aaaa FR → ISO, délimiteurs `;` (FR) / `,` (EN).
+- Philosophie inchangée — rejet plutôt que devinette : symboles monétaires, séparateurs de milliers, décimales incohérentes, canaux non-Search, unicode homoglyphe, UTF-16, largeurs incohérentes, locale non déclarée ou non supportée. 27 tests de robustesse incluant entrées hostiles.
+- Limite honnête documentée dans les tests : une inversion jour/mois avec jour ≤ 12 est indétectable syntaxiquement ; la protection réelle est la fenêtre déclarée dans normalize_report qui rejette la date inversée.
+- **Chemin utilisateur pour exporter** : interface Google Ads web → rapport Campagnes avec segment Date (jour) → ajouter la colonne **ID de campagne** (non incluse par défaut) + type de campagne, devise, impressions, clics, coût, conversions → Télécharger au format CSV (pas Excel) → déclarer la locale fr ou en à l'import. Le mapping est fixture-verified contre la documentation, PAS live-verified contre un export réel de compte : première utilisation réelle = validation du mapping, toute variante inconnue doit être ajoutée explicitement.
+- Aucune persistance, aucune connexion, aucune activation — inchangé.
