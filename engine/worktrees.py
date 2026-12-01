@@ -13,20 +13,20 @@ signale honnetement).
 from __future__ import annotations
 
 import re
-import subprocess
 from pathlib import Path
+
+from engine.git_auth import AUTH_HINT, git_env, run_isolated
 
 
 def git(repo: Path, args: list[str], timeout: int = 60) -> dict:
-    try:
-        proc = subprocess.run(
-            ["git"] + args, capture_output=True, text=True, timeout=timeout,
-            cwd=str(repo), encoding="utf-8", errors="replace",
-        )
-        return {"ok": proc.returncode == 0, "stdout": (proc.stdout or "").strip(),
-                "stderr": (proc.stderr or "").strip()}
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        return {"ok": False, "stdout": "", "stderr": str(exc)}
+    """Operation git du studio — non-interactive et insensible au blocage par
+    petits-fils (popups GCM). Le token stocke est injecte via http.extraheader,
+    le credential helper est desactive : aucune popup GUI ne peut apparaitre,
+    et le timeout s'applique reellement."""
+    res = run_isolated(["git"] + args, timeout=timeout, cwd=str(repo), env=git_env())
+    if not res["ok"] and ("could not read" in res["stderr"] or "Authentication failed" in res["stderr"]):
+        res["stderr"] = res["stderr"] + " — " + AUTH_HINT
+    return res
 
 
 def slugify(text: str, maxlen: int = 30) -> str:

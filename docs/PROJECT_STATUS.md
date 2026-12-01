@@ -235,3 +235,18 @@ Validation live réalisée ensuite avec autorisation utilisateur : projet Google
 Après fusion dans `main`, rebuild frontend et redémarrage du studio, la première collecte réelle dans la base active a été lancée avec autorisation explicite via `POST /api/projects/vintalyze/keyword-discovery` : `status=completed`, 5 idées reçues, 2 candidats créés. La base active contient maintenant `logiciel gestion vinted` et `étude de marché vinted` avec volume mensuel estimé 10, statut `proposed`, score interne 0 signifiant non évalué.
 
 État réel : fonctionnalité fusionnée et active dans le studio local. Aucune campagne, aucun budget et aucune dépense publicitaire n'ont été créés. Les volumes restent des estimations Google Ads, distinctes des preuves GSC.
+
+## Correctif authentification Git non-interactive (2026-12-01)
+
+Incident réel : au lancement de l'implémentation #3, une avalanche de fenêtres Git Credential Manager et un blocage de 25 minutes à l'étape `creation_worktree`.
+
+Diagnostic : deux comptes GitHub stockés dans le gestionnaire d'identifiants Windows (`netraax` et un reste `x-access-token`) — GCM affichait le sélecteur de compte pour les opérations concurrentes. De plus, la popup (petit-fils de git) héritait les pipes stdout/stderr : `subprocess.run` ne revenait jamais malgré le timeout.
+
+Correctifs appliqués :
+
+- Entrée obsolète `git:https://x-access-token@github.com` supprimée du gestionnaire Windows (accord utilisateur) — `git credential fill` redevient silencieux (0,2 s mesuré).
+- Nouveau module `engine/git_auth.py` : sorties subprocess vers fichiers temporaires au lieu de pipes (timeout réel même si une popup orpheline survit), récupération du token unique et en cache (single-flight), injection via `http.https://github.com.extraheader` en variables `GIT_CONFIG_*` avec credential helper désactivé — git n'invoque plus jamais GCM pour les opérations du studio, échec rapide et explicite sinon.
+- `engine/worktrees.py` et `engine/github_sync.py` adaptés. Le token ne transite ni en ligne de commande ni dans les logs.
+- Vérifications : compilation OK, suite unitaire 49/49 sur copie SQLite, `ls-remote`/`fetch`/`rev-parse` réels en moins de 1,1 s chacun, silencieux.
+
+Note runtime : le correctif n'est actif qu'après redémarrage du backend (le processus uvicorn ne recharge pas les modules à chaud). En parallèle, la mission d'implémentation #3 (`logiciel gestion vinted`, édition page d'accueil) s'est terminée avec 492 événements et sans erreur — diff en attente de relecture humaine dans Validations.

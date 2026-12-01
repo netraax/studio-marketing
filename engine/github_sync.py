@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import json
 import os
-import subprocess
 import urllib.request
 import urllib.error
 
@@ -16,19 +15,11 @@ API = "https://api.github.com"
 
 
 def get_token() -> str | None:
-    tok = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
-    if tok:
-        return tok.strip()
-    try:
-        p = subprocess.run(["git", "credential", "fill"],
-                           input="protocol=https\nhost=github.com\n\n",
-                           capture_output=True, text=True, timeout=10)
-        for line in p.stdout.splitlines():
-            if line.startswith("password="):
-                return line[len("password="):].strip()
-    except Exception:
-        pass
-    return None
+    """Delegation a git_auth : single-flight, cache memoire, insensible au
+    blocage par petits-fils — l'ancienne version avec capture_output pouvait
+    rester figee indefiniment si GCM ouvrait une popup."""
+    from engine.git_auth import get_stored_token
+    return get_stored_token()
 
 
 def _req(method: str, path: str, data: dict | None = None, token: str | None = None) -> tuple[int, dict | list]:
