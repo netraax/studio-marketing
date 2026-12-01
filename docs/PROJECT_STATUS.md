@@ -221,7 +221,7 @@ Mission refresh_gsc lancée depuis l'API dashboard. Preuves :
 
 ## Keyword Planner — branche feature/keyword-planner-discovery (2026-12-01)
 
-Recette hors connexion avancée dans un worktree séparé, sans fusion et sans modification de la base active.
+Recette hors connexion avancée dans un worktree séparé, puis branche fusionnée dans `main` après validation utilisateur. La base active n'a pas été modifiée par les tests.
 
 - Dépendance optionnelle épinglée : `google-ads==35.1.0`.
 - Validations renforcées côté adaptateur Google Ads et conservation de l'historique de preuves lors d'un changement de marché/langue.
@@ -232,4 +232,4 @@ Recette hors connexion avancée dans un worktree séparé, sans fusion et sans m
 
 Validation live réalisée ensuite avec autorisation utilisateur : projet Google Cloud dédié, accès API Basic obtenu, branding OAuth validé et publié, service account ajouté à Google Ads en lecture seulement, configuration locale hors du dépôt. Deux appels réels `discover vintalyze` ont réussi : 5 idées reçues, 2 candidats créés puis 0 création et 2 mises à jour au second appel, sans duplication. Les candidats réels (`logiciel gestion vinted`, `étude de marché vinted`, volume estimé 10) sont uniquement dans la copie de validation; la base active contient toujours 0 ligne `keyword_discovery`.
 
-État réel : connexion Google Ads validée en lecture seule sur copie. Ne pas fusionner sans validation humaine explicite; aucune campagne, aucun budget et aucune dépense publicitaire n'ont été créés.
+État réel : connexion Google Ads validée en lecture seule sur copie, puis code fusionné dans `main` (`c36d805`). Aucune campagne, aucun budget et aucune dépense publicitaire n'ont été créés. Pour utiliser la fonctionnalité dans le studio actif, redémarrer le backend afin qu'il charge le nouveau code et la variable d'environnement; la première collecte dans la base active reste à autoriser explicitement.
