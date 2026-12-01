@@ -1,0 +1,25 @@
+.ads-preview { max-width: 1100px; margin: 0 auto; }
+.ads-header { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
+.ads-eyebrow { color: var(--muted, #a5a5b5); font-size: .8rem; margin: 0 0 8px; }
+.ads-status { border: 1px solid #755e32; color: #eac783; border-radius: 6px; padding: 6px 10px; font-size: .8rem; }
+.ads-notice { border-left: 3px solid #eac783; background: #23211e; color: #f1dfb9; padding: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.ads-panel { border: 1px solid var(--border, #343440); background: var(--card, #191922); border-radius: 10px; padding: 20px; margin-bottom: 16px; min-width: 0; }
+.ads-kpis { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; }
+.ads-kpi { font-size: 2rem; }
+.ads-hero { border-color: #625493; }
+.ads-workspace { display: grid; grid-template-columns: minmax(145px, 220px) minmax(0, 1fr); gap: 16px; }
+.ads-steps { list-style: none; margin: 0; padding: 0; }
+.ads-steps li { border: 1px solid var(--border, #343440); padding: 10px; border-radius: 6px; margin-bottom: 6px; display: flex; flex-direction: column; gap: 4px; }
+.ads-steps li[aria-current=step] { border-color: #a78bfa; }
+.ads-steps small { color: var(--muted, #a5a5b5); }
+.ads-field { display: flex; flex-direction: column; gap: 6px; margin: 16px 0; font-weight: 500; }
+.ads-field input, .ads-field select, .ads-field textarea { box-sizing: border-box; width: 100%; color: inherit; background: var(--bg, #14141c); border: 1px solid var(--border, #343440); padding: 10px; border-radius: 6px; font: inherit; }
+.ads-field textarea { resize: vertical; }
+.ads-keywords { display: flex; flex-wrap: wrap; gap: 6px; max-height: 200px; overflow: auto; }
+.ads-keywords button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.ads-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
+.ads-summary { display: grid; grid-template-columns: minmax(90px, 1fr) minmax(0, 2fr); gap: 10px; }
+.ads-summary dd { margin: 0; overflow-wrap: anywhere; }
+.ads-error { color: #f4a5a5; }
+.ads-preview :focus-visible { outline: 2px solid #bba5ff; outline-offset: 3px; }
+@media (max-width: 760px) { .ads-workspace, .ads-kpis { grid-template-columns: minmax(0,1fr); } .ads-steps { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; } .ads-panel { padding: 14px; } }
