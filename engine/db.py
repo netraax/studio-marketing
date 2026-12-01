@@ -336,6 +336,57 @@ MIGRATIONS = {
     );
     """,
 
+    8: """
+    -- Ads V1: offline only, no credentials, external campaign IDs or write capability.
+    CREATE TABLE IF NOT EXISTS ads_project_policy (
+        project_id TEXT PRIMARY KEY REFERENCES projects(project_id),
+        enabled INTEGER NOT NULL DEFAULT 0 CHECK(enabled IN (0,1)),
+        ceiling_minor INTEGER NOT NULL CHECK(ceiling_minor BETWEEN 1 AND 100000000)
+    );
+    CREATE TABLE IF NOT EXISTS ads_campaigns (
+        project_id TEXT NOT NULL REFERENCES projects(project_id),
+        campaign_id TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY(project_id,campaign_id)
+    );
+    CREATE TABLE IF NOT EXISTS ads_campaign_versions (
+        project_id TEXT NOT NULL,
+        campaign_id TEXT NOT NULL,
+        version INTEGER NOT NULL CHECK(version >= 1),
+        digest TEXT NOT NULL CHECK(length(digest)=64),
+        payload_json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY(project_id,campaign_id,version),
+        UNIQUE(project_id,campaign_id,version,digest),
+        FOREIGN KEY(project_id,campaign_id) REFERENCES ads_campaigns(project_id,campaign_id)
+    );
+    CREATE TABLE IF NOT EXISTS ads_review_events (
+        project_id TEXT NOT NULL,
+        campaign_id TEXT NOT NULL,
+        version INTEGER NOT NULL,
+        digest TEXT NOT NULL,
+        decision TEXT NOT NULL CHECK(decision IN ('reviewed_local','rejected','revision_requested')),
+        reviewer TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY(project_id,campaign_id,version),
+        FOREIGN KEY(project_id,campaign_id,version,digest)
+            REFERENCES ads_campaign_versions(project_id,campaign_id,version,digest)
+    );
+    CREATE TRIGGER IF NOT EXISTS ads_versions_immutable_update
+        BEFORE UPDATE ON ads_campaign_versions BEGIN
+        SELECT RAISE(ABORT,'Ads version immutable'); END;
+    CREATE TRIGGER IF NOT EXISTS ads_versions_immutable_delete
+        BEFORE DELETE ON ads_campaign_versions BEGIN
+        SELECT RAISE(ABORT,'Ads version immutable'); END;
+    CREATE TRIGGER IF NOT EXISTS ads_reviews_immutable_update
+        BEFORE UPDATE ON ads_review_events BEGIN
+        SELECT RAISE(ABORT,'Ads review immutable'); END;
+    CREATE TRIGGER IF NOT EXISTS ads_reviews_immutable_delete
+        BEFORE DELETE ON ads_review_events BEGIN
+        SELECT RAISE(ABORT,'Ads review immutable'); END;
+    """,
+
 }
 
 # statuts canoniques du cycle de vie — cles techniques, libelles francais dans l'UI
