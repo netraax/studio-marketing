@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useState, useRef } from 'react'
 import { get } from '../api'
 import { STEPS, emptyDraft, lines, minorUnits, stepError, readGscKeywords } from './adsPreview.mjs'
+import { AdsHome, BudgetScenario, AdSample, DraftContext } from './AdsPreviewPanels'
 import './AdsPreview.css'
 
 export default function AdsPreview({ project, projectName, siteUrl }) {
@@ -10,6 +11,7 @@ export default function AdsPreview({ project, projectName, siteUrl }) {
   const [gsc, setGsc] = useState([])
   const [loading, setLoading] = useState(false)
   const [sourceStatus, setSourceStatus] = useState('')
+  const requestVersion = useRef(0)
   const update = (name, value) => {
     setDraft(d => ({ ...d, [name]: value }))
     setMessage('')
@@ -39,17 +41,20 @@ export default function AdsPreview({ project, projectName, siteUrl }) {
     setStep(s => Math.min(s + 1, 5))
   }
   async function loadKeywords() {
+    const request = ++requestVersion.current
     setLoading(true)
     setSourceStatus('')
     try {
       const response = await get('/api/projects/' + encodeURIComponent(project) + '/keywords')
       const words = readGscKeywords(response, project)
+      if (request !== requestVersion.current) return
       setGsc(words)
       setSourceStatus(words.length ? 'GSC : données SEO existantes, pas de prévision publicitaire.' : 'Aucun mot-clé disponible.')
     } catch {
+      if (request !== requestVersion.current) return
       setGsc([])
       setSourceStatus('Données GSC indisponibles ou non vérifiées. Saisie manuelle possible.')
-    } finally { setLoading(false) }
+    } finally { if (request === requestVersion.current) setLoading(false) }
   }
   function addKeyword(word) {
     setDraft(d => {
@@ -67,22 +72,13 @@ export default function AdsPreview({ project, projectName, siteUrl }) {
       <span className="ads-status">Aperçu développeur · hors ligne publicitaire</span>
     </header>
     <p className="ads-notice" role="status">Aucune campagne réelle, aucun compte Ads connecté, aucune dépense. Les saisies restent en mémoire et sont perdues en quittant cet écran ou en changeant de projet.</p>
-    {step === -1 ? <>
-      <div className="ads-kpis">
-        {['Dépenses constatées', 'Abonnés payants attribués', 'Coût par client'].map(label => <div className="ads-panel" key={label}><p className="ads-eyebrow">{label}</p><strong className="ads-kpi">—</strong><p className="small dim">Données indisponibles</p></div>)}
-      </div>
-      <div className="ads-panel ads-hero">
-        <p className="ads-eyebrow">Parcours de préparation</p><h3>Préparer une première campagne</h3>
-        <p>Définissez votre objectif, vos mots-clés, votre budget et le message. Le lancement reste verrouillé.</p>
-        <button type="button" className="ok" onClick={() => setStep(0)}>Commencer l’aperçu</button>
-      </div>
-      <div className="ads-panel"><h3>Campagnes et résultats</h3><p>Aucune donnée publicitaire n’est chargée dans cet aperçu. Le suivi sera disponible après validation du moteur et des accès.</p></div>
-    </> : <div className="ads-workspace">
+    {step === -1 ? <AdsHome onStart={() => setStep(0)} /> : <div className="ads-workspace">
+      <div className="ads-step-column"><div className="ads-progress"><span>Préparation · étape {step + 1} / 6</span><progress value={step} max={6} aria-label="Étapes de préparation parcourues" /></div>
       <ol className="ads-steps" aria-label="Étapes de préparation">
         {STEPS.map((name, i) => <li key={name} aria-current={i === step ? 'step' : undefined}>
-          <span>{i + 1}. {name}</span><small>{i >= 6 ? 'Verrouillé' : i === step ? 'En cours' : i < step ? 'Saisi' : 'À faire'}</small>
+          <span className="ads-step-index" aria-hidden="true">{String(i+1).padStart(2,'0')}</span><div><span>{name}</span><small>{i >= 6 ? 'Verrouillé' : i === step ? 'En cours' : i < step ? 'Saisi' : 'À faire'}</small></div>
         </li>)}
-      </ol>
+      </ol><DraftContext draft={draft} step={step} /></div>
       <div className="ads-panel ads-form">
         <p className="ads-eyebrow">Étape {step + 1} sur 8</p><h3>{STEPS[step]}</h3>
         {step === 0 && <>
@@ -104,12 +100,14 @@ export default function AdsPreview({ project, projectName, siteUrl }) {
           {field('budget', 'Plafond total envisagé (€)', 'text', { inputMode: 'decimal', maxLength: 9 })}
           {field('start', 'Date de début envisagée', 'date')}
           {field('end', 'Date de fin envisagée', 'date')}
+          <BudgetScenario draft={draft} />
         </>}
         {step === 3 && <>
           <p>Saisissez des idées de texte. Aucun texte n’est approuvé : contrôle complet des annonces et preuves non raccordé.</p>
           {field('landing', 'URL de destination du projet', 'url', { maxLength: 2000 })}
           {area('headlines', 'Titres (un par ligne)')}
           {area('descriptions', 'Descriptions (une par ligne)')}
+          <AdSample draft={draft} />
         </>}
         {step === 4 && <>
           <p>Une conversion Google Ads n’est pas forcément un abonnement payant. La mesure doit être vérifiée séparément.</p>
@@ -136,7 +134,7 @@ export default function AdsPreview({ project, projectName, siteUrl }) {
           <button type="button" onClick={() => { setMessage(''); setStep(s => s - 1) }}>Retour</button>
           {step < 5 && <button type="button" className="ok" onClick={next}>Continuer</button>}
           {step === 5 && <button type="button" disabled title="Aucune validation humaine raccordée">Validation indisponible</button>}
-          <button type="button" className="link" onClick={() => { setDraft(emptyDraft()); setStep(-1); setMessage(''); setGsc([]); setSourceStatus('') }}>Abandonner les saisies</button>
+          <button type="button" className="link" onClick={() => { requestVersion.current++; setLoading(false); setDraft(emptyDraft()); setStep(-1); setMessage(''); setGsc([]); setSourceStatus('') }}>Abandonner les saisies</button>
         </div>
       </div>
     </div>}
