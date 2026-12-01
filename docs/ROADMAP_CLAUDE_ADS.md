@@ -1,7 +1,17 @@
 # Claude Ads × Marketing Studio — Audit d'intégration et feuille de route
 
-**Date : 2026-12-01. Statut : proposition de conception, aucune fonctionnalité Ads implémentée par ce document.**
+**Date : 2026-12-01. Statut : conception et suivi du développement sur branche indépendante ; Ads non activé.**
 **Public : propriétaire du studio et Devin SWE-2.1 (agent de développement et futur opérateur encadré).**
+
+## Avancement réel — 2026-12-01
+
+Développement en cours dans [PR #3](https://github.com/netraax/studio-marketing/pull/3), branche feature/claude-ads-foundations. Handoff actualisé : [DEVIN_HANDOFF_ADS_FOUNDATIONS.md](https://github.com/netraax/studio-marketing/blob/a1b3488dda66c8d6f55b5e102fa9d2f9b672fca4/docs/DEVIN_HANDOFF_ADS_FOUNDATIONS.md).
+
+- Phase 0 : audit et conception documentés ; validation Keyword Planner PR #1, recette locale de référence et isolation restent à faire.
+- Phase 1 — **en cours, non validée** : premier portage upstream MIT, contrats de brouillon, politique locale fermée, calculs déterministes, migration additive 8 (4 tables Ads), version/digest et relecture locale immuables, plafond et projet contrôlés. Autorité de production non configurée, runtime Ads désactivé. Aucun accès au compte Ads.
+- Tests : lot 1, 27 cas ciblés passés (preuve historique) ; lot 2, 6 cas passés sur fichiers vérifiés et harness SQLite mémoire, 1 exclu (migration complète). Suite SEO, upgrade v7→v8 réel sur copie, Windows, authentification humaine et ACP non validés.
+- Bloquants P0 : implémenter l'hôte protégé et l'autorité humaine réelle, prouver isolation OS et runner ACP fail closed, puis seulement envisager broker de lecture. Les classes Python/ACL à venir ne constituent pas une protection déjà démontrée. Le plafond de brouillon n'est pas une limite de dépenses Google.
+- Phase 2 : calculs financiers hors connexion amorcés ; autres travaux à faire. Phases 3–6 non commencées. Ne pas activer Ads ni déclarer la phase 1 achevée avant les gates. Aucune fusion automatique.
 
 ## 0. Décision et périmètre
 
