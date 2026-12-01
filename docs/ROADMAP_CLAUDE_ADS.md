@@ -5,7 +5,7 @@
 
 ## Avancement réel — 2026-12-01
 
-Développement en cours dans [PR #3](https://github.com/netraax/studio-marketing/pull/3), branche feature/claude-ads-foundations. Handoff actualisé : [DEVIN_HANDOFF_ADS_FOUNDATIONS.md](https://github.com/netraax/studio-marketing/blob/000632374340f4b42d8336855089c5e88edeb353/docs/DEVIN_HANDOFF_ADS_FOUNDATIONS.md).
+Développement en cours dans [PR #3](https://github.com/netraax/studio-marketing/pull/3), branche feature/claude-ads-foundations. Handoff actualisé : [DEVIN_HANDOFF_ADS_FOUNDATIONS.md](https://github.com/netraax/studio-marketing/blob/04fe0ac4df75b06ef55adb164c6a4fbe76126106/docs/DEVIN_HANDOFF_ADS_FOUNDATIONS.md).
 
 - Phase 0 : audit et conception documentés ; validation Keyword Planner PR #1, recette locale de référence et isolation restent à faire.
 - Phase 1 — **en cours, non validée** : premier portage upstream MIT, contrats de brouillon, politique locale fermée, calculs déterministes, migration additive 8 (4 tables Ads), version/digest et relecture locale immuables, plafond et projet contrôlés. Autorité de production non configurée, runtime Ads désactivé. Aucun accès au compte Ads.
@@ -13,7 +13,10 @@ Développement en cours dans [PR #3](https://github.com/netraax/studio-marketing
 - Bloquants P0 : implémenter l'hôte protégé et l'autorité humaine réelle, prouver isolation OS et runner ACP fail closed, puis seulement envisager broker de lecture. Les classes Python/ACL à venir ne constituent pas une protection déjà démontrée. Le plafond de brouillon n'est pas une limite de dépenses Google.
 - Phase 2 — **commencée hors connexion, non validée** : calculs financiers du lot initial ; normalisation de rapports CSV journaliers Search/EUR (projection stricte et non format UI natif), rapprochement de snapshots GSC/Planner avec données et provenance distinctes, contrôle structurel des annonces et des références d'évidence. Dix références Claude Ads supplémentaires conservées sans activation. Commits 134a72923b3b30ce34896c9a6cae4c726730ba02 et de12c6b307cadd3044438245a9a5a57fbb978bd2.
 - Recette phase 2 : 23 tests ciblés réussis sur une copie isolée, sept empreintes Git identiques au dépôt ; aucune DB métier, aucun compte Ads, aucun test Windows ou SEO global. Le clone complet échoue par DNS. Import UI, mapping réel des comptes, stockage idempotent des résultats, intégration Keyword Planner et SEO, contrat complet de campagne et revue des affirmations restent à faire.
-- Phases 3–6 non commencées. Ne pas activer Ads ni déclarer la phase 1 achevée avant les gates. Aucune fusion automatique.
+- Phase 3 — **amorcée sous forme d'aperçu UX développeur, non validée** : nouvel onglet Publicité (aperçu), accueil sans chiffres fictifs, parcours objectif, mots-clés, budget, annonce, mesure et récapitulatif ; création externe et résultats verrouillés. Réutilisation du sélecteur projet et lecture explicite du GET GSC existant, sans mutation SEO ni collecte Google supplémentaire. Brouillon éphémère, aucune persistance ou approbation réelle, aucun appel Devin/Ads. Visible uniquement en développement avec VITE_ADS_PREVIEW=true ; absent du build de production par conception, à vérifier. Commit code 0002a5c4a66313fde49daa2f0f24575362c4fc23.
+- Recette phase 3 : six tests Node de logique locale réussis, empreintes des deux fichiers testés vérifiées. Build React, lint, navigateur et rendu mobile non testés (clone complet indisponible). Devin doit vérifier la navigation, le changement de projet, les réponses obsolètes, le GET en lecture seule, l'accessibilité et l'absence de l'onglet en production. Instructions actualisées dans le handoff lié ci-dessus.
+- Phase 3 reste à compléter après gates 1 et 2 : contrats serveur, persistance et reprise, intégration Keyword Planner/opportunités, autorité humaine, missions, export et suivi. L'aperçu ne constitue pas une activation du module.
+- Phases 4–6 non commencées. Ne pas activer Ads ni déclarer les phases achevées avant leurs gates. Aucune fusion automatique.
 
 ## 0. Décision et périmètre
 
