@@ -1,8 +1,8 @@
-# Claude Ads — reprise du premier lot hors connexion
+# Claude Ads — reprise des fondations hors connexion
 
 Base main 380ff6e8ae50fe0f7ed6731805d944d8f296c3a6. Roadmap indépendante PR #2, Keyword Planner PR #1 : ne pas les fusionner automatiquement.
-Ce lot commence la phase 1 de la roadmap (fondations) et anticipe une petite partie de la phase 2 (calculs).
-Il n'achève PAS la phase 0/1 : pas de preuve d'isolation Windows, pas de broker, pas de runner ACP, pas d'identité humaine fiable, pas de migration métier, pas de frontend ni de connexion live. Ne pas activer de skill Ads ni de route API.
+Le premier lot commence la phase 1 de la roadmap (fondations) et anticipe une petite partie de la phase 2 (calculs).
+À la fin du premier lot, la phase 0/1 n'était PAS achevée : pas de preuve d'isolation Windows, pas de broker, pas de runner ACP, pas d'identité humaine fiable, pas de migration métier, pas de frontend ni de connexion live. Ne pas activer de skill Ads ni de route API.
 
 ## Fichiers
 - adapters/claude_ads : validateur upstream autonome conservé, licence MIT et références inertes ; pas de runtime Claude Code.
@@ -26,3 +26,26 @@ Il n'achève PAS la phase 0/1 : pas de preuve d'isolation Windows, pas de broker
 - Commande exécutée : python -m pytest tests/unit/test_ads_foundations.py -q. Résultat réel : **27 passed in 0.07s**, SQLite mémoire, sans réseau et sans DB métier.
 - Non exécutés : suite SEO complète, validateur upstream et ses tests, environnement Windows, intégration ACP, sécurité OS, interface et connexion Google Ads. Ces tests ciblés ne démontrent pas l'isolation d'un agent possédant un accès arbitraire au système.
 - Aucun compte Google Ads, secret, site ou configuration existante modifié.
+
+
+## Mise à jour — lot 2, phase 1 (2026-12-01)
+
+Code du lot 2 : b95fb7b48006b8930b83fa910e4f2b6e7f8ec3dc. PR #3, même branche feature/claude-ads-foundations. Roadmap PR #2 et Keyword Planner PR #1 restent indépendants.
+
+### Livré
+- engine/db.py : migration additive 8, tables ads_project_policy, ads_campaigns, ads_campaign_versions, ads_review_events. Pas d'insertion par défaut, pas de modification des tables SEO, pas de credential ni identifiant distant. FK composites et triggers interdisant UPDATE/DELETE des versions et relectures. Moteur historique de migration inchangé.
+- engine/ads/campaign_store.py : autorité injectée par futur hôte protégé, refus par défaut, projet actif et politique locale activée, plafond lu depuis SQLite et domaine configuré, transactions BEGIN IMMEDIATE, contrôle optimiste de révision et digest. Une correction crée une nouvelle version, même en revenant au contenu d'une version ancienne ; sa relecture ne s'applique pas. Répétition identique de la version courante sans doublon. Relecture locale liée à projet, campagne, version, digest, décision et motif, acteur issu de l'autorité (pas du candidat). Pas de statut de publication.
+- engine/ads/runtime_gate.py : autorité de production non configurée, runner, lecture et écriture distantes bloqués. Aucun SDK, endpoint, écran, broker ou skill Ads activé. Politique désactivée par défaut, aucun setter public.
+- tests/unit/test_ads_campaign_store.py : sept tests, autorité synthétique uniquement.
+
+### Recette réellement exécutée
+Le clone complet n'était pas disponible (DNS). Les cinq fichiers campaign_store.py, runtime_gate.py, contracts.py, policy.py et test_ads_campaign_store.py dans une copie isolée ont les mêmes empreintes git hash-object que les blobs du commit b95fb7b. Migration 8 copiée dans un harness SQLite mémoire minimal (projects et gsc_stats), pas le moteur de migration complet. Commande réexécutée : python -m pytest tests/unit/test_ads_campaign_store.py -q -k 'not migration_additive_and_idempotent'. Résultat : **6 passed, 1 deselected in 0.04s**. Le septième test et la migration intégrale ne sont pas validés. Les 27 tests du lot 1 sont un résultat historique distinct. Aucun test de la DB réelle, de Windows, d'ACP, de connexion Ads ni de régression SEO complète.
+
+### Reprise obligatoire avant clôture phase 1
+1. Récupérer PR #3 dans une copie de travail isolée, lire AGENTS.md et roadmap PR #2, contrôler git status et le chemin DB, sauvegarde SQLite cohérente puis restauration sur copie. Ne pas lancer get_connection() sur la DB métier avant recette. Vérifier le chemin de migration du backend (app.py utilise sa propre connexion) et PRAGMA foreign_keys sur toutes les connexions.
+2. Sur copie : python -m compileall engine/ads adapters/claude_ads engine/db.py ; python -m pytest tests/unit/test_ads_foundations.py tests/unit/test_ads_campaign_store.py -q ; suite SEO sur DB isolée. Ajouter upgrade v7→v8 avec données SEO préexistantes, migration répétée, restauration, FK composites et integrity_check. Tester changement de plafond, projet désactivé, acteur invalide, décisions/requêtes concurrentes, accès direct. Tests intégration uniquement après vérification de leur DB.
+3. **P0 encore à implémenter et prouver :** hôte de confiance distinct du compte de Devin, ACL OS, entrée/sortie bornées, identité humaine et autorisations liées à version/digest/décision/motif, refus des demandes expirées/rejouées, journal protégé. L'autorité ne doit pas être contrôlée par HTTP, JSON candidat ou agent. Tester accès SQLite arbitraire (DROP/REPLACE inclus), fichiers, variables héritées, navigateur, localhost et SDK. Les triggers et classes Python ne constituent pas une sandbox. Le plafond est local au brouillon, pas un plafond de dépenses Google. reviewed_local ne signifie ni prêt à lancer ni autorisation de dépenser.
+4. **P0 encore à implémenter et prouver :** runner ACP Ads séparé et contraint, arrêt si mode ou isolation non confirmé, sans fallback ; broker de lecture à opérations fixes seulement après preuve d'isolation et autorisation propriétaire. Kill switch sur nouvelles tâches et lectures, ne prétend pas arrêter une campagne externe. Maintenir runtime_gate bloquant tant que ces conditions ne sont pas démontrées. Aucune route d'écriture distante ni moyen de paiement accessible.
+5. Ne passer aux phases suivantes qu'après validation humaine de ces gates. Comptes, métriques, observations, import/sync, interface et enrichissement Keyword Planner sont des travaux ultérieurs. Rapporter SHA, commandes, résultats réussis/échoués/non exécutés. Ne pas fusionner automatiquement les PR ni toucher aux sites/compte Ads.
+
+**Statut : phase 1 avancée, non clôturée.** Les fondations de persistance et de relecture sont codées ; l'hôte de confiance, l'isolation effective et le runner sécurisé ne le sont pas. Aucun accès publicitaire ni changement de main.
