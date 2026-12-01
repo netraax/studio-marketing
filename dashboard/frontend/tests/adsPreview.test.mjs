@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { previewEnabled, emptyDraft, minorUnits, stepError, readGscKeywords } from '../src/pages/adsPreview.mjs'
+import { previewEnabled, emptyDraft, minorUnits, stepError, readGscKeywords } from '../src/pages/adsPreviewChecks.mjs'
 
 test('preview is development-only and explicit', () => {
   assert.equal(previewEnabled({ DEV: true, VITE_ADS_PREVIEW: 'true' }), true)

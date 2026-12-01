@@ -14,7 +14,7 @@ import Guide from './pages/Guide'
 import Settings from './pages/Settings'
 import MissionBanner from './components/MissionBanner'
 import AdsPreview from './pages/AdsPreview'
-import { previewEnabled } from './pages/adsPreview.mjs'
+import { previewEnabled } from './pages/adsPreviewChecks.mjs'
 
 const ADS_PREVIEW = previewEnabled(import.meta.env)
 

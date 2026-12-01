@@ -1,6 +1,6 @@
 import { useState, useRef } from 'react'
 import { get } from '../api'
-import { STEPS, emptyDraft, lines, minorUnits, stepError, readGscKeywords } from './adsPreview.mjs'
+import { STEPS, emptyDraft, lines, minorUnits, stepError, readGscKeywords } from './adsPreviewChecks.mjs'
 import { AdsHome, BudgetScenario, AdSample, DraftContext } from './AdsPreviewPanels'
 import './AdsPreview.css'
 

@@ -1,4 +1,4 @@
-import { minorUnits, lines } from './adsPreview.mjs'
+import { minorUnits, lines } from './adsPreviewChecks.mjs'
 
 // Hypothèses saisies par l'utilisateur, jamais une prévision Google.
 export function scenario(budget, cpc, rate, contribution) {

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { lines, minorUnits } from './adsPreview.mjs'
+import { lines, minorUnits } from './adsPreviewChecks.mjs'
 import { scenario, adCombination } from './adsDesign.mjs'
 
 const money = value => value == null ? '—' : value.toLocaleString('fr-FR', { style: 'currency', currency: 'EUR', maximumFractionDigits: 4 })

@@ -110,3 +110,28 @@ Commit 470f70b52cdbc016a5db196f9374def943d961a9, PR #3. Cinq fichiers frontend a
 4. Ne raccorder campagnes, graphiques, validation humaine, persistance et plan de travail qu'après gates 1/2 et accord. Aucune publication ou dépense, aucune fusion automatique. Le design ne remplace pas les contrôles serveur et l'aperçu n'est pas l'interface finale.
 
 **Phase 3 : aperçu amélioré, non validé visuellement. Phases 1/2 restent non clôturées ; phases 4–6 non commencées.**
+
+## Recette Devin Windows (2026-12-01) — worktree isolé, DB copiée
+
+Recette exécutée par Devin sur Windows dans un worktree isolé avec copie de la base réelle. Aucune modification de main, de la base active ni des comptes.
+
+### Réussi
+- compileall engine/ads adapters/claude_ads engine/db.py : OK
+- pytest tests/unit/test_ads_foundations.py test_ads_campaign_store.py test_ads_phase2.py : **57 passed** (combinaison jamais exécutée avant)
+- Suite complète tests/unit sur DB isolée : **74 passed**
+- Migration v7→v8 sur copie avec données SEO réelles : tables ads créées, 18 opportunités/19 recommandations/5047 lignes GSC/2 projets intacts, integrity_check ok, 0 violation FK, idempotente
+- npm ci OK ; node --test adsPreview+adsDesign : **11/11** ; lint 0 erreur (warnings préexistants)
+- **Build production réparé** : collision Windows de casse `AdsPreview.jsx`/`adsPreview.mjs` (`.mjs` prioritaire dans la résolution Vite) — renommage en `adsPreviewChecks.mjs`, imports mis à jour. Invisible sur Linux, c'est pourquoi il était passé.
+- Navigateur (dev, VITE_ADS_PREVIEW=true, backend isolé port 8766) : parcours complet 6 étapes clavier+souris ; validations bloquantes correctes (objectif vide, budget texte invalide, URL externe rejetée — HTTPS même domaine exigé) ; hypothèses financières honnêtes (taux 0 → abonnés 0, coût/abonné en tiret, aucun zéro inventé) ; relecture sans bouton de lancement, "Validation indisponible" désactivée ; abandon réinitialise ; changement de projet remonte et perd le brouillon ; étapes 7/8 verrouillées.
+- **Zéro requête POST/PUT/DELETE** vers le backend sur toute la session navigateur — lecture seule prouvée par le log uvicorn. Le bouton GSC n'émet que GET /keywords + GET workplan/state, aucune mission ni collecte.
+- **Gate production prouvé** : build compilé AVEC VITE_ADS_PREVIEW=true puis servi en preview — onglet Publicité absent. `import.meta.env.DEV` est la protection, pas la variable.
+
+### Défaut d'intégration trouvé (non réparé ici — décision requise)
+- **Collision de numérotation de migration** : la base active enregistre déjà une version 8 (vestige du 2026-11-30, sans rapport avec les tables ads) alors que main ne définit que 1-7. Si la branche était fusionnée telle quelle, la migration ads ne s'exécuterait JAMAIS sur la base active. La migration ads devra être renumérotée (ex. 9) lors de l'intégration.
+- La branche est en retard sur main : pas de VITE_API_BASE, pas de MARKETING_STUDIO_DB, pas le travail Keyword Planner. Un rebasement sera nécessaire. Pour la recette navigateur, le même correctif VITE_API_BASE que main a été appliqué dans la copie de test.
+
+### Limites honnêtes
+- Saisie clavier des champs date natifs non vérifiable en automation (limitation outil) — logique de validation testée par injection compatible React ; à confirmer manuellement.
+- Tests mobiles/responsives non exhaustifs ; contraste non mesuré instrumentalement.
+- Triggers et classes Python ne constituent toujours pas une sandbox ; gates phase 1 (hôte de confiance, isolation OS, runner ACP) non implémentés ni testés — hors périmètre de cette recette.
+- Aucun test avec de vraies données Google Ads ; aucune campagne, dépense ou connexion.
