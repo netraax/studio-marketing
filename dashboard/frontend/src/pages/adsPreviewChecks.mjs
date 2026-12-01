@@ -6,8 +6,8 @@ export function previewEnabled(env) {
 }
 
 export function emptyDraft() {
-  return { objective: '', country: '', language: '', keywords: '', budget: '', start: '', end: '',
-    landing: '', headlines: '', descriptions: '', measurement: '' }
+  return { campaignName: '', adGroupName: 'Groupe principal', objective: '', country: '', language: '', keywords: '', budget: '', start: '', end: '',
+    landing: '', headlines: '', descriptions: '', measurement: '', conversionRate: '', contribution: '' }
 }
 
 export function lines(text) {
@@ -38,8 +38,8 @@ function sameHost(url, site) {
 export function stepError(step, draft, site) {
   switch (step) {
     case 0:
-      return ['signup', 'paid_subscription'].includes(draft.objective) && /^[A-Z]{2}$/.test(draft.country) && /^[a-z]{2}$/.test(draft.language)
-        ? '' : 'Choisissez un objectif, un pays et une langue.'
+      return draft.campaignName.trim().length >= 3 && draft.campaignName.trim().length <= 100 && ['signup', 'paid_subscription'].includes(draft.objective) && /^[A-Z]{2}$/.test(draft.country) && /^[a-z]{2}$/.test(draft.language)
+        ? '' : 'Nommez la campagne puis choisissez un objectif, un pays et une langue.'
     case 1: {
       const words = lines(draft.keywords)
       return words.length >= 1 && words.length <= 50 && words.every(w => w.length <= 100) &&
@@ -48,10 +48,10 @@ export function stepError(step, draft, site) {
     }
     case 2:
       return minorUnits(draft.budget) !== null && validDay(draft.start) && validDay(draft.end) && draft.end >= draft.start
-        ? '' : 'Saisissez un plafond positif en euros et des dates valides.'
+        ? '' : 'Saisissez un budget quotidien positif en euros et des dates valides.'
     case 3:
-      return sameHost(draft.landing, site) && lines(draft.headlines).length > 0 && lines(draft.descriptions).length > 0
-        ? '' : 'Indiquez une destination HTTPS du projet et au moins un titre et une description.'
+      return sameHost(draft.landing, site) && lines(draft.headlines).length >= 3 && lines(draft.headlines).length <= 15 && lines(draft.descriptions).length >= 2 && lines(draft.descriptions).length <= 4
+        ? '' : 'Indiquez une destination HTTPS du projet, 3 à 15 titres et 2 à 4 descriptions (format responsive search ad).'
     case 4:
       return ['planned', 'missing'].includes(draft.measurement) ? '' : 'Indiquez si une mesure est prévue ou reste à définir.'
     default: return ''

@@ -58,5 +58,11 @@
     ],
     "language_id": "1002",
     "location_id": "2250"
+  },
+  "google_ads": {
+    "drafts_enabled": true,
+    "max_daily_budget_eur": 50,
+    "write_enabled": false,
+    "write_note": "compte en lecture seule; aucune création ou activation réelle sans validation explicite du propriétaire"
   }
 }

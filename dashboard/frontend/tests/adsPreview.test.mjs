@@ -17,14 +17,14 @@ test('budget cents without implied defaults', () => {
   for (const invalid of ['', '0', '-1', '1e3', '1.001', 'NaN']) assert.equal(minorUnits(invalid), null)
 })
 test('dates and objective', () => {
-  const d = { ...emptyDraft(), objective: 'signup', country: 'FR', language: 'fr', budget: '30', start: '2027-02-28', end: '2027-03-01' }
+  const d = { ...emptyDraft(), campaignName: 'Campagne test', objective: 'signup', country: 'FR', language: 'fr', budget: '30', start: '2027-02-28', end: '2027-03-01' }
   assert.equal(stepError(0, d), '')
   assert.equal(stepError(2, d), '')
   assert.ok(stepError(2, { ...d, start: '2027-02-30' }))
   assert.ok(stepError(2, { ...d, end: '2027-01-01' }))
 })
 test('keywords and destination controls', () => {
-  const d = { ...emptyDraft(), keywords: 'CRM\ncrm', landing: 'https://example.com/offer', headlines: 'Title', descriptions: 'Text' }
+  const d = { ...emptyDraft(), keywords: 'CRM\ncrm', landing: 'https://example.com/offer', headlines: 'Titre un\nTitre deux\nTitre trois', descriptions: 'Texte un\nTexte deux' }
   assert.ok(stepError(1, d))
   assert.equal(stepError(1, { ...d, keywords: 'CRM' }), '')
   assert.equal(stepError(3, d, 'https://example.com'), '')

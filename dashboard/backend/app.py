@@ -65,6 +65,8 @@ app.add_middleware(
 def db() -> sqlite3.Connection:
     conn = sqlite3.connect(str(DB_PATH))
     conn.row_factory = sqlite3.Row
+    from engine.db import ensure_columns
+    ensure_columns(conn)
     return conn
 
 
@@ -598,11 +600,270 @@ def ads_test_connection(project_id: str):
 
 
 @app.get("/api/projects/{project_id}/ads/overview")
-def ads_overview(project_id: str, days: int = 30):
-    from engine.ads.google_api import overview
-    if not 1 <= days <= 365:
-        raise HTTPException(400, "période de 1 à 365 jours requise")
-    return overview(_ads_project_config(project_id), days=days)
+def ads_overview(project_id: str, days: int = 30, start: str | None = None,
+                 end: str | None = None, campaign_id: str | None = None):
+    """Vue des performances strictement persistées en SQLite (aucun appel réseau)."""
+    from engine.ads.performance import load_performance
+    config = _ads_project_config(project_id)
+    conn = db()
+    try:
+        return load_performance(conn, project_id, days=days, start=start, end=end, campaign_id=campaign_id)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    finally:
+        conn.close()
+
+
+@app.post("/api/projects/{project_id}/ads/sync")
+def ads_sync(project_id: str, days: int = 30):
+    """Synchronisation Google Ads lecture seule -> historique SQLite sans doublons."""
+    from engine.ads.performance import sync_project_performance
+    config = _ads_project_config(project_id)
+    conn = db()
+    try:
+        result = sync_project_performance(conn, project_id, config, days=days)
+        return result
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    finally:
+        conn.close()
+
+
+class AdsKeywordRefreshInput(BaseModel):
+    seeds: list[str] | None = None
+    limit: int = 100
+
+
+@app.get("/api/projects/{project_id}/ads/keywords")
+def ads_keywords(project_id: str):
+    from engine.ads.research import keyword_research_rows
+    config = _ads_project_config(project_id)
+    conn = db()
+    try:
+        return keyword_research_rows(conn, project_id)
+    finally:
+        conn.close()
+
+
+@app.post("/api/projects/{project_id}/ads/keywords/refresh")
+def ads_keywords_refresh(project_id: str, inp: AdsKeywordRefreshInput):
+    from engine.ads.research import refresh_keyword_research
+    config = _ads_project_config(project_id)
+    conn = db()
+    try:
+        result = refresh_keyword_research(conn, config, seeds=inp.seeds, limit=inp.limit)
+        if result.get("status") in ("blocked", "error"):
+            return result
+        return result
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    finally:
+        conn.close()
+
+
+class AdsKeywordRecommendationInput(BaseModel):
+    keywords: list[str]
+
+
+@app.post("/api/projects/{project_id}/ads/keywords/recommendations")
+def ads_keyword_recommendations(project_id: str, inp: AdsKeywordRecommendationInput):
+    from engine.ads.research import create_keyword_recommendations
+    _ads_project_config(project_id)
+    conn = db()
+    try:
+        return create_keyword_recommendations(conn, project_id, inp.keywords)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    finally:
+        conn.close()
+
+
+class AdsEstimateInput(BaseModel):
+    draft: dict
+
+
+@app.post("/api/projects/{project_id}/ads/estimate")
+def ads_estimate(project_id: str, inp: AdsEstimateInput):
+    from engine.ads.estimates import estimate_draft
+    _ads_project_config(project_id)
+    conn = db()
+    try:
+        planner_rows = [dict(r) for r in conn.execute(
+            "SELECT * FROM ads_keyword_metrics WHERE project_id=? AND data_nature='real'", (project_id,)).fetchall()]
+        return estimate_draft(inp.draft, planner_rows)
+    finally:
+        conn.close()
+
+
+class AdsDraftSaveInput(BaseModel):
+    draft: dict
+    expected_version: int = 0
+
+
+@app.get("/api/projects/{project_id}/ads/drafts")
+def ads_drafts(project_id: str):
+    from engine.ads.drafts import list_drafts
+    config = _ads_project_config(project_id)
+    conn = db()
+    try:
+        return list_drafts(conn, config)
+    except Exception as exc:
+        raise HTTPException(400, str(exc))
+    finally:
+        conn.close()
+
+
+@app.post("/api/projects/{project_id}/ads/drafts")
+def ads_create_draft(project_id: str, inp: AdsDraftSaveInput):
+    from engine.ads.drafts import save_draft
+    config = _ads_project_config(project_id)
+    conn = db()
+    try:
+        return save_draft(conn, config, inp.draft, expected_version=inp.expected_version)
+    except Exception as exc:
+        raise HTTPException(400, str(exc))
+    finally:
+        conn.close()
+
+
+@app.put("/api/projects/{project_id}/ads/drafts/{campaign_id}")
+def ads_update_draft(project_id: str, campaign_id: str, inp: AdsDraftSaveInput):
+    from engine.ads.drafts import save_draft
+    config = _ads_project_config(project_id)
+    conn = db()
+    try:
+        return save_draft(conn, config, inp.draft, campaign_id=campaign_id,
+                          expected_version=inp.expected_version)
+    except Exception as exc:
+        raise HTTPException(400, str(exc))
+    finally:
+        conn.close()
+
+
+class AdsReviewInput(BaseModel):
+    version: int
+    digest: str
+    decision: str
+    reason: str
+
+
+@app.post("/api/projects/{project_id}/ads/drafts/{campaign_id}/review")
+def ads_review_draft(project_id: str, campaign_id: str, inp: AdsReviewInput):
+    from engine.ads.drafts import review_draft
+    config = _ads_project_config(project_id)
+    conn = db()
+    try:
+        return review_draft(conn, config, campaign_id, version=inp.version,
+                            digest=inp.digest, decision=inp.decision, reason=inp.reason)
+    except Exception as exc:
+        raise HTTPException(400, str(exc))
+    finally:
+        conn.close()
+
+
+class AdsCreateInput(BaseModel):
+    validate_only: bool = True
+    confirm_creation: bool = False
+
+
+@app.post("/api/projects/{project_id}/ads/drafts/{campaign_id}/create")
+def ads_create_remote_campaign(project_id: str, campaign_id: str, inp: AdsCreateInput):
+    """Création contrôlée. Sans autorisation d'écriture provisionnée, toujours bloquée.
+
+    Même lorsque l'écriture sera autorisée, confirm_creation=true restera requis
+    pour une création réelle; validate_only est le premier mode de vérification.
+    """
+    from engine.ads.campaign_create import create_search_campaign
+    config = _ads_project_config(project_id)
+    if not inp.validate_only and not inp.confirm_creation:
+        raise HTTPException(400, "confirmation humaine explicite requise pour toute création réelle")
+    conn = db()
+    try:
+        result = create_search_campaign(conn, config, campaign_id, validate_only=inp.validate_only)
+        if result.get("status") == "blocked":
+            return result
+        return result
+    finally:
+        conn.close()
+
+
+@app.get("/api/projects/{project_id}/ads/profitability")
+def ads_profitability(project_id: str, days: int = 30):
+    from engine.ads.profitability import profitability_summary, tracking_checklist
+    from engine.ads.performance import _period
+    config = _ads_project_config(project_id)
+    conn = db()
+    try:
+        start, end = _period(days, None, None)
+        data = profitability_summary(conn, project_id, start=start, end=end)
+        data["tracking_checklist"] = tracking_checklist(config)
+        data["note"] = "aucune modification du site production n'a été effectuée; les statuts de suivi sont déclaratifs jusqu'à preuve"
+        return data
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    finally:
+        conn.close()
+
+
+class AdsConversionFactInput(BaseModel):
+    occurred_at: str
+    fact_type: str
+    source: str = "manual_unverified"
+    external_id: str = ""
+    campaign_id: str | None = None
+    value_minor: int | None = None
+    currency: str = "EUR"
+    attribution_note: str = ""
+
+
+@app.post("/api/projects/{project_id}/ads/conversion-facts")
+def ads_add_conversion_fact(project_id: str, inp: AdsConversionFactInput):
+    from engine.ads.profitability import add_conversion_fact
+    _ads_project_config(project_id)
+    conn = db()
+    try:
+        return add_conversion_fact(conn, project_id, occurred_at=inp.occurred_at,
+                                   fact_type=inp.fact_type, source=inp.source,
+                                   external_id=inp.external_id, campaign_id=inp.campaign_id,
+                                   value_minor=inp.value_minor, currency=inp.currency,
+                                   attribution_note=inp.attribution_note)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    finally:
+        conn.close()
+
+
+@app.get("/api/projects/{project_id}/ads/analysis")
+def ads_analysis(project_id: str, days: int = 30):
+    from engine.ads.insights import analyze_account_performance
+    from engine.ads.performance import load_performance, _period
+    from engine.ads.profitability import profitability_summary
+    _ads_project_config(project_id)
+    conn = db()
+    try:
+        overview = load_performance(conn, project_id, days=days)
+        start, end = _period(days, None, None)
+        profit = profitability_summary(conn, project_id, start=start, end=end)
+        return analyze_account_performance(overview, profit)
+    finally:
+        conn.close()
+
+
+@app.post("/api/projects/{project_id}/ads/analysis/recommendations")
+def ads_analysis_recommendations(project_id: str, days: int = 30):
+    from engine.ads.insights import analyze_account_performance, persist_analysis_recommendations
+    from engine.ads.performance import load_performance, _period
+    from engine.ads.profitability import profitability_summary
+    _ads_project_config(project_id)
+    conn = db()
+    try:
+        overview = load_performance(conn, project_id, days=days)
+        start, end = _period(days, None, None)
+        profit = profitability_summary(conn, project_id, start=start, end=end)
+        analysis = analyze_account_performance(overview, profit)
+        return persist_analysis_recommendations(conn, project_id, analysis)
+    finally:
+        conn.close()
 
 
 # ---------- Opportunites ----------
@@ -1242,6 +1503,10 @@ def create_pull_request(impl_id: int):
     if impl["status"] != "push_effectue":
         conn.close()
         raise HTTPException(400, f"la branche doit etre poussee d'abord (statut : {impl['status']})")
+    gate = impl_mod.check_before_publication(dict(impl))
+    if not gate.get("ok"):
+        conn.close()
+        raise HTTPException(409, gate.get("error", "verification pre-publication impossible"))
     recs = conn.execute("SELECT r.id, r.title FROM implementation_recs ir JOIN recommendations r ON r.id=ir.recommendation_id WHERE ir.implementation_id=?", (impl_id,)).fetchall()
     titles = chr(10).join(f"- #{r['id']} {r['title']}" for r in recs)
     body = ("Implementation SEO generee par le Marketing Studio." + chr(10) + chr(10)
@@ -1251,6 +1516,8 @@ def create_pull_request(impl_id: int):
     if res.get("ok"):
         conn.execute("UPDATE implementations SET pr_number=?, pr_url=? WHERE id=?", (res["number"], res["url"], impl_id))
         conn.commit()
+        if gate.get("warning"):
+            res["warning"] = gate["warning"]
     conn.close()
     return res
 
@@ -1286,9 +1553,13 @@ def merge_pull_request(impl_id: int, inp: MergeInput):
     conn = db()
     impl = _impl_row(conn, impl_id)
     number = impl["pr_number"]
-    conn.close()
     if not number:
+        conn.close()
         raise HTTPException(400, "aucune PR creee pour cette implementation")
+    gate = impl_mod.check_before_publication(dict(impl))
+    conn.close()
+    if not gate.get("ok"):
+        raise HTTPException(409, gate.get("error", "verification pre-fusion impossible"))
     return gh.merge_pr(REPO, number)
 
 

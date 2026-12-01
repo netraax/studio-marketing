@@ -258,6 +258,7 @@ def fetch_campaign_performance(project_config: dict | None = None, *, days: int 
         "summary": enrich(summary),
         "campaigns": campaign_rows,
         "daily": daily_rows,
+        "rows": rows,
         "row_count": len(rows),
     }
 

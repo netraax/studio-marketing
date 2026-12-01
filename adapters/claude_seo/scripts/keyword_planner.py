@@ -77,9 +77,17 @@ def generate_keyword_ideas(seeds: list[str], language_id: str, location_id: str,
         for idea in response:
             metrics = idea.keyword_idea_metrics
             volume = int(metrics.avg_monthly_searches or 0)
+            competition = getattr(metrics, "competition", None)
+            competition_name = getattr(competition, "name", None)
+            if competition_name is None and competition is not None:
+                competition_name = str(competition)
             ideas.append({
                 "keyword": idea.text,
                 "avg_monthly_searches": volume if volume > 0 else None,
+                "competition": competition_name or None,
+                "competition_index": getattr(metrics, "competition_index", None),
+                "low_top_of_page_bid_micros": getattr(metrics, "low_top_of_page_bid_micros", None),
+                "high_top_of_page_bid_micros": getattr(metrics, "high_top_of_page_bid_micros", None),
             })
             if len(ideas) >= limit:
                 break

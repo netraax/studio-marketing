@@ -219,9 +219,12 @@ def test_generate_keyword_ideas_builds_scoped_request_and_maps_volume(monkeypatc
     result = kd.keyword_planner.generate_keyword_ideas(["outil test"], "1002", "2250", limit=25)
     assert result["status"] == "completed"
     assert result["ideas"] == [
-        {"keyword": "volume positif", "avg_monthly_searches": 120},
-        {"keyword": "volume absent", "avg_monthly_searches": None},
-        {"keyword": "volume zéro", "avg_monthly_searches": None},
+        {"keyword": "volume positif", "avg_monthly_searches": 120, "competition": None,
+         "competition_index": None, "low_top_of_page_bid_micros": None, "high_top_of_page_bid_micros": None},
+        {"keyword": "volume absent", "avg_monthly_searches": None, "competition": None,
+         "competition_index": None, "low_top_of_page_bid_micros": None, "high_top_of_page_bid_micros": None},
+        {"keyword": "volume zéro", "avg_monthly_searches": None, "competition": None,
+         "competition_index": None, "low_top_of_page_bid_micros": None, "high_top_of_page_bid_micros": None},
     ]
     request = fake["requests"][0]
     assert request.customer_id == "1234567890"

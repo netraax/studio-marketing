@@ -79,6 +79,11 @@ def project_state(conn: sqlite3.Connection, project_id: str) -> dict:
     measurements = _rows(conn, """
         SELECT recommendation_id, measured_at FROM measurements WHERE project_id=?
     """, (project_id,)) if _has_table(conn, "measurements") else []
+    ads_sync = conn.execute(
+        "SELECT MAX(ended_at) FROM ads_sync_runs WHERE project_id=? AND status='completed'",
+        (project_id,)).fetchone()[0] if _has_table(conn, "ads_sync_runs") else None
+    ads_drafts = conn.execute(
+        "SELECT COUNT(*) FROM ads_campaigns WHERE project_id=?", (project_id,)).fetchone()[0] if _has_table(conn, "ads_campaigns") else 0
     active_types = set()
     if _has_table(conn, "workplan_missions"):
         rows_t = conn.execute(
@@ -91,6 +96,7 @@ def project_state(conn: sqlite3.Connection, project_id: str) -> dict:
         "hot_opportunities": opp_count, "last_engine_cycle": last_engine,
         "published": published, "measurements": measurements,
         "active_mission_types": active_types,
+        "latest_ads_sync": ads_sync, "ads_draft_count": ads_drafts,
     }
 
 
@@ -273,6 +279,53 @@ def tmpl_revue_opportunites(count: int) -> dict:
     }
 
 
+def tmpl_ads_sync() -> dict:
+    return {
+        "mission_key": f"ads-sync:{week_key()}",
+        "mission_type": "ads_mesure",
+        "priority": "moyenne",
+        "theme": "mesure publicitaire",
+        "title": "Synchroniser et contrôler les performances publicitaires",
+        "estimated_minutes": 10,
+        "reason": "la boucle analyser → mesurer exige des données publicitaires persistées et datées — aucune dépense n'est déclenchée",
+        "links": {},
+        "instructions": [
+            "Ouvrez Publicité → Performance.",
+            "Cliquez « Synchroniser Google Ads » puis vérifiez la date et le nombre de lignes persistées.",
+            "Si aucune ligne n'existe, lisez l'état vide comme une absence de diffusion mesurée — pas comme une erreur à masquer.",
+        ],
+        "verify": {"steps": [
+            step("sync", "Synchronisation Google Ads réussie cette semaine", "ads_sync_recent", days=7),
+            step("review", "Métriques et états vides examinés", "manual", manual=True),
+        ]},
+        "completion_mode": "mixte",
+    }
+
+
+def tmpl_ads_recommendation(rec: dict) -> dict:
+    return {
+        "mission_key": f"ads-rec:{rec['id']}",
+        "mission_type": "ads_opportunite",
+        "priority": "haute" if rec["priority"] == "haute" else "moyenne",
+        "theme": "opportunités publicitaires",
+        "title": rec["title"].split("(")[0].strip()[:70],
+        "estimated_minutes": 25,
+        "reason": "une opportunité publicitaire fondée sur Keyword Planner/SEO attend une décision humaine",
+        "links": {"rec_ids": [rec["id"]]},
+        "instructions": [
+            "Ouvrez Publicité → Recherche et relisez les volumes, concurrence, enchères et preuves SEO sans les confondre.",
+            "Approuvez ou rejetez la recommandation dans Validations.",
+            "Si l'opportunité est pertinente, préparez un brouillon Search dans l'assistant puis enregistrez-le.",
+            "Relisez le brouillon dans l'onglet Brouillons. Aucune création ou activation réelle n'est autorisée.",
+        ],
+        "verify": {"steps": [
+            step("decision", "Recommandation publicitaire approuvée ou rejetée", "manual", manual=True),
+            step("draft", "Brouillon publicitaire persisté si l'opportunité est retenue", "ads_draft_exists"),
+        ]},
+        "completion_mode": "mixte",
+    }
+
+
 def tmpl_mesures(published: list[dict]) -> dict | None:
     if not published:
         return None
@@ -335,7 +388,23 @@ def generate_candidates(state: dict) -> list[dict]:
     if articles and "article" not in state.get("active_mission_types", set()):
         a = articles[0]
         cands.append(tmpl_article(a, state["versions"].get(a["id"], 0)))
-    # 5. cycle hebdo si aucun cycle recent
+    # 5. opportunités publicitaires — préparation contrôlée, jamais création automatique
+    ads_recs = [r for r in state["recs"] if r["action_type"] in ("ads_campaign", "ads_optimization")
+                and (r.get("lifecycle") or "en_attente") in ("en_attente", "approuvee", "correction_demandee")]
+    ads_recs.sort(key=lambda r: (prio_rank.get(r["priority"], 3), r["id"]))
+    if ads_recs and "ads_opportunite" not in state.get("active_mission_types", set()):
+        cands.append(tmpl_ads_recommendation(ads_recs[0]))
+    last_ads = state.get("latest_ads_sync")
+    ads_due = True
+    if last_ads:
+        try:
+            ads_dt = datetime.fromisoformat(str(last_ads).replace("Z", "+00:00"))
+            ads_due = (datetime.now(timezone.utc) - ads_dt).days >= CYCLE_INTERVAL_DAYS
+        except (ValueError, TypeError):
+            ads_due = True
+    if ads_due and "ads_mesure" not in state.get("active_mission_types", set()):
+        cands.append(tmpl_ads_sync())
+    # 6. cycle hebdo si aucun cycle recent
     last = state.get("last_engine_cycle")
     due = True
     if last:
@@ -576,6 +645,28 @@ def eval_step(conn: sqlite3.Connection, project_id: str, mission: dict, st: dict
             return ok, f"dernier cycle : {row[0][:10]}" if ok else None
         except (ValueError, TypeError):
             return False, None
+
+    if t == "ads_sync_recent":
+        if not _has_table(conn, "ads_sync_runs"):
+            return False, None
+        row = conn.execute(
+            "SELECT MAX(ended_at) FROM ads_sync_runs WHERE project_id=? AND status='completed'",
+            (project_id,)).fetchone()
+        if not row or not row[0]:
+            return False, None
+        try:
+            last_dt = datetime.fromisoformat(str(row[0]).replace("Z", "+00:00"))
+            ok = (datetime.now(timezone.utc) - last_dt).days < st.get("days", 7)
+            return ok, f"dernière synchronisation publicitaire : {str(row[0])[:10]}" if ok else None
+        except (ValueError, TypeError):
+            return False, None
+
+    if t == "ads_draft_exists":
+        if not _has_table(conn, "ads_campaigns"):
+            return False, None
+        count = conn.execute("SELECT COUNT(*) FROM ads_campaigns WHERE project_id=?", (project_id,)).fetchone()[0]
+        ok = count > 0
+        return ok, f"{count} brouillon(s) publicitaire(s) persisté(s)" if ok else None
 
     return False, None
 

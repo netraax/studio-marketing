@@ -126,6 +126,7 @@ export default function App() {
   </div>
 
   const props = { project, focus, clearFocus }
+  const selectedProject = projects.find(p => p.project_id === project)
   const screens = {
     overview: <Overview {...props} />,
     plan: <PlanTravail {...props} />,
@@ -135,7 +136,7 @@ export default function App() {
     validations: <Validations {...props} />,
     missions: <Missions {...props} />,
     articles: <Articles {...props} />,
-    ads: <AdsDashboard key={project} project={project} />,
+    ads: <AdsDashboard key={project} project={project} projectName={selectedProject?.name} siteUrl={selectedProject?.site_url} />,
     pilotage: <Pilotage {...props} />,
     guide: <Guide />,
     settings: <Settings {...props} />,

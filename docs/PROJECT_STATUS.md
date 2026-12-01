@@ -302,3 +302,37 @@ Retour du propriétaire après essai du parcours complet en mode dev : **positif
 - Validation navigateur : onglet Publicité affiché avec le compte réel ; clic sur « Tester la connexion Google Ads » → « Connexion réussie en lecture seule ».
 - Vérifications locales : 41/41 tests ciblés (`test_ads_google_api.py`, `test_keyword_discovery.py`) passent ; compilation backend/connecteur OK ; `npm run lint` et `npm run build` passent. Le lint conserve des avertissements non bloquants, majoritairement préexistants ; un avertissement React concerne le chargement initial du nouvel écran Publicité.
 - Limite actuelle : les données ne sont pas encore persistées localement, il n'y a pas encore de graphique d'évolution riche ni de création contrôlée de campagnes. La prochaine étape fonctionnelle est l'amélioration du dashboard réel et la recherche de mots-clés intégrée, pas une nouvelle architecture.
+
+## Module Google Ads V1 — finalisation fonctionnelle contrôlée (2026-12-02)
+
+### Réalisé et vérifié
+
+- **Synchronisation réelle persistée** : `engine/ads/performance.py` collecte l'API Google Ads en lecture seule puis écrit `ads_performance_daily` par projet/compte/campagne/date avec contrainte anti-doublon. Les relectures Google mettent à jour la ligne existante sans créer de doublon. `ads_sync_runs` conserve les exécutions, erreurs, compte et volumes.
+- **Preuve live lecture seule** : après redémarrage uvicorn, `POST /api/projects/vintalyze/ads/sync` a retourné `completed`, `row_count=0`, `upserted_count=0`. Zéro ligne reste une absence de diffusion mesurée sur la période, pas une erreur ni une donnée fictive.
+- **Dashboard performance** : graphique quotidien impressions/clics/dépenses, métriques impressions, clics, CTR, CPC moyen, dépenses, conversions, CPA et ROAS, filtres période/campagne, état vide explicite et bouton de synchronisation. La vue `GET /ads/overview` lit strictement SQLite et ne déclenche aucun appel réseau.
+- **Recherche publicitaire** : Keyword Planner expose concurrence, indice de concurrence et enchères haut de page basse/haute lorsque disponibles. `ads_keyword_metrics` conserve le dernier état ; `ads_keyword_observations` conserve un historique par empreinte de métriques sans dupliquer une observation inchangée.
+- **Preuve live Keyword Planner** : `POST /api/projects/vintalyze/ads/keywords/refresh` a retourné `completed`, 5 idées reçues, 5 métriques créées et 5 observations persistées. Les volumes restent des estimations Google Ads distinctes des preuves GSC.
+- **Jointure SEO/Ads** : `GET /ads/keywords` normalise les requêtes et rapproche métriques Keyword Planner, impressions/clics/positions GSC 28 jours et opportunités SEO sans additionner des définitions incompatibles. Des recommandations publicitaires peuvent être créées dans le système de validations existant.
+- **Assistant propriétaire réutilisé** : le parcours validé est intégré à l'onglet Publicité. Il prépare une campagne Google Search schema_version=2 : objectif, pays/langue, groupe d'annonces, mots-clés exacts, budget quotidien, dates, landing HTTPS, titres/descriptions responsive Search, état de mesure, hypothèses financières et prévisualisation. La V1 interface crée un groupe principal configurable ; le contrat backend accepte déjà jusqu'à 10 groupes.
+- **Brouillons persistés et reprise** : versions immutables, digest, optimistic locking, statuts `pending_local_review`, `reviewed_local`, `revision_requested`, `rejected`. Un brouillon de recette réel a été enregistré dans la base active (`Test local V1 Search`), relu localement puis retrouvé après redémarrage du backend.
+- **Garde-fous création** : validation stricte backend, budget quotidien plafonné par `ads_project_policy`, politique d'écriture séparée `ads_write_policy` à 0, journal `ads_operations`, création Google Search implémentée seulement derrière relecture humaine + politique d'écriture + validate_only/statut PAUSED/confirmation. Preuve réelle : l'appel `/create` du brouillon relu est bloqué car le compte est conservé en lecture seule. Aucune campagne réelle ni dépense n'a été créée.
+- **Rentabilité** : distinction explicite entre clics/dépenses/conversions rapportées par Google Ads, inscriptions gratuites, abonnements payants, revenus et remboursements business (`ads_conversion_facts`). Checklist de mesure affichée sans modifier le site production. Les entrées manuelles sont marquées `manual_unverified`.
+- **Méthodes Claude Ads activées** : 10 skills projet (`ads-google`, `ads-plan`, `ads-create`, `ads-budget`, `ads-math`, `ads-landing`, `ads-monitor`, `ads-report`, `ads-optimize`, `ads-attribution`) transforment les références en procédures exécutables centrées sur les modules réels. `engine/ads/insights.py` produit observations, entrées manquantes et recommandations non mutatives.
+- **Plan quotidien** : missions déterministes `ads_mesure` (synchronisation/contrôle hebdomadaire) et `ads_opportunite` (revue d'une recommandation et préparation d'un brouillon) intégrées au workplan anti-doublon existant.
+- **Séparation clients** : Vintalyze est explicitement activé avec plafond local 50 €/jour ; Pianity reste désactivé, 0 brouillon, 0 métrique publicitaire et politique d'écriture inactive. Un bug de politique désactivée (plafond technique 0 refusé par CHECK) a été trouvé en recette et corrigé.
+
+### Vérifications exécutées
+
+- Suite unitaire complète : **163/163 tests passés** avant les derniers tests ajoutés ; tests ciblés Ads V1 ensuite **6/6**.
+- Tests frontend Node : **11/11** (`adsPreview` 6/6, `adsDesign` 5/5). `npm run build` réussi. `npm run lint` ne signale aucune erreur, avec avertissements non bloquants dont plusieurs préexistants.
+- Backend réel redémarré puis routes vérifiées : overview, keywords, drafts, profitability, analysis, sync et refresh Keyword Planner.
+- Parcours navigateur automatisé Chromium/Playwright : onglet Publicité, Performance, Recherche, Brouillons, reprise du brouillon et Rentabilité affichés ; aucun `pageerror` JavaScript.
+- Persistance après redémarrage : le brouillon Vintalyze et les métriques/requêtes persistées restent disponibles ; Pianity reste isolé.
+
+### Limites honnêtes restantes
+
+- Aucune campagne réelle, activation, `validate_only` distant ou dépense n'a été exécutée : la politique d'écriture reste volontairement inactive.
+- La création distante est implémentée mais son chemin non bloqué ne pourra être recetté qu'après autorisation explicite et provisionnement hors code de `ads_write_policy`.
+- L'assistant V1 expose un groupe d'annonces configurable ; les groupes multiples sont supportés par le contrat backend mais pas encore par l'interface guidée.
+- La réconciliation automatisée paiements/abonnements n'existe pas encore : les faits business peuvent être enregistrés par API, mais leur source doit être vérifiable avant d'être traitée comme réelle.
+- Les fichiers Windows d'isolation restent archivés ; aucune infrastructure WFP/isolation nouvelle n'a été réintroduite.

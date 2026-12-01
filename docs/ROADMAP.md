@@ -1,37 +1,58 @@
 # Feuille de route — Marketing Studio
 
-## PHASE 1 — Audit et portage ✅ TERMINÉE (2026-11-30)
+## Socle validé
 
-Livrables produits : matrice compatibilité, rapport audit (reports/), inventaire composants,
-architecture, premiers composants adaptés (seo-audit + 15 scripts), blocages documentés.
+- Phase SEO fondations, données GSC réelles, persistance, dashboard, validations et pilotage Devin ACP : validés dans `docs/PROJECT_STATUS.md`.
+- Connexion Google Ads et Keyword Planner en lecture seule : validée et conservée.
+- Isolation Windows/WFP : **abandonnée comme dépendance runtime** par décision propriétaire ; artefacts archivés, restauration séparée uniquement si un jour explicitement demandée.
 
-## PHASE 2 — Assemblage du moteur SEO (EN COURS)
+## Module Google Ads V1 — état actuel
 
-- [ ] engine/db.py — SQLite + migrations + entités
-- [ ] engine/contracts.py — enveloppes mission JSON + validation
-- [ ] engine/gsc.py — connecteur GSC (retry, pagination, aggregationType) + mode fixture
-- [ ] engine/opportunities.py — scoring documenté
-- [ ] engine/missions.py — orchestration états/étapes/reprise
-- [ ] Skills SEO Pack : seo-gsc, seo-content, seo-opportunities, seo-article, seo-report
-- [ ] Skill maître seo-cycle
-- [ ] Tests : chaînage complet en mode fixture
-- Critère : cycle de test complet sans dashboard, erreurs propagées
+### Terminé
 
-## PHASE 3 — Test bout en bout Vintalyze (BLOQUÉE par B1)
+- Synchronisation lecture seule et historique SQLite sans doublons.
+- Dashboard performance avec graphiques, filtres, états vides et actualisation.
+- Recherche Keyword Planner persistée avec volumes, concurrence et enchères estimées.
+- Jointure honnête SEO/Ads et recommandations dans le système de validations.
+- Assistant de préparation Search validé, brouillons versionnés, reprise et relecture humaine locale.
+- Chemin de création contrôlée préparé : validation stricte, budget plafonné backend, journal, validate_only/PAUSED prévus, écriture bloquée par politique.
+- Suivi de rentabilité différenciant plateforme et faits business, avec checklist de mesure.
+- Skills Claude Ads exécutables, analyses non mutatives et intégration au plan quotidien.
 
-- Credentials Google requis (voir docs/BLOCKERS.md)
-- Comparaison avec l'interface officielle GSC
-- Aucune publication automatique
+### Verrou volontaire actif
 
-## PHASE 4 — Persistance et suivi
+Aucune campagne réelle, activation, validate_only distant, modification de budget ou dépense sans décision explicite du propriétaire. `ads_write_policy.write_enabled` reste à 0.
 
-- Migrations stabilisées, reprise inter-sessions testée, exports
+## Prochaines étapes prioritaires
 
-## PHASE 5 — Dashboard (INTERDITE avant validation phases précédentes)
+1. **Recette produit V1 par le propriétaire**
+   - Parcourir Performance, Recherche, Assistant, Brouillons et Rentabilité.
+   - Décider si le groupe unique guidé suffit pour les premières campagnes ou si l'édition multi-groupes doit être priorisée.
 
-- Examiner crawlseo avant développement
-- Backend FastAPI local + React
+2. **Mesure business avant optimisation**
+   - Documenter/préparer la configuration conversion Google Ads, consentement, déduplication et réconciliation abonnements payants.
+   - Ne modifier ni le site production ni les tags sans validation humaine.
+   - Brancher une source vérifiable de paiements/abonnements avant toute conclusion de rentabilité.
 
-## PHASE 6 — Stabilisation finale
+3. **Extension interface de préparation**
+   - Groupes d'annonces multiples dans l'assistant.
+   - Suggestions de titres/descriptions fondées sur preuves, avec contrôle anti-promesses.
+   - Reprendre les ciblages géographiques/langues depuis une référence Google validée plutôt qu'une liste courte.
 
-- Tests end-to-end, sécurité, documentation
+4. **Recette contrôlée de création — uniquement après autorisation explicite**
+   - Provisionner hors code l'autorisation d'écriture et sa note d'audit.
+   - Tester d'abord `validate_only` sur un brouillon relu.
+   - Puis, seulement si le propriétaire confirme, créer en statut PAUSED, vérifier l'état distant et journaliser.
+   - L'activation effective resterait une décision séparée.
+
+5. **Optimisation et correction continue**
+   - Comparaisons hebdomadaires de snapshots compatibles.
+   - Recommandations réversibles avec hypothèses, risques, rollback et validation humaine.
+   - Boucle ANALYSER → AGIR → MESURER → CORRIGER intégrée aux missions Devin existantes.
+
+## Hors périmètre volontaire de la V1
+
+- Meta, Microsoft, LinkedIn, TikTok, Shopping, Performance Max, YouTube et formats avancés.
+- Automatisation d'enchères ou de budgets.
+- Modification automatique du site de production ou des systèmes de consentement/paiement.
+- Nouvelle infrastructure d'isolation système Windows.

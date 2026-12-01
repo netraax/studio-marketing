@@ -387,6 +387,136 @@ MIGRATIONS = {
         SELECT RAISE(ABORT,'Ads review immutable'); END;
     """,
 
+    10: """
+    -- Ads V1 operationnelle : synchronisation lecture seule, recherche, rentabilite
+    -- et journal des operations. Aucune donnee publicitaire simulee.
+    -- La politique d'écriture est séparée pour conserver la table historique
+    -- ads_project_policy strictement additive et compatible avec les données/tests existants.
+    CREATE TABLE IF NOT EXISTS ads_write_policy (
+        project_id TEXT PRIMARY KEY REFERENCES projects(project_id),
+        write_enabled INTEGER NOT NULL DEFAULT 0 CHECK(write_enabled IN (0,1)),
+        authorization_note TEXT,
+        authorized_at TEXT,
+        authorized_by TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS ads_sync_runs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id TEXT NOT NULL REFERENCES projects(project_id),
+        customer_id TEXT,
+        customer_json TEXT,
+        started_at TEXT NOT NULL,
+        ended_at TEXT,
+        days INTEGER NOT NULL,
+        status TEXT NOT NULL,            -- running | completed | error | blocked
+        row_count INTEGER DEFAULT 0,
+        upserted_count INTEGER DEFAULT 0,
+        error TEXT,
+        data_nature TEXT NOT NULL DEFAULT 'real'
+    );
+    CREATE INDEX IF NOT EXISTS idx_ads_sync_project ON ads_sync_runs(project_id, started_at);
+
+    CREATE TABLE IF NOT EXISTS ads_performance_daily (
+        project_id TEXT NOT NULL REFERENCES projects(project_id),
+        customer_id TEXT NOT NULL,
+        campaign_id TEXT NOT NULL,
+        campaign_name TEXT,
+        campaign_status TEXT,
+        date TEXT NOT NULL,
+        impressions INTEGER NOT NULL DEFAULT 0,
+        clicks INTEGER NOT NULL DEFAULT 0,
+        cost_micros INTEGER NOT NULL DEFAULT 0,
+        conversions REAL NOT NULL DEFAULT 0,
+        conversions_value REAL NOT NULL DEFAULT 0,
+        collected_at TEXT NOT NULL,
+        data_nature TEXT NOT NULL DEFAULT 'real',
+        UNIQUE(project_id, customer_id, campaign_id, date, data_nature)
+    );
+    CREATE INDEX IF NOT EXISTS idx_ads_perf_project_date ON ads_performance_daily(project_id, date);
+    CREATE INDEX IF NOT EXISTS idx_ads_perf_campaign ON ads_performance_daily(project_id, campaign_id, date);
+
+    CREATE TABLE IF NOT EXISTS ads_keyword_metrics (
+        project_id TEXT NOT NULL REFERENCES projects(project_id),
+        keyword_normalized TEXT NOT NULL,
+        keyword_text TEXT NOT NULL,
+        language_id TEXT NOT NULL,
+        location_id TEXT NOT NULL,
+        avg_monthly_searches INTEGER,
+        competition TEXT,
+        competition_index INTEGER,
+        low_top_of_page_bid_micros INTEGER,
+        high_top_of_page_bid_micros INTEGER,
+        collected_at TEXT NOT NULL,
+        data_nature TEXT NOT NULL DEFAULT 'real',
+        PRIMARY KEY(project_id, keyword_normalized, language_id, location_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_ads_keyword_project ON ads_keyword_metrics(project_id, keyword_normalized);
+
+    CREATE TABLE IF NOT EXISTS ads_keyword_observations (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id TEXT NOT NULL REFERENCES projects(project_id),
+        keyword_normalized TEXT NOT NULL,
+        keyword_text TEXT NOT NULL,
+        language_id TEXT NOT NULL,
+        location_id TEXT NOT NULL,
+        avg_monthly_searches INTEGER,
+        competition TEXT,
+        competition_index INTEGER,
+        low_top_of_page_bid_micros INTEGER,
+        high_top_of_page_bid_micros INTEGER,
+        metric_hash TEXT NOT NULL,
+        collected_at TEXT NOT NULL,
+        data_nature TEXT NOT NULL DEFAULT 'real',
+        UNIQUE(project_id, keyword_normalized, language_id, location_id, metric_hash)
+    );
+
+    CREATE TABLE IF NOT EXISTS ads_conversion_facts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id TEXT NOT NULL REFERENCES projects(project_id),
+        occurred_at TEXT NOT NULL,
+        fact_type TEXT NOT NULL CHECK(fact_type IN ('signup_free','paid_subscription','revenue','refund')),
+        source TEXT NOT NULL,            -- manual_unverified | site_backend | payment_provider | google_ads
+        external_id TEXT NOT NULL DEFAULT '',
+        campaign_id TEXT,
+        value_minor INTEGER,
+        currency TEXT DEFAULT 'EUR',
+        attribution_note TEXT,
+        data_nature TEXT NOT NULL DEFAULT 'manual_unverified',
+        created_at TEXT NOT NULL,
+        UNIQUE(project_id, fact_type, source, external_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_ads_conversion_project ON ads_conversion_facts(project_id, occurred_at);
+
+    CREATE TABLE IF NOT EXISTS ads_operations (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id TEXT NOT NULL REFERENCES projects(project_id),
+        local_campaign_id TEXT,
+        operation TEXT NOT NULL,
+        status TEXT NOT NULL,            -- blocked | validate_only_ok | created_paused | error | activation_blocked
+        validate_only INTEGER NOT NULL DEFAULT 1,
+        payload_digest TEXT,
+        request_json TEXT,
+        response_json TEXT,
+        error TEXT,
+        actor TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        verified_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_ads_operations_project ON ads_operations(project_id, created_at);
+
+    CREATE TABLE IF NOT EXISTS ads_external_campaigns (
+        project_id TEXT NOT NULL REFERENCES projects(project_id),
+        local_campaign_id TEXT NOT NULL,
+        customer_id TEXT NOT NULL,
+        external_campaign_id TEXT,
+        resource_name TEXT,
+        status TEXT NOT NULL,
+        last_verified_at TEXT,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY(project_id, local_campaign_id)
+    );
+    """,
+
 }
 
 # statuts canoniques du cycle de vie — cles techniques, libelles francais dans l'UI
@@ -466,10 +596,18 @@ def migrate(conn: sqlite3.Connection) -> int:
 
 
 def _ensure_column(conn, table, column, decl):
+    exists = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone()
+    if not exists:
+        return
     cols = [r[1] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()]
     if column not in cols:
-        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
-        conn.commit()
+        try:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
+            conn.commit()
+        except sqlite3.OperationalError as exc:
+            if "duplicate column name" not in str(exc).lower():
+                raise
 
 
 def ensure_columns(conn):

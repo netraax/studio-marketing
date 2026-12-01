@@ -91,7 +91,8 @@ class CampaignStore:
         data = json.loads(row[2])
         if not hmac.compare_digest(draft_digest(data), row[1]):
             raise AdsConflict("Stored digest mismatch")
-        return {"version": row[0], "digest": row[1], "draft": data,
+        return {"project_id": project_id, "campaign_id": campaign_id,
+                "version": row[0], "digest": row[1], "draft": data,
                 "status": row[3] or "pending_local_review"}
 
     def save(self, *, project_id, campaign_id, expected_version, draft):
