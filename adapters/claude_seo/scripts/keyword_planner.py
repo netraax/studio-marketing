@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import importlib.metadata
 import os
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -42,11 +43,18 @@ def configuration_status() -> dict:
 
 def generate_keyword_ideas(seeds: list[str], language_id: str, location_id: str,
                            limit: int = 100) -> dict:
+    if (not isinstance(seeds, list) or not 1 <= len(seeds) <= 10
+            or any(not isinstance(seed, str) or not seed.strip() or len(seed) > 80
+                   or any(ord(char) < 32 for char in seed) for seed in seeds)):
+        raise ValueError("1 à 10 expressions métier valides maximum")
+    if type(limit) is not int or not 1 <= limit <= 100:
+        raise ValueError("1 à 100 résultats maximum")
+    if any(not isinstance(value, str) or not re.fullmatch(r"[0-9]{1,10}", value)
+           for value in (language_id, location_id)):
+        raise ValueError("identifiants langue et zone Google Ads invalides")
     status = configuration_status()
     if not status["available"]:
         return {"status": "blocked", "reason": status["reason"], "ideas": []}
-    if not 1 <= len(seeds) <= 10 or not 1 <= limit <= 100:
-        raise ValueError("1 à 10 expressions et 1 à 100 résultats maximum")
     try:
         from google.ads.googleads.client import GoogleAdsClient
 

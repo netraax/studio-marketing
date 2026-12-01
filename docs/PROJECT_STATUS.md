@@ -216,3 +216,18 @@ Mission refresh_gsc lancée depuis l'API dashboard. Preuves :
 - Mode bypass INTERDIT côté API (politique studio)
 - Les permissions sont par outil — une mission complexe peut en demander plusieurs
   (c'est le contrôle humain voulu, pas un bug)
+
+---
+
+## Keyword Planner — branche feature/keyword-planner-discovery (2026-12-01)
+
+Recette hors connexion avancée dans un worktree séparé, sans fusion et sans modification de la base active.
+
+- Dépendance optionnelle épinglée : `google-ads==35.1.0`.
+- Validations renforcées côté adaptateur Google Ads et conservation de l'historique de preuves lors d'un changement de marché/langue.
+- 32 tests ciblés Keyword Planner passés; suite unitaire complète sur copie SQLite : 49 tests passés.
+- Frontend : `npm ci`, lint (exit 0 avec warnings préexistants) et build production réussis.
+- API et navigateur vérifiés sur copie avec backend isolé `127.0.0.1:8766` : collecte bloquée proprement sans config, recommandation refusée avant qualification puis créée après qualification, filtre et affichage Opportunités corrects, Pianity non activé par défaut.
+- `VITE_API_BASE` ajouté côté frontend uniquement pour isoler les tests de backend; valeur par défaut inchangée (`127.0.0.1:8765`).
+
+État réel : aucune connexion Google Ads réelle n'a encore été faite. Le fichier `google-ads.yaml` et l'identifiant client ne sont pas configurés. Ne pas fusionner sans validation humaine explicite ni décision sur l'activation live.

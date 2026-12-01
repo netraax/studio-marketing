@@ -1,4 +1,4 @@
-const BASE = 'http://127.0.0.1:8765'
+const BASE = import.meta.env.VITE_API_BASE || 'http://127.0.0.1:8765'
 
 async function parseError(res) {
   // enrichit l'erreur avec le detail du backend (messages FastAPI) — jamais de crash ici

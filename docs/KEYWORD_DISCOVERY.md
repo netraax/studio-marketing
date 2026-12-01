@@ -35,8 +35,17 @@ qualification (intention, sources SERP, page existante ou article), puis validat
 
 ## Vérifications
 
-Exécuter .venv\Scripts\python.exe -m pytest tests/unit/test_keyword_discovery.py
-et les tests existants, puis le build frontend. Sauvegarder la DB locale avant essai.
+Exécuter .venv\Scripts\python.exe -m pytest tests/unit/test_keyword_discovery.py -q,
+puis .venv\Scripts\python.exe -m pytest tests/unit -q sur une copie de la base.
+Exécuter ensuite npm ci, npm run lint et npm run build dans dashboard/frontend.
+Sauvegarder la DB locale avant essai et ne jamais utiliser la base active comme base de test.
+
+Pour un test navigateur isolé sans toucher au studio qui tourne sur le port 8765,
+lancer le backend de la copie sur un autre port (par exemple 8766), puis dans
+dashboard/frontend en PowerShell :
+$env:VITE_API_BASE="http://127.0.0.1:8766"; npm run dev -- --host 127.0.0.1 --port 5173
+La valeur par défaut du frontend reste http://127.0.0.1:8765.
+
 La table existante est réutilisée; aucune migration spécifique à cette fonctionnalité.
 Ne pas fusionner avant contrôle local de Devin. Le SDK et les permissions Ads doivent
 être vérifiés sur l'installation réelle. Les volumes sont des estimations historiques
@@ -49,4 +58,4 @@ Sources:
 
 ## Reprise par Devin
 
-Lire [DEVIN_HANDOFF_KEYWORD_PLANNER.md](DEVIN_HANDOFF_KEYWORD_PLANNER.md) avant intégration locale. Les tests Python, le build React et la connexion réelle Google Ads restent à vérifier. Ne pas fusionner avant validation.
+Lire [DEVIN_HANDOFF_KEYWORD_PLANNER.md](DEVIN_HANDOFF_KEYWORD_PLANNER.md) avant intégration locale. Depuis le 2026-12-01, les tests hors connexion, le build React et un parcours navigateur sur copie ont été vérifiés par Devin; la connexion réelle Google Ads reste non vérifiée. Ne pas fusionner avant validation humaine explicite.

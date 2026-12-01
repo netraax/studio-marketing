@@ -86,11 +86,29 @@ def store_ideas(conn, config: dict, ideas: list[dict]) -> dict:
                 (project_id, TYPE, query),
             ).fetchone()
             evidence = json.loads(old[1] or "{}") if old else {}
+            language_id = str(settings["language_id"])
+            location_id = str(settings["location_id"])
+            if old and evidence.get("source") == "google_keyword_planner" and (
+                evidence.get("language_id"), evidence.get("location_id")
+            ) != (language_id, location_id) and evidence.get("collected_at"):
+                history = evidence.get("market_observations")
+                if not isinstance(history, list):
+                    history = []
+                snapshot = {
+                    "avg_monthly_searches": evidence.get("avg_monthly_searches"),
+                    "collected_at": evidence.get("collected_at"),
+                    "language_id": evidence.get("language_id"),
+                    "location_id": evidence.get("location_id"),
+                    "seeds": list(evidence.get("seeds") or []),
+                }
+                if snapshot not in history:
+                    history.append(snapshot)
+                evidence["market_observations"] = history
             evidence.update({
                 "source": "google_keyword_planner", "data_nature": "real",
                 "avg_monthly_searches": volume, "collected_at": now,
-                "language_id": str(settings["language_id"]),
-                "location_id": str(settings["location_id"]),
+                "language_id": language_id,
+                "location_id": location_id,
                 "seeds": settings["seeds"],
                 "note": "Estimation de demande Google Ads, ni impressions du site, ni difficulté SEO.",
             })

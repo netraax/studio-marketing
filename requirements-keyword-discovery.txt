@@ -1,1 +1,1 @@
-google-ads
+google-ads==35.1.0

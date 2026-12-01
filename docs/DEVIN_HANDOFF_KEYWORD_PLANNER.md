@@ -142,3 +142,44 @@ Ne pas enregistrer les mocks en base réelle.
   validation explicite de l'utilisateur; laisser la PR en brouillon si un blocage subsiste.
 
 Une réussite technique hors connexion n'est pas une collecte de mots-clés réelle.
+
+## 7. Mise à jour Devin — recette hors connexion (2026-12-01)
+
+Travail effectué dans le worktree local `../studio-marketing-keyword`, sans fusion et sans toucher à la base active du studio.
+
+### Corrections apportées
+
+- `requirements-keyword-discovery.txt` : `google-ads` épinglé en `35.1.0` (version compatible Python 3.12, publiée depuis plus de 7 jours). La dépendance a été installée dans la venv locale existante.
+- `adapters/claude_seo/scripts/keyword_planner.py` : validation renforcée des graines, de la limite et des identifiants langue/zone avant tout appel; aucun secret ou message SDK brut n'est retourné.
+- `engine/keyword_discovery.py` : en cas de changement de marché/langue, les preuves précédentes sont conservées dans `market_observations` au lieu d'être silencieusement écrasées.
+- `dashboard/frontend/src/api.js` : `VITE_API_BASE` permet de tester une copie sur un backend isolé; la valeur par défaut reste `http://127.0.0.1:8765`.
+- `tests/unit/test_keyword_discovery.py` : couverture portée à 32 tests ciblés.
+
+### Tests réellement exécutés
+
+- `python -m compileall -q engine dashboard/backend adapters/claude_seo/scripts` : réussi.
+- `python -m pytest tests/unit/test_keyword_discovery.py -q` : **32 passed**.
+- `python -m pytest tests/unit -q` sur copie de la base : **49 passed** (2 warnings FastAPI `on_event`, préexistants).
+- `npm ci` : réussi, 0 vulnérabilité rapportée par npm audit.
+- `npm run lint` : exit 0, warnings existants conservés (aucune erreur).
+- `npm run build` : réussi.
+- Proto réel google-ads v26 inspecté localement : les champs utilisés (`page_size`, langue, zone, seed) existent; aucun appel réseau effectué.
+
+### Recette API et navigateur sur copie
+
+Backend de la copie lancé sur `127.0.0.1:8766`; frontend isolé lancé sur `127.0.0.1:5173` avec `VITE_API_BASE=http://127.0.0.1:8766`.
+
+- `GET /api/health` : OK, copie SQLite détectée.
+- `GET /api/projects/vintalyze/opportunities` : `keyword_discovery.available=false`, raison `fichier Google Ads local absent`.
+- `POST /api/projects/vintalyze/keyword-discovery` : HTTP 200 avec `status=blocked`, `created=0`; aucun candidat inventé.
+- Candidat de test inséré directement dans la copie : avant qualification, `POST /api/opportunities/{id}/generate-recommendation` refuse avec HTTP 409.
+- Après qualification CLI avec intention et source, le même endpoint crée une recommandation dans la copie; l'opportunité passe à `accepted`, sans métriques GSC inventées.
+- Navigateur vérifié : bouton de collecte désactivé sans fichier Ads, raison visible; volume estimé visible; bouton de génération désactivé pour un candidat non qualifié; filtre Keyword Planner fonctionne; les opportunités GSC existantes restent visibles; sur Pianity, la découverte est correctement indisponible (`découverte non activée pour ce projet`).
+
+### Non exécuté / restant
+
+- Aucun appel réel Google Ads, aucune validation de permission, quota ou compte réel.
+- Aucune création de `google-ads.yaml`, aucun identifiant client configuré.
+- Pas de test responsive mobile complet.
+- Le cycle hebdomadaire réel complet n'a pas été relancé; les tests unitaires et le parcours de copie n'ont toutefois montré aucune régression.
+- Ne pas fusionner tant que le propriétaire n'a pas validé la recette et décidé ou non de configurer l'accès Google Ads réel.
