@@ -250,3 +250,12 @@ Correctifs appliqués :
 - Vérifications : compilation OK, suite unitaire 49/49 sur copie SQLite, `ls-remote`/`fetch`/`rev-parse` réels en moins de 1,1 s chacun, silencieux.
 
 Note runtime : le correctif n'est actif qu'après redémarrage du backend (le processus uvicorn ne recharge pas les modules à chaud). En parallèle, la mission d'implémentation #3 (`logiciel gestion vinted`, édition page d'accueil) s'est terminée avec 492 événements et sans erreur — diff en attente de relecture humaine dans Validations.
+
+## 2026-12-01 (fin de journée) — Fusion PR #3 : fondations Claude Ads (dormant)
+
+- PR #3 fusionnee dans main (merge commit) : module publicitaire offline-only — contrats de brouillon, calculs deterministes, politique locale fermee, migration additive 9 (4 tables ads), apercu UX dev-only (VITE_ADS_PREVIEW=true + mode dev requis, absent en production meme avec le flag).
+- **Aucune activation** : runtime_gate bloquant par defaut, aucune route API Ads, aucun acces compte, aucune depense. Gates P0 (isolation OS, autorite humaine authentifiee, runner ACP fail-closed) documentes dans docs/ROADMAP_CLAUDE_ADS.md, non implementes — requis avant toute connexion.
+- Correctifs d'integration appliques lors de la recette Windows : renommage adsPreviewChecks.mjs (collision de casse Windows cassant le build) ; renumérotation migration 8→9 (la base active enregistrait deja une version 8 sans rapport — vestige du schema initial).
+- Migration 9 appliquee sur la base active : 4 tables ads creees vides, donnees SEO intactes (18 opportunites, 5047 lignes GSC), integrity_check ok. Note : app.py ouvre ses connexions via sqlite3.connect brut — les migrations s'appliquent manuellement (python engine/db.py ou get_connection), comportement preexistant documente ici.
+- Validation : 106/106 tests unitaires, 11/11 tests Node, build production OK, lint 0 erreur, test d'integration sur copie de la base reelle.
+- Prochaines etapes Ads : recueillir l'avis UX du proprietaire sur l'aperçu (demande roadmap), puis gates P0 avant toute activation.
