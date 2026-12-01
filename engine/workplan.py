@@ -67,7 +67,7 @@ def project_state(conn: sqlite3.Connection, project_id: str) -> dict:
         SELECT recommendation_id, COUNT(*) AS n FROM article_versions GROUP BY recommendation_id
     """)
     opp_count = conn.execute(
-        "SELECT COUNT(*) FROM opportunities WHERE project_id=? AND status='proposed' AND score>=70",
+        "SELECT COUNT(*) FROM opportunities WHERE project_id=? AND status='proposed' AND (score>=70 OR type='keyword_discovery')",
         (project_id,)).fetchone()[0]
     last_engine = conn.execute(
         "SELECT MAX(started_at) FROM missions WHERE project_id=? AND status IN ('completed','partial')",
@@ -259,11 +259,11 @@ def tmpl_revue_opportunites(count: int) -> dict:
         "theme": "veille des opportunités",
         "title": "Examiner les opportunités chaudes",
         "estimated_minutes": 15,
-        "reason": f"{count} opportunité(s) de score ≥ 70 attendent une décision — ignorer ou transformer en recommandation",
+        "reason": f"{count} opportunité(s) prioritaires ou nouvelles demandes Keyword Planner attendent une décision",
         "links": {},
         "instructions": [
             "Ouvrez l'onglet Opportunités, triez par score.",
-            "Pour chaque score ≥ 70 : « détails » puis décidez — générer une recommandation ou ignorer.",
+            "Pour chaque score ≥ 70 ou candidat Keyword Planner : lire les preuves. Qualifier les nouveaux mots-clés avec Devin avant de générer une recommandation, ou ignorer.",
             "Ne transformez que ce qui correspond à votre business.",
         ],
         "verify": {"steps": [

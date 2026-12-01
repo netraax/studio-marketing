@@ -17,7 +17,12 @@
     "framework": "nuxt-vue"
   },
   "business": {
-    "competitors": ["Vintra", "VintManager", "Trendresell", "DressKare"],
+    "competitors": [
+      "Vintra",
+      "VintManager",
+      "Trendresell",
+      "DressKare"
+    ],
     "objectives": [
       "generer des inscriptions qualifiees via le trafic organique",
       "capter les requetes commerciales outil/crm/dashboard vinted",
@@ -25,8 +30,15 @@
     ]
   },
   "seo": {
-    "target_intents": ["commercial", "transactional", "informational"],
-    "excluded_paths": ["/app/", "/api/"],
+    "target_intents": [
+      "commercial",
+      "transactional",
+      "informational"
+    ],
+    "excluded_paths": [
+      "/app/",
+      "/api/"
+    ],
     "audit_sample_size": 15,
     "crawl_delay_seconds": 1.2
   },
@@ -34,5 +46,17 @@
     "gsc_scope": "readonly",
     "publication": "manual_validation_required",
     "paid_apis": "forbidden_without_authorization"
+  },
+  "keyword_discovery": {
+    "enabled": true,
+    "seeds": [
+      "logiciel gestion Vinted",
+      "analyse boutique Vinted",
+      "étude de marché Vinted",
+      "multipublication Vinted",
+      "gestion stock Vinted"
+    ],
+    "language_id": "1002",
+    "location_id": "2250"
   }
 }

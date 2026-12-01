@@ -43,3 +43,7 @@ google-service-account.json
 *credentials*.json
 !*credentials*.example.json
 buildlog.txt
+
+# Identifiants Google Ads — utiliser un emplacement hors dépôt
+google-ads.yaml
+google-ads.yml

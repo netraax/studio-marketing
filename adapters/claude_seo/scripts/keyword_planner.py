@@ -1,0 +1,78 @@
+"""Google Ads Keyword Planner, portage sélectif Claude SEO (MIT).
+
+Source: AgriciDaniel/claude-seo, scripts/keyword_planner.py,
+commit 5d7d85ef32ade08dd4265cb678af8357ca6e6098.
+Copyright (c) 2026 agricidaniel. Voir ../LICENSE-upstream.txt.
+Adaptations: configuration Ads indépendante de GSC, idées seulement, bornes,
+aucun identifiant dans les résultats, aucune opération de mutation Ads.
+"""
+from __future__ import annotations
+
+import importlib.metadata
+import os
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[3]
+
+
+def ads_config_path() -> Path:
+    return Path(os.environ.get(
+        "MARKETING_STUDIO_ADS_CONFIG",
+        str(Path.home() / ".config" / "marketing-studio" / "google-ads.yaml"),
+    )).expanduser().resolve()
+
+
+def configuration_status() -> dict:
+    try:
+        path = ads_config_path()
+        if path.is_relative_to(ROOT):
+            return {"available": False, "reason": "configuration Ads interdite dans le dépôt"}
+        if not path.is_file():
+            return {"available": False, "reason": "fichier Google Ads local absent"}
+        customer = os.environ.get("MARKETING_STUDIO_ADS_CUSTOMER_ID", "").replace("-", "").strip()
+        if len(customer) != 10 or not customer.isascii() or not customer.isdigit():
+            return {"available": False, "reason": "identifiant client Ads local absent ou invalide"}
+        importlib.metadata.version("google-ads")
+    except importlib.metadata.PackageNotFoundError:
+        return {"available": False, "reason": "dépendance optionnelle google-ads absente"}
+    except (OSError, ValueError):
+        return {"available": False, "reason": "configuration Ads locale inaccessible"}
+    return {"available": True, "reason": "configuration présente — connexion non vérifiée"}
+
+
+def generate_keyword_ideas(seeds: list[str], language_id: str, location_id: str,
+                           limit: int = 100) -> dict:
+    status = configuration_status()
+    if not status["available"]:
+        return {"status": "blocked", "reason": status["reason"], "ideas": []}
+    if not 1 <= len(seeds) <= 10 or not 1 <= limit <= 100:
+        raise ValueError("1 à 10 expressions et 1 à 100 résultats maximum")
+    try:
+        from google.ads.googleads.client import GoogleAdsClient
+
+        client = GoogleAdsClient.load_from_storage(path=str(ads_config_path()))
+        service = client.get_service("KeywordPlanIdeaService")
+        request = client.get_type("GenerateKeywordIdeasRequest")
+        request.customer_id = os.environ["MARKETING_STUDIO_ADS_CUSTOMER_ID"].replace("-", "").strip()
+        request.language = f"languageConstants/{language_id}"
+        request.geo_target_constants.append(f"geoTargetConstants/{location_id}")
+        request.keyword_plan_network = client.enums.KeywordPlanNetworkEnum.GOOGLE_SEARCH
+        request.include_adult_keywords = False
+        request.page_size = limit
+        request.keyword_seed.keywords.extend(seeds)
+        response = service.generate_keyword_ideas(request=request, retry=None, timeout=30)
+        ideas = []
+        for idea in response:
+            metrics = idea.keyword_idea_metrics
+            volume = int(metrics.avg_monthly_searches or 0)
+            ideas.append({
+                "keyword": idea.text,
+                "avg_monthly_searches": volume if volume > 0 else None,
+            })
+            if len(ideas) >= limit:
+                break
+        return {"status": "completed", "ideas": ideas}
+    except Exception as exc:
+        # Ne jamais retourner message/trace/credentials du SDK (même en cas d'erreur).
+        return {"status": "error", "reason": f"Google Ads : {type(exc).__name__}; vérifier les accès et quotas",
+                "ideas": []}

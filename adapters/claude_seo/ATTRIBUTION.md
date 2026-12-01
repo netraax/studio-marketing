@@ -36,3 +36,7 @@ Les scripts de `scripts/` et les documents de `references/` sont extraits du pro
 3. Exclus volontairement (hors MVP ou non conformes aux règles) : indexing_notify.py (API d'écriture),
    indexnow_submit.py, shopify_*, matomo_*, bing_*, moz_*, dataforseo_* (payant), ga4_* (phase future),
    keyword_planner.py (Google Ads), keywordseverywhere_api.py (payant), drift_* (phase monitoring), hooks/.
+
+## Portage optionnel Keyword Planner
+
+`scripts/keyword_planner.py` : adaptation sélective du même commit MIT ci-dessus. Seule la génération d'idées est portée. Configuration YAML Ads séparée, aucune mutation Ads, dépendance optionnelle et résultats bornés. Cette intégration ne modifie pas google_auth.py ni GSC.

@@ -44,6 +44,13 @@ requête, page, données, intention de recherche, problème/opportunité, action
 impact potentiel, effort, valeur commerciale, niveau de confiance, risques, métrique à surveiller.
 Prioriser les actions utiles et réalistes — pas les optimisations superficielles.
 
+## Complément optionnel — découverte Keyword Planner
+
+Uniquement en cycle réel (pas en fixture), lire le skill /seo-discovery.
+Si la configuration locale est disponible, lancer une collecte bornée une fois dans ce cycle.
+En cas d'absence d'accès ou d'erreur, poursuivre le cycle GSC sans fixture de découverte.
+Les candidats alimentent l'onglet Opportunités, pas les publications.
+
 ## Étape F — Préparation des actions (AUCUNE publication)
 
 Selon les opportunités :

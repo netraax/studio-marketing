@@ -583,6 +583,15 @@ def mission_detail(mission_id: str):
 
 # ---------- Opportunites ----------
 
+@app.post("/api/projects/{project_id}/keyword-discovery")
+def keyword_discovery(project_id: str):
+    from engine.keyword_discovery import run_discovery
+    try:
+        return run_discovery(project_id)
+    except ValueError:
+        raise HTTPException(400, "projet ou configuration de découverte invalide")
+
+
 @app.get("/api/projects/{project_id}/opportunities")
 def opportunities(project_id: str):
     """Opportunites enrichies : metriques GSC reelles des 28 derniers jours par requete,
@@ -620,6 +629,7 @@ def opportunities(project_id: str):
     TYPE_LABELS = {
         "quick_win": "victoire rapide", "declining": "en déclin", "ctr_gap": "écart de CTR",
         "cannibalization": "cannibalisation", "content_gap": "contenu manquant", "technical": "technique",
+        "keyword_discovery": "nouvelle demande (Keyword Planner)",
     }
     TYPE_ACTIONS = {
         "quick_win": "optimiser la page existante (titre, meta, contenu)",
@@ -628,6 +638,7 @@ def opportunities(project_id: str):
         "cannibalization": "consolider les pages concurrentes (fusion ou redirection)",
         "content_gap": "créer le contenu manquant ciblant cette requête",
         "technical": "correction technique du site",
+        "keyword_discovery": "qualifier avec Devin (intention, concurrence, page existante)",
     }
     out = []
     for o in data:
@@ -637,7 +648,7 @@ def opportunities(project_id: str):
                 ev = jsonlib.loads(o["evidence_json"])
             except (jsonlib.JSONDecodeError, TypeError):
                 pass
-        m = metrics.get(o["query"], {})
+        m = metrics.get(o["query"], {}) if o["type"] != "keyword_discovery" else {}
         imps = m.get("impressions", 0)
         out.append({
             **{k: o[k] for k in ("id", "query", "page_url", "type", "score", "confidence", "status", "detected_at")},
@@ -653,7 +664,13 @@ def opportunities(project_id: str):
                 "position": round(m["_wpos"] / imps, 1) if imps else None,
             } if m else None,
         })
+    from engine.keyword_discovery import discovery_status, project_config
+    try:
+        planner = discovery_status(project_config(project_id))
+    except ValueError:
+        planner = {"available": False, "reason": "projet inconnu"}
     return {"project_id": project_id, "opportunities": out, "data_nature": "real",
+            "keyword_discovery": planner,
             "period": {"start": cs.isoformat() if cs else None, "end": ce.isoformat() if ce else None},
             "methodology": "45% demande + 30% atteignabilite + 25% ctr_gap — engine/opportunities.py"}
 
@@ -680,6 +697,19 @@ def opportunity_to_recommendation(opp_id: int):
     detail = (f"Opportunité #{opp_id} ({opp['type']}, score {opp['score']}). "
               f"Page : {opp['page_url'] or 'non determinee'}. "
               f"Detectee le {(opp['detected_at'] or '')[:10]}.")
+    if opp["type"] == "keyword_discovery":
+        evidence = json.loads(opp["evidence_json"] or "{}")
+        q = evidence.get("qualification") or {}
+        if opp["status"] != "proposed" or q.get("action") not in ("new_article", "edit_page"):
+            conn.close()
+            raise HTTPException(409, "candidat à qualifier avec Devin avant recommandation")
+        atype = q["action"]
+        title = ("Créer le contenu ciblant" if atype == "new_article" else "Optimiser la page pour") + f" « {opp['query']} »"
+        detail = (f"Source Google Keyword Planner — estimation {evidence.get('avg_monthly_searches')} recherches/mois, "
+                  f"marché {evidence.get('location_id')}, langue {evidence.get('language_id')}. "
+                  f"Pas de position ni de difficulté SEO mesurée. Intention : {q.get('intent')}. "
+                  f"Page : {q.get('page_url') or 'nouveau contenu'}. "
+                  f"Analyse proposée : {q.get('note')}. Sources : {', '.join(q.get('sources') or [])}.")
     result = upsert_recommendation(
         conn, opp["project_id"], title, atype, detail=detail,
         priority="haute" if (opp["score"] or 0) >= 70 else "moyenne",
