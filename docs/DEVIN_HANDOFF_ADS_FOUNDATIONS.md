@@ -20,4 +20,9 @@ Il n'achève PAS la phase 0/1 : pas de preuve d'isolation Windows, pas de broker
 5. Après validation de ces gates, poursuivre la phase 2/3 de la roadmap : provenance mots-clés, UX guidée, intégration SEO. Les autres plateformes et skills restent en catalogue non activé. Pas de publication ou dépense, même après approbation locale.
 6. Reporter commandes/résultats et limites ; revue propriétaire avant fusion.
 
-Tests locaux non exécutés lors de ce commit (accès réseau GitHub depuis environnement de test indisponible). Ne pas considérer les tests écrits comme réussis. Aucun compte Google Ads, secret, site ou configuration existante modifié.
+## Résultat de test vérifié (2026-12-01)
+
+- Le clone GitHub depuis le conteneur a échoué (DNS), mais les 5 fichiers Python engine/ads et le fichier tests/unit/test_ads_foundations.py ont été reproduits dans un répertoire isolé et leurs 6 empreintes git hash-object correspondent exactement aux blobs du commit 6d5216048355de353ab3edc2c07b952a78b90482.
+- Commande exécutée : python -m pytest tests/unit/test_ads_foundations.py -q. Résultat réel : **27 passed in 0.07s**, SQLite mémoire, sans réseau et sans DB métier.
+- Non exécutés : suite SEO complète, validateur upstream et ses tests, environnement Windows, intégration ACP, sécurité OS, interface et connexion Google Ads. Ces tests ciblés ne démontrent pas l'isolation d'un agent possédant un accès arbitraire au système.
+- Aucun compte Google Ads, secret, site ou configuration existante modifié.
