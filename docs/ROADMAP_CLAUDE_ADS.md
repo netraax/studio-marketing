@@ -5,13 +5,15 @@
 
 ## Avancement réel — 2026-12-01
 
-Développement en cours dans [PR #3](https://github.com/netraax/studio-marketing/pull/3), branche feature/claude-ads-foundations. Handoff actualisé : [DEVIN_HANDOFF_ADS_FOUNDATIONS.md](https://github.com/netraax/studio-marketing/blob/a1b3488dda66c8d6f55b5e102fa9d2f9b672fca4/docs/DEVIN_HANDOFF_ADS_FOUNDATIONS.md).
+Développement en cours dans [PR #3](https://github.com/netraax/studio-marketing/pull/3), branche feature/claude-ads-foundations. Handoff actualisé : [DEVIN_HANDOFF_ADS_FOUNDATIONS.md](https://github.com/netraax/studio-marketing/blob/000632374340f4b42d8336855089c5e88edeb353/docs/DEVIN_HANDOFF_ADS_FOUNDATIONS.md).
 
 - Phase 0 : audit et conception documentés ; validation Keyword Planner PR #1, recette locale de référence et isolation restent à faire.
 - Phase 1 — **en cours, non validée** : premier portage upstream MIT, contrats de brouillon, politique locale fermée, calculs déterministes, migration additive 8 (4 tables Ads), version/digest et relecture locale immuables, plafond et projet contrôlés. Autorité de production non configurée, runtime Ads désactivé. Aucun accès au compte Ads.
 - Tests : lot 1, 27 cas ciblés passés (preuve historique) ; lot 2, 6 cas passés sur fichiers vérifiés et harness SQLite mémoire, 1 exclu (migration complète). Suite SEO, upgrade v7→v8 réel sur copie, Windows, authentification humaine et ACP non validés.
 - Bloquants P0 : implémenter l'hôte protégé et l'autorité humaine réelle, prouver isolation OS et runner ACP fail closed, puis seulement envisager broker de lecture. Les classes Python/ACL à venir ne constituent pas une protection déjà démontrée. Le plafond de brouillon n'est pas une limite de dépenses Google.
-- Phase 2 : calculs financiers hors connexion amorcés ; autres travaux à faire. Phases 3–6 non commencées. Ne pas activer Ads ni déclarer la phase 1 achevée avant les gates. Aucune fusion automatique.
+- Phase 2 — **commencée hors connexion, non validée** : calculs financiers du lot initial ; normalisation de rapports CSV journaliers Search/EUR (projection stricte et non format UI natif), rapprochement de snapshots GSC/Planner avec données et provenance distinctes, contrôle structurel des annonces et des références d'évidence. Dix références Claude Ads supplémentaires conservées sans activation. Commits 134a72923b3b30ce34896c9a6cae4c726730ba02 et de12c6b307cadd3044438245a9a5a57fbb978bd2.
+- Recette phase 2 : 23 tests ciblés réussis sur une copie isolée, sept empreintes Git identiques au dépôt ; aucune DB métier, aucun compte Ads, aucun test Windows ou SEO global. Le clone complet échoue par DNS. Import UI, mapping réel des comptes, stockage idempotent des résultats, intégration Keyword Planner et SEO, contrat complet de campagne et revue des affirmations restent à faire.
+- Phases 3–6 non commencées. Ne pas activer Ads ni déclarer la phase 1 achevée avant les gates. Aucune fusion automatique.
 
 ## 0. Décision et périmètre
 
