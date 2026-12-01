@@ -31,8 +31,8 @@ def configuration_status() -> dict:
         if not path.is_file():
             return {"available": False, "reason": "fichier Google Ads local absent"}
         customer = os.environ.get("MARKETING_STUDIO_ADS_CUSTOMER_ID", "").replace("-", "").strip()
-        if len(customer) != 10 or not customer.isascii() or not customer.isdigit():
-            return {"available": False, "reason": "identifiant client Ads local absent ou invalide"}
+        if customer and (len(customer) != 10 or not customer.isascii() or not customer.isdigit()):
+            return {"available": False, "reason": "identifiant client Ads local invalide"}
         importlib.metadata.version("google-ads")
     except importlib.metadata.PackageNotFoundError:
         return {"available": False, "reason": "dépendance optionnelle google-ads absente"}
@@ -61,7 +61,11 @@ def generate_keyword_ideas(seeds: list[str], language_id: str, location_id: str,
         client = GoogleAdsClient.load_from_storage(path=str(ads_config_path()))
         service = client.get_service("KeywordPlanIdeaService")
         request = client.get_type("GenerateKeywordIdeasRequest")
-        request.customer_id = os.environ["MARKETING_STUDIO_ADS_CUSTOMER_ID"].replace("-", "").strip()
+        customer = os.environ.get("MARKETING_STUDIO_ADS_CUSTOMER_ID", "").replace("-", "").strip()
+        if not customer:
+            from engine.ads.google_api import resolve_customer_id
+            customer = resolve_customer_id()
+        request.customer_id = customer
         request.language = f"languageConstants/{language_id}"
         request.geo_target_constants.append(f"geoTargetConstants/{location_id}")
         request.keyword_plan_network = client.enums.KeywordPlanNetworkEnum.GOOGLE_SEARCH

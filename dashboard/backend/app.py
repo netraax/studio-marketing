@@ -581,6 +581,30 @@ def mission_detail(mission_id: str):
     return {"mission": dict(m), "steps": steps, "data_nature": "real"}
 
 
+# ---------- Publicite Google Ads (lecture seule) ----------
+
+def _ads_project_config(project_id: str) -> dict:
+    from engine.missions import load_project_config
+    config = load_project_config(project_id)
+    if not config or config.get("project_id") != project_id:
+        raise HTTPException(400, "projet inconnu")
+    return config
+
+
+@app.post("/api/projects/{project_id}/ads/test-connection")
+def ads_test_connection(project_id: str):
+    from engine.ads.google_api import test_connection
+    return test_connection(_ads_project_config(project_id))
+
+
+@app.get("/api/projects/{project_id}/ads/overview")
+def ads_overview(project_id: str, days: int = 30):
+    from engine.ads.google_api import overview
+    if not 1 <= days <= 365:
+        raise HTTPException(400, "période de 1 à 365 jours requise")
+    return overview(_ads_project_config(project_id), days=days)
+
+
 # ---------- Opportunites ----------
 
 @app.post("/api/projects/{project_id}/keyword-discovery")

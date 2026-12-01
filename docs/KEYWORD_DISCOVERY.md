@@ -22,8 +22,10 @@ qualification (intention, sources SERP, page existante ou article), puis validat
    use_proto_plus: true
    json_key_file_path: C:/Users/<utilisateur>/.config/marketing-studio/google-ads-service-account.json
    Si un autre emplacement est choisi, définir MARKETING_STUDIO_ADS_CONFIG.
-   Définir MARKETING_STUDIO_ADS_CUSTOMER_ID dans l'environnement de lancement du studio
-   (ID client à 10 chiffres, sans tirets). Redémarrer le studio.
+   Si un seul compte Google Ads est accessible, il est auto-sélectionné. Sinon, définir
+   MARKETING_STUDIO_ADS_CUSTOMER_ID dans l'environnement de lancement du studio ou
+   google_ads.customer_id dans la configuration du projet (ID client à 10 chiffres).
+   Redémarrer le studio après changement d'environnement.
    Ne jamais transmettre les jetons ou clés dans un prompt, rapport, commit ou capture.
 4. Vintalyze est configuré avec cinq expressions de départ (France, français).
    Pour les autres projets, ajouter keyword_discovery dans config.json avec enabled,
@@ -64,4 +66,4 @@ Sources:
 
 ## Reprise par Devin
 
-Lire [DEVIN_HANDOFF_KEYWORD_PLANNER.md](DEVIN_HANDOFF_KEYWORD_PLANNER.md) avant intégration locale. Depuis le 2026-12-01, les tests hors connexion, le build React, un parcours navigateur sur copie et une collecte réelle Keyword Planner en lecture seule ont été vérifiés par Devin. Les candidats réels obtenus restent dans la copie de validation, pas dans la base active. Ne pas fusionner avant validation humaine explicite.
+Lire [DEVIN_HANDOFF_KEYWORD_PLANNER.md](DEVIN_HANDOFF_KEYWORD_PLANNER.md) avant intégration locale. Depuis le 2026-12-01, les tests hors connexion, le build React, un parcours navigateur et une collecte réelle Keyword Planner en lecture seule ont été vérifiés par Devin. La configuration actuelle auto-sélectionne le compte unique accessible si aucun Customer ID n'est défini. Aucune campagne ni dépense n'est créée. Ne pas fusionner avant validation humaine explicite.

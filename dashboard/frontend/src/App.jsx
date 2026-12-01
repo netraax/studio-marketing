@@ -13,10 +13,7 @@ import Pilotage from './pages/Pilotage'
 import Guide from './pages/Guide'
 import Settings from './pages/Settings'
 import MissionBanner from './components/MissionBanner'
-import AdsPreview from './pages/AdsPreview'
-import { previewEnabled } from './pages/adsPreviewChecks.mjs'
-
-const ADS_PREVIEW = previewEnabled(import.meta.env)
+import AdsDashboard from './pages/AdsDashboard'
 
 const NAV = [
   ['overview', 'Vue d\'ensemble'],
@@ -28,7 +25,7 @@ const NAV = [
   ['missions', 'Missions'],
   ['pilotage', 'Pilotage Devin'],
   ['articles', 'Articles'],
-  ...(ADS_PREVIEW ? [['ads', 'Publicité (aperçu)']] : []),
+  ['ads', 'Publicité'],
   ['guide', 'Guide d\'utilisation'],
   ['settings', 'Paramètres'],
 ]
@@ -87,11 +84,9 @@ export default function App() {
     const onNav = e => {
       if (!e.detail) return
       if (typeof e.detail === 'string') {
-        if (e.detail === 'ads' && !ADS_PREVIEW) return
         setScreen(e.detail)
         setFocus(null)
       } else {
-        if (e.detail.screen === 'ads' && !ADS_PREVIEW) return
         setScreen(e.detail.screen)
         setFocus(e.detail.focus || null)
       }
@@ -131,7 +126,6 @@ export default function App() {
   </div>
 
   const props = { project, focus, clearFocus }
-  const selectedProject = projects.find(p => p.project_id === project)
   const screens = {
     overview: <Overview {...props} />,
     plan: <PlanTravail {...props} />,
@@ -141,7 +135,7 @@ export default function App() {
     validations: <Validations {...props} />,
     missions: <Missions {...props} />,
     articles: <Articles {...props} />,
-    ...(ADS_PREVIEW ? { ads: <AdsPreview key={project} project={project} projectName={selectedProject?.name} siteUrl={selectedProject?.site_url} /> } : {}),
+    ads: <AdsDashboard key={project} project={project} />,
     pilotage: <Pilotage {...props} />,
     guide: <Guide />,
     settings: <Settings {...props} />,
