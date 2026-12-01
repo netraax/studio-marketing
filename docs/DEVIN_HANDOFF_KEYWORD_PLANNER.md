@@ -7,9 +7,7 @@ Base initiale : main, commit 380ff6e8ae50fe0f7ed6731805d944d8f296c3a6.
 Le premier commit d'intégration est 237a92ca1d37f0c9323d14fdb228bc26bfd53579.
 Lire le diff complet de la branche, AGENTS.md et docs/KEYWORD_DISCOVERY.md.
 
-Le code est écrit et versionné, pas validé en exécution locale. Les tests ajoutés
-n'ont pas été exécutés par ChatGPT, le build frontend n'a pas été vérifié et aucune
-connexion réelle Google Ads n'a été établie. Ne pas présenter ces étapes comme réussies.
+État initial au moment du handoff ChatGPT : le code était écrit et versionné, mais pas validé en exécution locale. Les tests ajoutés n'avaient pas été exécutés par ChatGPT, le build frontend n'avait pas été vérifié et aucune connexion réelle Google Ads n'avait été établie. Les sections 7 et 8 documentent maintenant la recette hors connexion puis la validation live réalisées par Devin.
 
 Objectif : terminer le portage sélectif du script Claude SEO Keyword Planner (MIT,
 commit 5d7d85ef32ade08dd4265cb678af8357ca6e6098) dans le studio existant.
@@ -97,14 +95,16 @@ La connexion Search Console déjà configurée ne suffit pas. Préserver stricte
 authentification, ses scopes et son compte de service.
 
 Consulter les documents officiels à jour :
-- https://developers.google.com/google-ads/api/docs/get-started/dev-token
+- https://developers.google.com/google-ads/api/docs/api-policy/access-levels
 - https://developers.google.com/google-ads/api/docs/client-libs/python/configuration
+- https://developers.google.com/google-ads/api/docs/oauth/service-accounts
 - https://developers.google.com/google-ads/api/docs/keyword-planning/generate-keyword-ideas
 
-Expliquer à l'utilisateur les prérequis et l'obtention du jeton développeur,
-du compte client Ads et des autorisations OAuth adaptées (ou service account
-si réellement pris en charge par la configuration et le compte).
-Ne pas présumer qu'un jeton de test permet Keyword Planning sur un compte réel.
+Depuis septembre 2026, les developer tokens ne sont plus nécessaires pour commencer :
+l'accès est attaché au projet Google Cloud. L'activation de l'API donne l'accès Test;
+l'accès Explorer peut atteindre les comptes de production mais exclut KeywordPlanIdeaService.
+Pour une collecte Keyword Planner réelle, il faut donc l'accès Basic, qui exige une
+vérification de marque OAuth. Ne pas présumer qu'un accès Test ou Explorer suffit.
 Ne créer aucune campagne, aucun budget, aucune dépense publicitaire.
 
 Utiliser un fichier google-ads.yaml indépendant, hors du dépôt :
@@ -176,10 +176,41 @@ Backend de la copie lancé sur `127.0.0.1:8766`; frontend isolé lancé sur `127
 - Après qualification CLI avec intention et source, le même endpoint crée une recommandation dans la copie; l'opportunité passe à `accepted`, sans métriques GSC inventées.
 - Navigateur vérifié : bouton de collecte désactivé sans fichier Ads, raison visible; volume estimé visible; bouton de génération désactivé pour un candidat non qualifié; filtre Keyword Planner fonctionne; les opportunités GSC existantes restent visibles; sur Pianity, la découverte est correctement indisponible (`découverte non activée pour ce projet`).
 
-### Non exécuté / restant
+### Non exécuté / restant après la recette hors connexion
 
-- Aucun appel réel Google Ads, aucune validation de permission, quota ou compte réel.
-- Aucune création de `google-ads.yaml`, aucun identifiant client configuré.
 - Pas de test responsive mobile complet.
 - Le cycle hebdomadaire réel complet n'a pas été relancé; les tests unitaires et le parcours de copie n'ont toutefois montré aucune régression.
-- Ne pas fusionner tant que le propriétaire n'a pas validé la recette et décidé ou non de configurer l'accès Google Ads réel.
+- Les appels réels ci-dessous ont été validés dans une copie de la base, pas dans la base active.
+- Ne pas fusionner sans validation humaine explicite.
+
+## 8. Mise à jour Devin — validation live Google Ads (2026-12-01)
+
+### Configuration réellement effectuée
+
+- Projet Google Cloud dédié `marketing-studio-ads-readonly` créé et Google Ads API activée.
+- Accès API **Basic** accordé après publication et validation du branding OAuth.
+- Le domaine public utilisé pour le branding a été vérifié via Search Console.
+- Service account créé sans rôle Cloud large; clé JSON conservée hors du dépôt dans `%USERPROFILE%\.config\marketing-studio\`.
+- Service account ajouté au compte Google Ads avec le niveau **Lecture seulement**.
+- `google-ads.yaml` créé hors du dépôt; `MARKETING_STUDIO_ADS_CUSTOMER_ID` configuré localement.
+- Aucun developer token n'a été utilisé; aucune campagne n'a été créée par Devin.
+
+### Appels réels exécutés avec autorisation utilisateur
+
+- `ListAccessibleCustomers` : le service account voit bien le compte client autorisé; l'identifiant client réel a été confirmé après correction d'une lecture initiale erronée dans l'interface.
+- Premier `python -m engine.keyword_discovery discover vintalyze` : `status=completed`, `received=5`, `created=2`, `candidates=2`.
+- Second appel identique : `status=completed`, `received=5`, `created=0`, `updated=2`, `candidates=2`; le nombre de lignes `keyword_discovery` est resté 2, confirmant la déduplication en conditions réelles.
+
+### Données réelles écrites dans la copie de validation
+
+- `logiciel gestion vinted` : volume mensuel estimé 10.
+- `étude de marché vinted` : volume mensuel estimé 10.
+
+Pour chaque candidat : source `google_keyword_planner`, langue `1002`, zone `2250`, score interne 0 signifiant non évalué. La base active d'origine contient toujours 0 ligne `keyword_discovery` après le test; les résultats réels sont uniquement dans la copie du worktree.
+
+### Limites
+
+- Les volumes sont des estimations historiques Google Ads, potentiellement arrondies; ils ne représentent ni trafic garanti, ni difficulté SEO, ni impressions GSC.
+- Les quotas exacts n'ont pas été explorés volontairement; seuls quelques appels ont été faits.
+- Pas de test responsive mobile complet ni de cycle hebdomadaire réel complet.
+- La branche n'est ni poussée ni fusionnée.

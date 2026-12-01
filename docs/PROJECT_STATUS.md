@@ -230,4 +230,6 @@ Recette hors connexion avancée dans un worktree séparé, sans fusion et sans m
 - API et navigateur vérifiés sur copie avec backend isolé `127.0.0.1:8766` : collecte bloquée proprement sans config, recommandation refusée avant qualification puis créée après qualification, filtre et affichage Opportunités corrects, Pianity non activé par défaut.
 - `VITE_API_BASE` ajouté côté frontend uniquement pour isoler les tests de backend; valeur par défaut inchangée (`127.0.0.1:8765`).
 
-État réel : aucune connexion Google Ads réelle n'a encore été faite. Le fichier `google-ads.yaml` et l'identifiant client ne sont pas configurés. Ne pas fusionner sans validation humaine explicite ni décision sur l'activation live.
+Validation live réalisée ensuite avec autorisation utilisateur : projet Google Cloud dédié, accès API Basic obtenu, branding OAuth validé et publié, service account ajouté à Google Ads en lecture seulement, configuration locale hors du dépôt. Deux appels réels `discover vintalyze` ont réussi : 5 idées reçues, 2 candidats créés puis 0 création et 2 mises à jour au second appel, sans duplication. Les candidats réels (`logiciel gestion vinted`, `étude de marché vinted`, volume estimé 10) sont uniquement dans la copie de validation; la base active contient toujours 0 ligne `keyword_discovery`.
+
+État réel : connexion Google Ads validée en lecture seule sur copie. Ne pas fusionner sans validation humaine explicite; aucune campagne, aucun budget et aucune dépense publicitaire n'ont été créés.

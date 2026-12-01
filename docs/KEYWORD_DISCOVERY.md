@@ -10,15 +10,21 @@ qualification (intention, sources SERP, page existante ou article), puis validat
 
 1. Installer la dépendance optionnelle dans la venv existante :
    .venv\Scripts\python.exe -m pip install -r requirements-keyword-discovery.txt
-2. Obtenir un accès Google Ads API autorisant Keyword Planning pour un vrai compte client
-   (compte manager / jeton développeur et OAuth Google Ads, ou service account autorisé).
-   Les accès Search Console seuls ne suffisent pas. Aucune campagne ni dépense n'est lancée.
-3. Créer le fichier Google Ads YAML selon la documentation officielle, hors du dépôt,
-   par défaut %USERPROFILE%\.config\marketing-studio\google-ads.yaml.
+2. Dans un projet Google Cloud dédié, activer Google Ads API. Depuis septembre 2026,
+   l'accès est attaché au projet Cloud; aucun developer token ni compte manager n'est
+   nécessaire pour commencer. L'activation donne l'accès Test. Pour KeywordPlanIdeaService
+   sur un compte réel, l'accès Basic est nécessaire : l'accès Explorer ne suffit pas.
+   Basic exige la vérification de marque OAuth. Les accès Search Console seuls ne suffisent
+   pas. Aucune campagne ni dépense n'est lancée.
+3. Créer un service account sans rôle Cloud large, télécharger sa clé JSON hors du dépôt,
+   puis ajouter l'email du service account dans Google Ads avec le niveau Lecture seulement.
+   Créer le fichier %USERPROFILE%\.config\marketing-studio\google-ads.yaml :
+   use_proto_plus: true
+   json_key_file_path: C:/Users/<utilisateur>/.config/marketing-studio/google-ads-service-account.json
    Si un autre emplacement est choisi, définir MARKETING_STUDIO_ADS_CONFIG.
    Définir MARKETING_STUDIO_ADS_CUSTOMER_ID dans l'environnement de lancement du studio
-   (ID du compte client, pas nécessairement celui du manager). Redémarrer le studio.
-   Ne jamais transmettre les jetons dans un prompt, rapport, commit ou capture.
+   (ID client à 10 chiffres, sans tirets). Redémarrer le studio.
+   Ne jamais transmettre les jetons ou clés dans un prompt, rapport, commit ou capture.
 4. Vintalyze est configuré avec cinq expressions de départ (France, français).
    Pour les autres projets, ajouter keyword_discovery dans config.json avec enabled,
    seeds, language_id, location_id selon le marché souhaité. Ne jamais supposer un marché.
@@ -58,4 +64,4 @@ Sources:
 
 ## Reprise par Devin
 
-Lire [DEVIN_HANDOFF_KEYWORD_PLANNER.md](DEVIN_HANDOFF_KEYWORD_PLANNER.md) avant intégration locale. Depuis le 2026-12-01, les tests hors connexion, le build React et un parcours navigateur sur copie ont été vérifiés par Devin; la connexion réelle Google Ads reste non vérifiée. Ne pas fusionner avant validation humaine explicite.
+Lire [DEVIN_HANDOFF_KEYWORD_PLANNER.md](DEVIN_HANDOFF_KEYWORD_PLANNER.md) avant intégration locale. Depuis le 2026-12-01, les tests hors connexion, le build React, un parcours navigateur sur copie et une collecte réelle Keyword Planner en lecture seule ont été vérifiés par Devin. Les candidats réels obtenus restent dans la copie de validation, pas dans la base active. Ne pas fusionner avant validation humaine explicite.
