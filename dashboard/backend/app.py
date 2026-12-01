@@ -672,7 +672,7 @@ def opportunities(project_id: str):
     return {"project_id": project_id, "opportunities": out, "data_nature": "real",
             "keyword_discovery": planner,
             "period": {"start": cs.isoformat() if cs else None, "end": ce.isoformat() if ce else None},
-            "methodology": "45% demande + 30% atteignabilite + 25% ctr_gap — engine/opportunities.py"}
+            "methodology": "GSC : 45% demande + 30% atteignabilite + 25% ctr_gap ; Keyword Planner : demande estimée, à qualifier séparément"}
 
 
 @app.post("/api/opportunities/{opp_id}/generate-recommendation")

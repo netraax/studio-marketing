@@ -152,7 +152,7 @@ def upsert_recommendation(conn: sqlite3.Connection, project_id: str, title: str,
     # des action_type differents selon les missions — la signature du titre est
     # la veritable cle, le type n'est qu'un indice
     rows = [dict(r) for r in conn.execute(
-        """SELECT id, title, detail, priority, lifecycle FROM recommendations
+        """SELECT id, title, detail, priority, lifecycle, opportunity_id, mission_id FROM recommendations
            WHERE project_id=?
            AND COALESCE(lifecycle, 'en_attente') NOT IN ('fusionnee', 'rejetee')""",
         (project_id,)).fetchall()]

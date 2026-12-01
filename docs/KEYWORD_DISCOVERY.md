@@ -46,3 +46,7 @@ Sources:
 - https://developers.google.com/google-ads/api/docs/keyword-planning/generate-keyword-ideas
 - https://developers.google.com/google-ads/api/docs/client-libs/python/configuration
 - https://github.com/AgriciDaniel/claude-seo/blob/5d7d85ef32ade08dd4265cb678af8357ca6e6098/scripts/keyword_planner.py
+
+## Reprise par Devin
+
+Lire [DEVIN_HANDOFF_KEYWORD_PLANNER.md](DEVIN_HANDOFF_KEYWORD_PLANNER.md) avant intégration locale. Les tests Python, le build React et la connexion réelle Google Ads restent à vérifier. Ne pas fusionner avant validation.

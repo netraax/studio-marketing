@@ -22,7 +22,7 @@ function OppCard({ o, onAction }) {
         {o.status !== 'proposed' && <span className="badge approved">{o.status === 'accepted' ? 'recommandation générée' : o.status}</span>}
       </div>
       <div className="opp-meta small dim">
-        {o.page_url && <span className="url">{o.page_url.replace('https://www.vintalyze.fr', '')}</span>}
+        {o.page_url && <span className="url">{o.page_url}</span>}
         {m && (
           <span>
             {m.impressions} impressions · {m.clicks} clics · CTR {m.ctr}% · pos. {m.position ?? '—'}
@@ -130,6 +130,7 @@ export default function Opportunities({ project, onNavigate }) {
       <div className="table-tools">
         <button disabled={collecting || !data.keyword_discovery?.available} onClick={discover}>{collecting ? 'Recherche en cours…' : 'Découvrir des mots-clés'}</button>
         <span className="small dim">{data.keyword_discovery?.reason}</span>
+        <button onClick={() => load().catch(err => setMsg(err.message))}>Actualiser la liste</button>
         <select value={source} onChange={e => setSource(e.target.value)}>
           <option value="all">Toutes les sources</option>
           <option value="gsc">Opportunités existantes</option>
