@@ -259,3 +259,7 @@ Note runtime : le correctif n'est actif qu'après redémarrage du backend (le pr
 - Migration 9 appliquee sur la base active : 4 tables ads creees vides, donnees SEO intactes (18 opportunites, 5047 lignes GSC), integrity_check ok. Note : app.py ouvre ses connexions via sqlite3.connect brut — les migrations s'appliquent manuellement (python engine/db.py ou get_connection), comportement preexistant documente ici.
 - Validation : 106/106 tests unitaires, 11/11 tests Node, build production OK, lint 0 erreur, test d'integration sur copie de la base reelle.
 - Prochaines etapes Ads : recueillir l'avis UX du proprietaire sur l'aperçu (demande roadmap), puis gates P0 avant toute activation.
+
+### Avis UX propriétaire sur l'aperçu Publicité (2026-12-01)
+
+Retour du propriétaire après essai du parcours complet en mode dev : **positif — « très bien, simple et ludique »**. La demande de la roadmap (recueillir l'avis sur la simplicité avant de développer plus) est satisfaite. Les étapes suivantes du module Ads restent conditionnées aux gates P0 (isolation OS, autorité humaine) avant toute connexion ; le développement UX peut continuer sur cette validation (contrats serveur, persistance, intégration Keyword Planner/opportunités — sans activation).
