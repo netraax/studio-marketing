@@ -135,3 +135,11 @@ Recette exécutée par Devin sur Windows dans un worktree isolé avec copie de l
 - Tests mobiles/responsives non exhaustifs ; contraste non mesuré instrumentalement.
 - Triggers et classes Python ne constituent toujours pas une sandbox ; gates phase 1 (hôte de confiance, isolation OS, runner ACP) non implémentés ni testés — hors périmètre de cette recette.
 - Aucun test avec de vraies données Google Ads ; aucune campagne, dépense ou connexion.
+
+## Intégration sur main (2026-12-01) — rebase + renumérotation migration
+
+- Branche rebasée sans conflit sur origin/main (0587f99) : 13 commits.
+- **Migration ads renumérotée 8 → 9** : la base active enregistrait déjà une version 8 sans rapport (vestige 2026-11-30) ; sans renumérotation les tables ads n'auraient jamais été créées en production.
+- Test d'intégration réel : copie fraîche de la base active AVEC le vestige v8 intact → migration vers 9, 4 tables ads créées, 18 opportunités/5047 lignes GSC intactes, integrity_check ok, 0 violation FK, idempotente.
+- Re-validation complète après rebase : compileall OK, **suite unitaire 106/106** (inclut désormais les tests Keyword Planner de main), node 11/11, build production OK, lint 0 erreur.
+- Le code reste dormant : runtime_gate bloquant, aucune route API Ads, onglet invisible en production, aucun accès ni dépense.

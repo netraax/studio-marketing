@@ -336,7 +336,7 @@ MIGRATIONS = {
     );
     """,
 
-    8: """
+    9: """
     -- Ads V1: offline only, no credentials, external campaign IDs or write capability.
     CREATE TABLE IF NOT EXISTS ads_project_policy (
         project_id TEXT PRIMARY KEY REFERENCES projects(project_id),
