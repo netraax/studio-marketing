@@ -12,7 +12,7 @@ class AdsAccessDenied(PermissionError):
 class DisabledAuthority:
     """Production default until an independently protected human authority exists."""
 
-    def authorize(self, *, project_id, operation, campaign_id, version, digest):
+    def authorize(self, *, project_id, operation, campaign_id, version, digest, decision=None, reason=None):
         raise AdsAccessDenied("Ads authority is not configured")
 
 

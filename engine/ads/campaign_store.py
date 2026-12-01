@@ -48,12 +48,12 @@ class CampaignStore:
             raise RuntimeError("Foreign keys not enabled")
         self.authority = DisabledAuthority() if authority is None else authority
 
-    def _authorize(self, project_id, campaign_id, operation, version=None, digest=None):
+    def _authorize(self, project_id, campaign_id, operation, version=None, digest=None, decision=None, reason=None):
         valid_project_id(project_id)
         _campaign(campaign_id)
         principal = self.authority.authorize(
             project_id=project_id, campaign_id=campaign_id, operation=operation,
-            version=version, digest=digest)
+            version=version, digest=digest, decision=decision, reason=reason)
         if not isinstance(principal, str) or not re.fullmatch(r"[a-zA-Z0-9_.:@-]{1,128}", principal):
             raise AdsAccessDenied("No trusted principal")
         return principal
@@ -133,7 +133,8 @@ class CampaignStore:
             raise ValueError("Review reason required")
         # No actor or approval flag in the request. A protected host must verify
         # the exact project, operation, campaign, revision and digest.
-        actor = self._authorize(project_id, campaign_id, "human_review", version, digest)
+        actor = self._authorize(project_id, campaign_id, "human_review", version, digest,
+                                decision, reason.strip())
         with self._transaction():
             site, ceiling = self._policy(project_id)
             current = self._head(project_id, campaign_id)
