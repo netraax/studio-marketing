@@ -87,9 +87,9 @@ def build_search_operations(client, customer_id: str, draft: dict):
         if draft["end_date"]:
             campaign.end_date_time = draft["end_date"] + " 23:59:59"
     else:
-        campaign.start_date = draft["start_date"].replace("-", "")
+        campaign.start_date = draft["start_date"]
         if draft["end_date"]:
-            campaign.end_date = draft["end_date"].replace("-", "")
+            campaign.end_date = draft["end_date"]
     campaign.network_settings.target_google_search = True
     campaign.network_settings.target_search_network = False
     campaign.network_settings.target_content_network = False
