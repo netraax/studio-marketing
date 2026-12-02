@@ -85,3 +85,36 @@ Tester particulièrement la concurrence, le crash après écriture distante et a
 Compte rendu daté avec SHA testé, versions, commandes exactes, nombre de tests réussis/échoués/ignorés, preuves expurgées, captures de l'interface, résultats du compte test, écarts et correctifs. Indiquer séparément : code prêt, tests locaux réussis, test distant non facturable réussi, décision propriétaire de mise en service. Garder PR en brouillon jusqu'à validation. Ne fusionner ou activer rien sans accord explicite. Aucun secret dans les rapports.
 
 Références officielles : https://developers.google.com/google-ads/api/samples/update-campaign ; https://developers.google.com/google-ads/api/docs/campaigns/budgets/overview ; https://developers.google.com/google-ads/api/docs/campaigns/create-campaigns .
+
+## 6. Évolution validée par le propriétaire — copilote simple et analyse de campagne
+
+Statut au 2 décembre 2026 : **plan approuvé, développement non réalisé**. À traiter sans retarder la recette de la création/activation actuelle. Réutiliser les modules existants ; pas de chatbot, nouveau fournisseur IA, système multi-agents ou infrastructure supplémentaire.
+
+### Lot A — analyser la campagne sélectionnée
+
+- Dans Publicité > Performance, ajouter « Analyser cette campagne » ; utiliser la campagne et la période sélectionnées, en cours ou terminée. Sans sélection, nommer explicitement l'analyse globale.
+- Réutiliser `engine/ads/performance.py` et `engine/ads/insights.py`. Les routes GET ads/analysis et POST ads/analysis/recommendations doivent recevoir le même campaign_id et la même période que la vue Performance. Ne pas mélanger les comptes ni attribuer des revenus business globaux à une campagne particulière.
+- Présenter un bilan court : résultats constatés, points forts, points à améliorer, jusqu'à trois actions justifiées. Utiliser impressions, clics, CTR, coût, CPC, conversions, CPA et ROAS lorsque interprétables. Comparer uniquement des périodes/campagnes comparables. Afficher les dates, la dernière synchronisation et les limites de mesure ; pas de seuil universel ni de causalité inventée.
+- Conserver les conclusions utiles via le système de recommandations existant, avec identifiant de campagne, compte, période, date et preuves. Déduplication par périmètre ; ne pas écraser les enseignements d'une autre campagne. Distinguer « pas encore de données » de zéro observé.
+- Ne pas prétendre analyser les performances par mot-clé ou annonce : la collecte actuelle est par jour/campagne. Si ce niveau de détail est indispensable, documenter la collecte lecture seule manquante séparément ; ne pas inventer les gagnants.
+
+### Lot B — enrichir les six étapes du formulaire existant
+
+Ajouter un encadré « Conseils du copilote » dans AdsPreview.jsx / AdsPreviewPanels.jsx. Afficher au plus quelques conseils pertinents, une justification courte, les sources et un bouton « Appliquer la suggestion » uniquement lorsqu'une modification locale du brouillon est valide.
+
+1. Objectif : expliquer inscription vs abonnement payant selon la mesure disponible ; proposer un marché uniquement sur preuves compatibles.
+2. Mots-clés : réutiliser Search Console et Keyword Planner, classer les pistes selon pertinence commerciale, volumes, concurrence et enchères ; différencier impressions SEO et volume de recherche. Filtrer les métriques Planner par pays/langue sélectionnés (l'estimation actuelle indexe uniquement par mot-clé) et indiquer les données manquantes.
+3. Budget : partir du budget choisi par le propriétaire, des CPC mesurés compatibles ou des proxies Planner explicitement identifiés. Montrer une fourchette de clics et dépense indicative sur la durée ; aucune promesse de résultat ni augmentation automatique. Ne pas appeler le budget quotidien moyen Google un plafond absolu.
+4. Annonce : suggérer quelques titres/descriptions à partir du contexte projet et des mots-clés, sans allégations commerciales non vérifiées. Vérifier les longueurs et la destination. Réutiliser les skills Devin existants si nécessaire, sans discussion interactive imposée.
+5. Mesure : signaler tracking absent/non vérifié, différencier inscriptions et abonnements. Expliquer la stratégie d'enchères ; ne proposer une valeur applicable que si le formulaire, le contrat et le SDK la supportent réellement. Corriger le CPC manuel nul avant toute création réelle.
+6. Relecture : vérifier cohérence budget/dates/ciblage/textes et afficher les enseignements des campagnes précédentes pertinents au même projet/compte/objectif/marché. Ne pas modifier le brouillon sans clic explicite.
+
+### Recette complémentaire
+
+- Deux campagnes de test aux résultats différents : sélectionner A puis B, vérifier les métriques, conclusions et recommandations persistées distinctes ; changer la période et le projet, vérifier l'absence de résultat obsolète.
+- Campagne sans diffusion, sans conversion, données récentes ou attribution non vérifiée : conseils prudents, aucune statistique inventée ni conclusion de rentabilité infondée.
+- Deux marchés avec le même mot-clé et enchères différentes : les conseils et estimations utilisent le marché choisi.
+- Créer un nouveau brouillon : les enseignements pertinents apparaissent dans les étapes, sans imposer les choix précédents. Sans historique, assistance fondée sur les seules données disponibles.
+- Appliquer une suggestion locale, enregistrer et relire une nouvelle version ; aucune écriture distante déclenchée. Vérifier la régression des tests, le build frontend et le parcours Windows avant intégration.
+
+Critère final : créer → diffuser sous contrôle propriétaire → mesurer → analyser → améliorer le prochain brouillon, dans les écrans actuels et sans complexité supplémentaire. Les fonctionnalités d'analyse et de conseil ne nécessitent pas d'écriture Google Ads.
