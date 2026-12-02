@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { get, post, put } from '../api'
 import AdsPreview from './AdsPreview'
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend } from 'recharts'
@@ -51,6 +51,9 @@ export default function AdsDashboard({ project, projectName, siteUrl }) {
   const [drafts, setDrafts] = useState(null)
   const [profitability, setProfitability] = useState(null)
   const [analysis, setAnalysis] = useState(null)
+  const analysisRequest = useRef(0)
+  const analysisKey = `${project}|${days}|${campaignId}`
+  const currentAnalysis = analysis?.key === analysisKey ? analysis.result : null
   const [loading, setLoading] = useState(false)
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
@@ -91,8 +94,15 @@ export default function AdsDashboard({ project, projectName, siteUrl }) {
 
   const loadAnalysis = useCallback(async () => {
     if (!project) return
-    try { setAnalysis(await get(`/api/projects/${encoded}/ads/analysis?days=${days}`)) } catch (err) { setError(err.message) }
-  }, [project, encoded, days])
+    const request = ++analysisRequest.current
+    const query = new URLSearchParams({ days: String(days) })
+    if (campaignId) query.set('campaign_id', campaignId)
+    setAnalysis(null)
+    try {
+      const result = await get(`/api/projects/${encoded}/ads/analysis?${query}`)
+      if (request === analysisRequest.current) setAnalysis({ key: analysisKey, result })
+    } catch (err) { if (request === analysisRequest.current) setError(err.message) }
+  }, [project, encoded, days, campaignId, analysisKey])
 
   useEffect(() => { loadPerformance() }, [loadPerformance])
   useEffect(() => { loadResearch(); loadDrafts(); loadProfitability(); loadAnalysis() }, [loadResearch, loadDrafts, loadProfitability, loadAnalysis])
@@ -117,7 +127,7 @@ export default function AdsDashboard({ project, projectName, siteUrl }) {
 
   const sync = () => run(async () => post(`/api/projects/${encoded}/ads/sync?days=${days}`, {}), 'sync', async () => { await loadPerformance(); await loadAnalysis() })
   const refreshKeywords = () => run(async () => post(`/api/projects/${encoded}/ads/keywords/refresh`, {}), 'keywords', loadResearch)
-  const persistAnalysis = () => run(async () => post(`/api/projects/${encoded}/ads/analysis/recommendations?days=${days}`, {}), 'analysis', null)
+  const persistAnalysis = () => run(async () => post(`/api/projects/${encoded}/ads/analysis/recommendations?${new URLSearchParams({ days: String(days), ...(campaignId ? { campaign_id: campaignId } : {}) })}`, {}), 'analysis', null)
   const recommendKeyword = keyword => run(async () => post(`/api/projects/${encoded}/ads/keywords/recommendations`, { keywords: [keyword] }), 'reco', null)
 
   async function saveDraft(payload, campaign) {
@@ -200,6 +210,19 @@ export default function AdsDashboard({ project, projectName, siteUrl }) {
         <button disabled={busy === 'sync'} onClick={sync}>{busy === 'sync' ? 'Synchronisation…' : 'Synchroniser Google Ads'}</button>
         <button disabled={loading} onClick={loadPerformance}>{loading ? 'Lecture…' : 'Actualiser la vue locale'}</button>
       </div>
+      <button disabled={!!busy} onClick={loadAnalysis}>{campaignId ? 'Analyser cette campagne' : 'Analyser toutes les campagnes'}</button>
+      {currentAnalysis && <section className="card">
+        <h3>Bilan {campaignId ? 'de la campagne sélectionnée' : 'du compte'}</h3>
+        <p className="small dim">{currentAnalysis.scope?.period?.start} → {currentAnalysis.scope?.period?.end} · Synchronisation : {currentAnalysis.scope?.synced_at || 'non disponible'}</p>
+        <h4>Points forts constatés</h4>
+        {currentAnalysis.strengths?.length ? <ul>{currentAnalysis.strengths.map((s, i) => <li key={i}>{s}</li>)}</ul> : <p>Aucun point fort établi sur ces données.</p>}
+        <h4>Points à vérifier</h4>
+        <ul>{currentAnalysis.observations.map((o, i) => <li key={i}>{o.text}</li>)}</ul>
+        {currentAnalysis.missing_inputs.map((m, i) => <p className="small dim" key={i}>{m}</p>)}
+        <h4>Actions proposées</h4>
+        <ul>{currentAnalysis.recommendations.map((r, i) => <li key={i}><strong>{r.title}</strong>{r.reason && ` — ${r.reason}`}</li>)}</ul>
+        <button disabled={!!busy || !currentAnalysis.summary} onClick={persistAnalysis}>Conserver les recommandations</button>
+      </section>}
       {overview?.sync && <p className="small dim">Dernière synchronisation réussie : {overview.sync.ended_at || overview.sync.started_at} · {overview.sync.row_count ?? 0} ligne(s) reçue(s). Vue strictement lue depuis SQLite.</p>}
       {customer.customer_id && <p><strong>{customer.name || 'Compte Google Ads'}</strong> — {customer.customer_id} <span className="dim">{customer.currency_code} · {customer.time_zone}</span></p>}
       {summary && <>
@@ -242,14 +265,14 @@ export default function AdsDashboard({ project, projectName, siteUrl }) {
           <td><button onClick={() => recommendKeyword(row.keyword)} disabled={busy === 'reco'}>Recommander</button></td>
         </tr>)}
       </tbody></table> : <p className="note">Aucune donnée Keyword Planner ou SEO disponible. Lancez une actualisation; les erreurs de permission/quota resteront affichées sans substitution fictive.</p>}
-      {analysis && <section className="card"><h3>Analyse intégrée</h3>
-        <p className="small dim">{analysis.methodology}</p>
-        <ul>{analysis.observations.map((o, i) => <li key={i}><strong>{o.severity}</strong> — {o.text}</li>)}</ul>
-        {analysis.missing_inputs.map((m, i) => <p key={i} className="small dim">Entrée manquante : {m}</p>)}
+      {currentAnalysis && <section className="card"><h3>Analyse intégrée</h3>
+        <p className="small dim">{currentAnalysis.methodology}</p>
+        <ul>{currentAnalysis.observations.map((o, i) => <li key={i}><strong>{o.severity}</strong> — {o.text}</li>)}</ul>
+        {currentAnalysis.missing_inputs.map((m, i) => <p key={i} className="small dim">Entrée manquante : {m}</p>)}
       </section>}
     </>}
 
-    {tab === 'assistant' && <AdsPreview project={project} projectName={projectName} siteUrl={siteUrl}
+    {tab === 'assistant' && <AdsPreview key={project} project={project} projectName={projectName} siteUrl={siteUrl}
       initial={resumeDraft} onSave={saveDraft} onSaved={() => { setResumeDraft(null); loadDrafts(); setTab('drafts') }} />}
 
     {tab === 'drafts' && <>
