@@ -71,3 +71,42 @@ def verify_worktree(impl: dict, git) -> tuple[str, str]:
     if not git(wt, ["merge-base", "--is-ancestor", impl["base_commit"], "HEAD"]).get("ok"):
         raise ValueError("commit de base absent de la branche")
     return repo, base
+
+
+def attest_target(impl: dict, git) -> dict:
+    """Retro-attestation NON DESTRUCTIVE d'une implementation ancienne sans instantane.
+
+    Ne modifie aucune donnee : verifie le worktree reel (chemin, remotes lecture/push,
+    branche) puis calcule le commit de base effectif — le merge-base factuel entre HEAD
+    et origin/<branche> apres fetch. Leve ValueError si la moindre verification echoue :
+    aucune valeur n'est alors retenue, jamais de reattribution automatique.
+    """
+    repo, branch, local = config_target(impl["project_id"])
+    if impl.get("base_branch") and impl["base_branch"] != branch:
+        raise ValueError(
+            f"branche enregistree ({impl['base_branch']}) differente de la configuration ({branch})"
+            " — verification humaine requise, revalidation automatique refusee")
+    root = Path(local).resolve()
+    wt = Path(impl.get("worktree_path") or "").resolve()
+    expected = (root / ".seo-worktrees" / f"impl-{impl['id']}").resolve()
+    if wt != expected or not wt.is_dir() or not wt.is_relative_to(root / ".seo-worktrees"):
+        raise ValueError("worktree absent ou hors du chemin attendu — impossible d'attester")
+    def checked(args, timeout=30):
+        result = git(wt, args, timeout=timeout)
+        if not result.get("ok"):
+            raise ValueError("verification Git impossible: " + (result.get("stderr") or "")[:200])
+        return result.get("stdout", "").strip()
+    if normalize_repo(checked(["remote", "get-url", "origin"])) != repo:
+        raise ValueError("remote Git du worktree incoherent avec la configuration projet")
+    push_urls = checked(["remote", "get-url", "--push", "--all", "origin"]).splitlines()
+    if not push_urls or any(normalize_repo(url) != repo for url in push_urls):
+        raise ValueError("remote de push incoherent avec la configuration projet")
+    if checked(["branch", "--show-current"]) != impl.get("branch"):
+        raise ValueError("branche courante du worktree incoherente avec l'implementation")
+    if not git(wt, ["fetch", "origin"], timeout=120).get("ok"):
+        raise ValueError("git fetch impossible — pas d'attestation sur une reference obsolete")
+    merge_base = checked(["merge-base", "HEAD", f"origin/{branch}"])
+    if not re.fullmatch(r"[0-9a-f]{40,64}", merge_base):
+        raise ValueError("merge-base introuvable — la branche ne partage aucun ancetre avec la cible")
+    return {"target_repo": repo, "target_local_path": str(root),
+            "base_branch": branch, "base_commit": merge_base}

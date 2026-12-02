@@ -348,9 +348,21 @@ function ImplementationCard({ impl, onRefresh, caps }) {
     finally { setBusy(false) }
   }
 
+  async function revalidate() {
+    if (busy) return
+    setBusy(true); setMsg(null)
+    try {
+      const r = await post(`/api/implementations/${impl.id}/revalidate-target`, {})
+      setMsg(`Cible attestée : ${r.target_repo} @ ${r.base_branch}, base ${r.base_commit.slice(0, 8)} — vérifiée dans le worktree réel.`)
+      onRefresh()
+    } catch (e) { setMsg(`Revalidation impossible : ${e.detail || e.message}`) }
+    finally { setBusy(false) }
+  }
+
   const st = impl.status
   const correctable = ['modifications_pretes', 'en_cours', 'commit_effectue', 'correction_echouee'].includes(st)
   const inMission = ['en_cours', 'correction_en_cours'].includes(st)
+  const needsRevalidation = !impl.target_repo && !['production_confirmee', 'fusionnee'].includes(st)
   const revisions = impl.revisions || []
   return (
     <div className="rec impl-card" data-focus-type="implementation" data-focus-id={impl.id}>
@@ -387,6 +399,11 @@ function ImplementationCard({ impl, onRefresh, caps }) {
       {!inMission && st !== 'production_confirmee' && <DiffSummary impl={impl} />}
 
       <div className="actions">
+        {needsRevalidation && (
+          <button className="ok" disabled={busy}
+            title="atteste le dépôt, la branche et le commit de base réels de cette ancienne implémentation — vérification factuelle dans le worktree, rien n'est inventé"
+            onClick={revalidate}>attester la cible git</button>
+        )}
         {["bloquee", "correction_echouee"].includes(st) && impl.worktree_path && (
           <button className="ok" disabled={busy} onClick={resume}>Reprendre la mission</button>
         )}

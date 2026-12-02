@@ -14,7 +14,7 @@ import sqlite3
 from datetime import datetime, timezone
 
 from engine.db import set_lifecycle, ensure_columns
-from engine.project_target import config_target, verify_worktree
+from engine.project_target import config_target, verify_worktree, attest_target
 from engine.worktrees import (
     create_seo_worktree, worktree_status, worktree_diff, git, publication_precheck,
     sync_worktree_base,
@@ -409,6 +409,36 @@ def check_before_publication(impl: dict) -> dict:
             f"(actuel {current_short}), mais la simulation de fusion ne detecte aucun conflit."
         ),
     }
+
+
+def revalidate_target(conn: sqlite3.Connection, impl_id: int) -> dict:
+    """Retro-attestation d'une implementation ancienne sans instantane Git.
+
+    Jamais automatique : declenchee uniquement par clic utilisateur. Aucune valeur
+    n'est devinee — le commit de base retenu est le merge-base factuel constate dans
+    le worktree apres verification du chemin, des remotes et de la branche. Les
+    implementations terminales (production confirmee) ne sont pas touchees."""
+    row = conn.execute("SELECT * FROM implementations WHERE id=?", (impl_id,)).fetchone()
+    if not row:
+        return {"ok": False, "error": "implementation inconnue"}
+    impl = dict(row)
+    if impl.get("target_repo"):
+        return {"ok": False, "error": "cible deja attestee — aucune reattribution possible"}
+    if impl["status"] in ("production_confirmee", "fusionnee"):
+        return {"ok": False, "error": "implementation terminale — historique conserve, aucune attestation necessaire"}
+    try:
+        attested = attest_target(impl, git)
+    except ValueError as exc:
+        return {"ok": False, "error": str(exc)}
+    evidence = (f"revalidation cible : depot {attested['target_repo']}, branche {attested['base_branch']}, "
+                f"commit de base {attested['base_commit'][:12]} — merge-base factuel verifie dans le worktree")
+    conn.execute(
+        """UPDATE implementations SET target_repo=?, target_local_path=?, base_commit=?, base_branch=?,
+           notes = COALESCE(notes, '') || char(10) || ? WHERE id=?""",
+        (attested["target_repo"], attested["target_local_path"], attested["base_commit"],
+         attested["base_branch"], evidence, impl_id))
+    conn.commit()
+    return {"ok": True, **attested, "note": evidence}
 
 
 def git_operation(conn: sqlite3.Connection, impl_id: int, operation: str,

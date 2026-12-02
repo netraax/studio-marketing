@@ -1786,6 +1786,18 @@ class GitOpInput(BaseModel):
     message: str | None = None
 
 
+@app.post("/api/implementations/{impl_id}/revalidate-target")
+def implementation_revalidate_target(impl_id: int):
+    """Retro-attestation d'une implementation ancienne — clic utilisateur explicite.
+    Verifie le worktree reel puis fixe depot/chemin/commit de base factuels."""
+    conn = db()
+    result = impl_mod.revalidate_target(conn, impl_id)
+    conn.close()
+    if not result.get("ok"):
+        raise HTTPException(409, result.get("error", "revalidation impossible"))
+    return result
+
+
 @app.post("/api/implementations/{impl_id}/git/{operation}")
 def implementation_git_op(impl_id: int, operation: str, inp: GitOpInput):
     """Operations Git deterministes — chacune est une autorisation explicite.
