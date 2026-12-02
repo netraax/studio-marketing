@@ -250,7 +250,8 @@ export default function PlanTravail({ project }) {
     }
     const ads = async () => {
       try {
-        await post(`/api/projects/${project}/ads/sync`, {})
+        const result = await post(`/api/projects/${project}/ads/sync`, {})
+        if (result.status !== 'completed') throw new Error(result.error || 'Collecte non confirmée')
         setRefreshInfo(p => ({ ...p, ads: 'Synchronisation Google Ads terminée' }))
       } catch (e) {
         setRefreshInfo(p => ({ ...p, ads: 'Google Ads non actualisé : ' + e.message }))
