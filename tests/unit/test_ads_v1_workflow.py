@@ -110,6 +110,13 @@ def test_v2_estimate_draft_review_and_write_blocked(conn):
     assert conn.execute("SELECT COUNT(*) FROM ads_operations").fetchone()[0] >= 2
 
 
+def test_disabled_project_creation_returns_blocked_not_exception(conn):
+    disabled = {**CONFIG, "google_ads": {"drafts_enabled": False, "max_daily_budget_minor": 5000}}
+    result = create_search_campaign(conn, disabled, "missing", validate_only=True)
+    assert result["status"] == "blocked"
+    assert any("non activée" in reason or "plafond budgétaire" in reason for reason in result["reasons"])
+
+
 def test_business_profitability_distinguishes_platform_and_facts(conn):
     conn.execute("INSERT INTO projects(project_id,name,site_url,created_at) VALUES (?,?,?,?)",
                  ("alpha", "Alpha", "https://example.com", "t"))

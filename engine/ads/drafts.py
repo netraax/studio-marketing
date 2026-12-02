@@ -91,7 +91,9 @@ def save_draft(conn: sqlite3.Connection, config: dict, draft: dict,
 
 
 def read_draft(conn: sqlite3.Connection, config: dict, campaign_id: str) -> dict | None:
-    ensure_policy(conn, config)
+    policy = ensure_policy(conn, config)
+    if not policy["enabled"]:
+        raise AdsAccessDenied(policy.get("reason") or "préparation publicitaire non activée pour ce projet")
     return store_for(conn, config["project_id"]).read(project_id=config["project_id"], campaign_id=campaign_id)
 
 

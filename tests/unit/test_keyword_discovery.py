@@ -172,7 +172,7 @@ def test_run_discovery_with_mocked_success(monkeypatch, tmp_path):
     config = {
         "project_id": "test", "name": "Test", "site_url": "https://example.org",
         "keyword_discovery": {"enabled": True, "seeds": ["outil test"],
-                              "language_id": "1002", "location_id": "2250"},
+                              "language_id": "1002", "location_id": "2250", "customer_id": "1234567890"},
     }
     db_path = tmp_path / "discovery.db"
     monkeypatch.setattr(kd, "project_config", lambda project_id: config)

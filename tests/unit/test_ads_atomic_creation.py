@@ -109,3 +109,53 @@ def test_stale_confirmed_version_never_contacts_google(scenario):
                                            expected_digest="test-digest")
     assert result["status"] == "blocked"
     assert calls == []
+
+
+def test_build_operations_against_installed_google_ads_sdk():
+    pytest.importorskip("google.ads.googleads")
+    from google.ads.googleads.v23.common.types.ad_asset import AdTextAsset
+    from google.ads.googleads.v23.common.types.bidding import ManualCpc, MaximizeConversions, TargetSpend
+    from google.ads.googleads.v23.enums.types import (
+        AdGroupAdStatusEnum, AdGroupCriterionStatusEnum, AdGroupStatusEnum, AdGroupTypeEnum,
+        AdvertisingChannelTypeEnum, BudgetDeliveryMethodEnum, CampaignStatusEnum,
+        EuPoliticalAdvertisingStatusEnum, KeywordMatchTypeEnum,
+    )
+    from google.ads.googleads.v23.services.types.google_ads_service import MutateOperation
+
+    types = {"MutateOperation": MutateOperation, "ManualCpc": ManualCpc,
+             "TargetSpend": TargetSpend, "MaximizeConversions": MaximizeConversions,
+             "AdTextAsset": AdTextAsset}
+    client = SimpleNamespace(
+        get_type=lambda name: types[name](),
+        enums=SimpleNamespace(
+            BudgetDeliveryMethodEnum=BudgetDeliveryMethodEnum.BudgetDeliveryMethod,
+            CampaignStatusEnum=CampaignStatusEnum.CampaignStatus,
+            AdvertisingChannelTypeEnum=AdvertisingChannelTypeEnum.AdvertisingChannelType,
+            EuPoliticalAdvertisingStatusEnum=EuPoliticalAdvertisingStatusEnum.EuPoliticalAdvertisingStatus,
+            AdGroupStatusEnum=AdGroupStatusEnum.AdGroupStatus,
+            AdGroupTypeEnum=AdGroupTypeEnum.AdGroupType,
+            AdGroupCriterionStatusEnum=AdGroupCriterionStatusEnum.AdGroupCriterionStatus,
+            KeywordMatchTypeEnum=KeywordMatchTypeEnum.KeywordMatchType,
+            AdGroupAdStatusEnum=AdGroupAdStatusEnum.AdGroupAdStatus,
+        ),
+    )
+    draft = {"schema_version": 2, "project_id": "alpha", "campaign_name": "Alpha Search",
+             "objective": "paid_subscription", "platform": "google_search", "currency": "EUR",
+             "geo_targets": [{"location_id": "2250", "name": "France"}],
+             "language_targets": [{"language_id": "1002", "name": "français"}],
+             "daily_budget_minor": 3000, "start_date": "2027-01-01", "end_date": "2027-01-07",
+             "ad_groups": [{"name": "Gestion", "keywords": [{"text": "logiciel gestion vinted", "match_type": "exact"}],
+                            "headlines": ["Gérez votre activité", "Logiciel pour vendeurs", "Pilotez vos annonces"],
+                            "descriptions": ["Un outil clair pour suivre vos annonces et votre stock.",
+                                             "Préparez vos campagnes avec des données mesurées."],
+                            "landing_url": "https://example.com/produit", "cpc_bid_micros": 500000}],
+             "bidding_strategy": "manual_cpc", "measurement_status": "planned",
+             "assumptions": {"conversion_rate_bps": 200, "contribution_minor": 1500}}
+
+    operations, group_indexes = module.build_search_operations(client, "1234567890", draft)
+
+    assert len(operations) == 7
+    assert group_indexes == [("Gestion", 4)]
+    assert operations[0].campaign_budget_operation.create.amount_micros == 30_000_000
+    assert operations[1].campaign_operation.create.start_date_time == "2027-01-01 00:00:00"
+    assert operations[1].campaign_operation.create.end_date_time == "2027-01-07 23:59:59"

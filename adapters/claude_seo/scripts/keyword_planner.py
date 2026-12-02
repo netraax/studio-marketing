@@ -55,16 +55,16 @@ def generate_keyword_ideas(seeds: list[str], language_id: str, location_id: str,
     status = configuration_status()
     if not status["available"]:
         return {"status": "blocked", "reason": status["reason"], "ideas": []}
+    from engine.ads.google_api import normalize_customer_id
+    customer = normalize_customer_id(customer_id)
+    if not customer:
+        return {"status": "blocked", "reason": "compte Keyword Planner explicite requis", "ideas": []}
     try:
         from google.ads.googleads.client import GoogleAdsClient
 
         client = GoogleAdsClient.load_from_storage(path=str(ads_config_path()))
         service = client.get_service("KeywordPlanIdeaService")
         request = client.get_type("GenerateKeywordIdeasRequest")
-        from engine.ads.google_api import normalize_customer_id
-        customer = normalize_customer_id(customer_id)
-        if not customer:
-            return {"status": "blocked", "reason": "compte Keyword Planner explicite requis", "ideas": []}
         request.customer_id = customer
         request.language = f"languageConstants/{language_id}"
         request.geo_target_constants.append(f"geoTargetConstants/{location_id}")

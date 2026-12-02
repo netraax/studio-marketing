@@ -10,12 +10,16 @@ from __future__ import annotations
 
 from .drafts import log_operation, read_draft, write_policy_status
 from .google_api import fetch_customer_info, load_client, public_error, resolve_customer_id
+from .runtime_gate import AdsAccessDenied
 
 MATCH_TYPES = {"exact": "EXACT", "phrase": "PHRASE"}
 
 
 def creation_precheck(conn, config: dict, campaign_id: str) -> dict:
-    head = read_draft(conn, config, campaign_id)
+    try:
+        head = read_draft(conn, config, campaign_id)
+    except AdsAccessDenied as exc:
+        return {"ok": False, "reasons": [str(exc)], "stage": "policy"}
     if not head:
         return {"ok": False, "reasons": ["brouillon introuvable"], "stage": "draft"}
     draft = head["draft"]

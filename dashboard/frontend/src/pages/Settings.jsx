@@ -1,15 +1,5 @@
 import { useState, useEffect } from 'react'
-import { get, post } from '../api'
-
-const BASE = 'http://127.0.0.1:8765'
-
-async function put(path, body) {
-  const res = await fetch(`${BASE}${path}`, {
-    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-  })
-  if (!res.ok) throw new Error(`${res.status}`)
-  return res.json()
-}
+import { get, post, put } from '../api'
 
 function Field({ label, value, onChange, hint, wide }) {
   return (

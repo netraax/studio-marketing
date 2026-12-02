@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { get, post, put } from '../api'
+import { del, get, post, put } from '../api'
 import { navTo } from '../App'
 
 const STATUS_LABELS = {
@@ -22,7 +22,7 @@ function StepRow({ project, missionId, step, num, onChanged }) {
   async function toggle() {
     setBusy(true)
     if (step.done) {
-      await fetch(`http://127.0.0.1:8765/api/workplan/missions/${missionId}/manual-step/${step.id}?project_id=${encodeURIComponent(project)}`, { method: 'DELETE' })
+      await del(`/api/workplan/missions/${missionId}/manual-step/${step.id}?project_id=${encodeURIComponent(project)}`)
     } else {
       await post(`/api/workplan/missions/${missionId}/manual-step?project_id=${encodeURIComponent(project)}`, { step_id: step.id })
     }
