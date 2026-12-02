@@ -10,8 +10,8 @@ from engine.ads import campaign_create as module
 def scenario(monkeypatch):
     calls = []
     logs = []
-    draft = {"currency": "EUR"}
-    head = {"draft": draft, "digest": "test-digest"}
+    draft = {"currency": "EUR", "daily_budget_minor": 500}
+    head = {"draft": draft, "digest": "test-digest", "version": 1}
     operations = [object(), object(), object()]
     result = SimpleNamespace(mutate_operation_responses=[
         SimpleNamespace(campaign_budget_result=SimpleNamespace(resource_name="budget")),
@@ -100,3 +100,12 @@ def test_uncertain_remote_write_is_not_retried(scenario, monkeypatch):
     monkeypatch.setattr(service, "mutate", fail_after_validation)
     assert run(False)["status"] == "creation_uncertain"
     assert [request["validate_only"] for request in calls] == [True, False]
+
+
+def test_stale_confirmed_version_never_contacts_google(scenario):
+    calls, _, _ = scenario
+    result = module.create_search_campaign(None, {"project_id": "test"}, "draft",
+                                           validate_only=False, expected_version=2,
+                                           expected_digest="test-digest")
+    assert result["status"] == "blocked"
+    assert calls == []
