@@ -136,6 +136,14 @@ def collect_search_analytics(property_url: str, days: int = 28,
         result = run_adapter_script("gsc_query.py", args, timeout=180)
         if result["ok"] and result["json"]:
             payload = result["json"]
+            if not isinstance(payload, dict) or payload.get("error") or payload.get("errors"):
+                out["data_nature"] = "error"
+                out["errors"].append(str(payload.get("error") or payload.get("errors") or "Réponse GSC invalide")[:500] if isinstance(payload, dict) else "Réponse GSC invalide")
+                return out
+            if not isinstance(payload.get("rows", payload.get("data")), list):
+                out["data_nature"] = "error"
+                out["errors"].append("Réponse GSC sans liste de lignes")
+                return out
             out["data_nature"] = "real"
             out["rows"] = payload.get("rows", payload.get("data", []))
             out["totals"] = payload.get("totals")
