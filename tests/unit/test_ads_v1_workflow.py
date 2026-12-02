@@ -154,3 +154,23 @@ def test_workplan_integrates_ads_sync_and_recommendation(conn):
     types = {item["mission_type"] for item in generate_candidates(state)}
     assert "ads_opportunite" in types
     assert "ads_mesure" in types
+
+
+def test_creation_reservation_is_persistent_and_one_shot(conn):
+    from engine.ads.campaign_create import reserve_remote_creation, record_remote_creation
+
+    head = save_draft(conn, CONFIG, v2())["campaign"]
+    cid, digest = head["campaign_id"], head["digest"]
+    review_draft(conn, CONFIG, cid, version=1, digest=digest,
+                 decision="reviewed_local", reason="Relu sans lancement")
+    conn.execute("UPDATE ads_write_policy SET write_enabled=1 WHERE project_id=?", ("alpha",))
+    conn.commit()
+    assert not reserve_remote_creation(conn, "alpha", cid, "123", digest, 2, 3000)
+    assert not reserve_remote_creation(conn, "alpha", cid, "123", digest, 1, 5001)
+    assert reserve_remote_creation(conn, "alpha", cid, "123", digest, 1, 3000)
+    assert not reserve_remote_creation(conn, "alpha", cid, "123", digest, 1, 3000)
+    record_remote_creation(conn, "alpha", cid, "customers/123/campaigns/456")
+    item = list_drafts(conn, CONFIG)["drafts"][0]
+    assert item["remote_status"] == "created_paused"
+    assert item["remote_resource_name"] == "customers/123/campaigns/456"
+    assert not reserve_remote_creation(conn, "alpha", cid, "123", digest, 1, 3000)
