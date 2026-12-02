@@ -192,6 +192,11 @@ class MissionManager:
             run_id=uuid.uuid4().hex[:12], project_id=project_id, mission_type=mission_type,
             prompt_text=prompt_text, mode=chosen_mode, model=model, thought=thought)
         with self._lock:
+            if mission_type == "cycle_complet":
+                for existing in self.runs.values():
+                    if (existing.project_id == project_id and existing.mission_type == mission_type
+                            and existing.status in ("starting", "running", "awaiting_permission")):
+                        return existing
             self.runs[run.run_id] = run
         self._persist(run)
         run.thread = threading.Thread(target=self._execute, args=(run,), daemon=True)
