@@ -57,12 +57,14 @@
       "gestion stock Vinted"
     ],
     "language_id": "1002",
-    "location_id": "2250"
+    "location_id": "2250",
+    "customer_id": "5949376709"
   },
   "google_ads": {
     "drafts_enabled": true,
     "max_daily_budget_eur": 50,
     "write_enabled": false,
-    "write_note": "compte en lecture seule; aucune création ou activation réelle sans validation explicite du propriétaire"
+    "write_note": "compte en lecture seule; aucune création ou activation réelle sans validation explicite du propriétaire",
+    "customer_id": "5949376709"
   }
 }
