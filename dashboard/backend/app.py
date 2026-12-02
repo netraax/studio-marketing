@@ -1171,45 +1171,55 @@ def start_implementation(project_id: str, inp: ImplementInput):
     return result
 
 
+_gsc_refresh_lock = threading.Lock()
+
+
 @app.post("/api/projects/{project_id}/gsc/refresh")
 def refresh_gsc(project_id: str):
-    """Actualisation GSC deterministe — execution directe du moteur, zero token Devin."""
-    import subprocess
-    import sys as _sys
-    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    script = os.path.join(root, "adapters", "claude_seo", "scripts", "gsc_query.py")
-    py = os.path.join(root, ".venv", "Scripts", "python.exe")
-    if not os.path.exists(py):
-        py = _sys.executable
-    cfg_path = os.path.join(root, "clients", project_id, "config.json")
-    prop = None
-    if os.path.exists(cfg_path):
-        prop = json.loads(open(cfg_path, encoding="utf-8").read()).get("gsc_property")
-    if not prop:
-        raise HTTPException(400, "gsc_property non configuree pour ce projet")
+    """Collecte directe GSC, sans Devin ni fixture. Fenêtres réellement retournées."""
+    from engine.gsc import collect_search_analytics
+    from engine.db import insert_gsc_rows
+    if not _gsc_refresh_lock.acquire(blocking=False):
+        raise HTTPException(409, "Une actualisation Search Console est déjà en cours")
     try:
-        out = subprocess.run(
-            [py, script, "--json", "--property", prop, "--dimensions", "date", "--days", "28"],
-            capture_output=True, text=True, timeout=180, cwd=root)
-        if out.returncode != 0:
-            return {"ok": False, "error": (out.stderr or out.stdout)[-300:]}
-        data = json.loads(out.stdout)
         conn = db()
-        from datetime import date as _date, timedelta as _td
-        from engine.db import insert_gsc_rows
-        rows_data = data.get("rows", [])
-        end = _date.today().isoformat()
-        start = (_date.today() - _td(days=28)).isoformat()
-        inserted = insert_gsc_rows(conn, project_id, end, start, end, "date",
-                                   rows_data, "real")
-        conn.commit()
-        conn.close()
-        return {"ok": True, "rows_upserted": inserted, "data_nature": "real",
-                "note": "actualisation directe du moteur — aucun token consomme"}
-    except subprocess.TimeoutExpired:
-        return {"ok": False, "error": "timeout 180s"}
-    except Exception as exc:
-        return {"ok": False, "error": str(exc)[:300]}
+        try:
+            project = conn.execute("SELECT gsc_property, site_url FROM projects WHERE project_id=?", (project_id,)).fetchone()
+        finally:
+            conn.close()
+        if not project:
+            raise HTTPException(404, "Projet inconnu")
+        prop = project["gsc_property"] or project["site_url"]
+        if not prop:
+            raise HTTPException(400, "Propriété Search Console non configurée")
+        results = {}
+        for dimensions, days in (("date", 90), ("query,page", 28)):
+            try:
+                payload = collect_search_analytics(prop, days=days, dimensions=dimensions, allow_fixture=False)
+                if payload.get("data_nature") != "real" or payload.get("errors"):
+                    raise ValueError("; ".join(payload.get("errors") or ["Collecte réelle non confirmée"]))
+                period = payload.get("period") or {}
+                first, last = period.get("start"), period.get("end")
+                if not first or not last or dt_date.fromisoformat(first) > dt_date.fromisoformat(last):
+                    raise ValueError("Période Google non confirmée")
+                data = payload.get("rows")
+                if not isinstance(data, list):
+                    raise ValueError("Lignes Google absentes")
+                conn = db()
+                try:
+                    inserted = insert_gsc_rows(conn, project_id, datetime.now(timezone.utc).isoformat(), first, last, dimensions, data, "real")
+                finally:
+                    conn.close()
+                results[dimensions] = {"ok": True, "rows": len(data), "inserted": inserted, "period": {"start": first, "end": last}}
+            except Exception as exc:
+                results[dimensions] = {"ok": False, "error": str(exc)[:300]}
+        ok = all(x["ok"] for x in results.values())
+        return {"ok": ok, "results": results, "rows_upserted": sum(x.get("inserted", 0) for x in results.values()),
+                "error": "; ".join(k + ": " + v["error"] for k, v in results.items() if not v["ok"]) if not ok else None,
+                "data_nature": "real" if ok else "partial_or_error",
+                "note": "Actualisation directe sans token Devin"}
+    finally:
+        _gsc_refresh_lock.release()
 
 
 # ---------- Articles : espace editorial ----------
