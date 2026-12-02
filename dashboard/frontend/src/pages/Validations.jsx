@@ -183,7 +183,7 @@ function PrPanel({ impl, onRefresh }) {
   const merged = pr && pr.merged
   return (
     <div className="pr-panel">
-      {merged && <MergeAnimation impl={impl} />}
+      {merged && !['production_confirmee', 'fusionnee', 'terminee'].includes(impl.status) && <MergeAnimation impl={impl} />}
       {msg && <p className={msg.ok ? 'pr-msg ok' : 'pr-msg ko'}>{msg.text}</p>}
 
       <div className="pr-actions">
