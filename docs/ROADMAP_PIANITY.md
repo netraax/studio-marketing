@@ -6,6 +6,8 @@ Objectif validé : ne pas ajouter un traitement spécial Pianity. Un troisième 
 
 Cette section est la feuille de route de référence et prime sur les anciennes instructions contradictoires ci-dessous, conservées comme historique. Les cases non cochées sont du travail à faire, non des fonctionnalités validées. Audit source ciblé transversal (backend, moteur, données, Git, Devin, frontend, Ads, tests), pas une recette Windows ni un audit exhaustif de chaque fichier.
 
+**Reprise locale :** [passation globale Devin du 2 décembre](DEVIN_HANDOFF_GLOBAL_2026-12-02.md), couvrant toute la PR depuis Google Ads jusqu'au multisite. Les incréments fonctionnels de cette branche restent à recetter avant fusion. Priorité locale : compatibilité des missions anciennes, liaison explicite du compte Ads de Vintalyze, tests de régression et build.
+
 ## 1. Constat technique et preuves
 
 | Priorité | Constat confirmé dans le code | Source (commit audité) |
