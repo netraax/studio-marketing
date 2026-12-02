@@ -716,7 +716,7 @@ def reconcile(conn: sqlite3.Connection, project_id: str) -> None:
             impl_id = links.get("implementation_id")
             if impl_id:
                 r = conn.execute("SELECT status FROM implementations WHERE id=?", (impl_id,)).fetchone()
-                if r and r[0] == "bloquee":
+                if r and r[0] in ("bloquee", "correction_echouee"):
                     blocked = True
             rid = links.get("run_id")
             if rid:

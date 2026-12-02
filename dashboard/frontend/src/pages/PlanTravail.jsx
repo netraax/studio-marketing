@@ -105,8 +105,11 @@ function MissionCard({ mission, onChanged, onIgnore, onPostpone, onActivate, isA
           {mission.status === 'terminee' && (
             <p className="wp-done-note">✓ mission terminée — preuves horodatées conservées dans l'historique</p>
           )}
+          {mission.status === 'bloquee' && mission.links?.implementation_id && (
+            <button className="ok" onClick={() => navTo("validations", {type: "implementation", ids: [mission.links.implementation_id]})}>Reprendre la mission →</button>
+          )}
           {mission.status === 'bloquee' && (
-            <p className="wp-blocked-note">mission bloquée — la réalisation associée a échoué ou a été interrompue. Consultez l'onglet Missions pour le détail, ou ignorez cette mission avec justification.</p>
+            <p className="wp-blocked-note">mission bloquée — la réalisation associée a échoué ou a été interrompue. Consultez les détails dans Missions ; reprenez la mise en œuvre depuis Validations si elle est liée.</p>
           )}
         </div>
       )}

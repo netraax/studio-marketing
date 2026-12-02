@@ -86,7 +86,7 @@ def revision_status_sync(conn: sqlite3.Connection, impl_id: int) -> None:
         _recs_lifecycle(conn, impl_id, "modifications_pretes", "correction_terminee",
                         "corrections terminees — nouvelle verification humaine requise avant publication")
         conn.commit()
-    elif run and run[0] in ("failed", "cancelled", "error"):
+    elif run and run[0] in ("failed", "cancelled", "error", "interrupted"):
         conn.execute("UPDATE implementation_revisions SET status='echouee' WHERE id=?", (rev[0],))
         conn.execute("UPDATE implementations SET status='correction_echouee' WHERE id=?", (impl_id,))
         conn.commit()
@@ -94,11 +94,13 @@ def revision_status_sync(conn: sqlite3.Connection, impl_id: int) -> None:
 
 def start_correction(conn: sqlite3.Connection, manager, impl_id: int,
                      feedback: str, extra_prompt: str | None = None,
-                     model: str | None = None, thought: str | None = None) -> dict:
+                     model: str | None = None, thought: str | None = None,
+                     resume_initial: bool = False) -> dict:
     """Lance une mission de correction dans le MEME worktree, meme branche.
     Nouvelle session ACP contextualisee (la reprise de session n'est pas supportee par ACP —
     le contexte est reconstruit integralement dans le prompt)."""
     ensure_revision_table(conn)
+    revision_status_sync(conn, impl_id)
     row = conn.execute("SELECT * FROM implementations WHERE id=?", (impl_id,)).fetchone()
     if not row:
         return {"ok": False, "error": "implementation inconnue"}
@@ -119,7 +121,11 @@ def start_correction(conn: sqlite3.Connection, manager, impl_id: int,
         """SELECT r.id, r.title, r.action_type, r.detail FROM recommendations r
            JOIN implementation_recs ir ON ir.recommendation_id = r.id
            WHERE ir.implementation_id=?""", (impl_id,)).fetchall()]
-    prompt = build_correction_prompt(impl["project_id"], recs, wt, branch, feedback, extra_prompt)
+    if resume_initial:
+        prompt = build_implementation_prompt(impl["project_id"], recs, wt, branch, impl["base_branch"])
+        prompt += "\nREPRISE APRES INTERRUPTION : inspecte les fichiers, git status et le diff existants avant toute modification. Conserve le travail valide, termine uniquement ce qui manque. Aucun reset, commit, push ou publication.\n"
+    else:
+        prompt = build_correction_prompt(impl["project_id"], recs, wt, branch, feedback, extra_prompt)
     run = manager.start(impl["project_id"], "custom", "accept-edits", model, thought, prompt)
 
     now = datetime.now(timezone.utc).isoformat()
@@ -134,6 +140,29 @@ def start_correction(conn: sqlite3.Connection, manager, impl_id: int,
     conn.commit()
     return {"ok": True, "revision_id": rev_id, "run_id": run.run_id,
             "note": "correction lancee dans le meme worktree — le diff devra etre relu entierement"}
+
+
+def resume_implementation(conn, manager, impl_id: int, model=None, thought=None) -> dict:
+    """Relance explicitement une tentative interrompue dans son worktree, sans reset."""
+    impl = implementation_detail(conn, impl_id)
+    if not impl or impl["status"] not in ("bloquee", "correction_echouee"):
+        return {"ok": False, "error": "aucune mise en oeuvre interrompue ou echouee a reprendre"}
+    if impl.get("pr_number") and impl.get("status") == "production_confirmee":
+        return {"ok": False, "error": "implementation deja publiee"}
+    ensure_revision_table(conn)
+    rev = conn.execute("SELECT feedback, run_id FROM implementation_revisions WHERE implementation_id=? ORDER BY id DESC LIMIT 1", (impl_id,)).fetchone()
+    is_revision = impl["status"] == "correction_echouee"
+    previous = rev["run_id"] if is_revision and rev else impl.get("run_id")
+    row = conn.execute("SELECT status, mode FROM devin_runs WHERE run_id=?", (previous,)).fetchone()
+    if not row or row["status"] not in ("interrupted", "failed", "cancelled", "error"):
+        return {"ok": False, "error": "aucune tentative arretee verifiable — ne pas relancer a l aveugle"}
+    if is_revision and not rev:
+        return {"ok": False, "error": "consigne de correction introuvable"}
+    feedback = rev["feedback"] if is_revision else "Reprendre la mise en oeuvre initiale interrompue, sans recommencer."
+    return start_correction(conn, manager, impl_id, feedback,
+        "Reprise apres interruption : inspecte le diff et les fichiers existants avant de poursuivre. Ne reinitialise rien. Verifie puis termine seulement le travail restant.",
+        model, thought, resume_initial=not is_revision)
+
 
 
 def build_implementation_prompt(project_id: str, recs: list[dict], worktree_path: str,
@@ -283,7 +312,7 @@ def implementation_detail(conn: sqlite3.Connection, impl_id: int) -> dict | None
     impl["recommendations"] = recs
     try:
         revs = conn.execute(
-            "SELECT id, feedback, status, created_at, completed_at FROM implementation_revisions WHERE implementation_id=? ORDER BY id DESC",
+            "SELECT id, feedback, run_id, status, created_at, completed_at FROM implementation_revisions WHERE implementation_id=? ORDER BY id DESC",
             (impl_id,)).fetchall()
         impl["revisions"] = [dict(r) for r in revs]
     except sqlite3.OperationalError:
@@ -302,7 +331,7 @@ def implementation_detail(conn: sqlite3.Connection, impl_id: int) -> dict | None
                                 "mission Devin terminee — diff disponible pour verification")
                 conn.commit()
                 impl["status"] = new_status
-        elif run and run[0] in ("failed", "cancelled", "error"):
+        elif run and run[0] in ("failed", "cancelled", "error", "interrupted"):
             conn.execute("UPDATE implementations SET status='bloquee' WHERE id=?", (impl_id,))
             _recs_lifecycle(conn, impl_id, "bloquee", "mission_echouee",
                             f"mission Devin terminee en statut {run[0]}")

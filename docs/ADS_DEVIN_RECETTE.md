@@ -127,3 +127,12 @@ Critère final : créer → diffuser sous contrôle propriétaire → mesurer �
 - Trois nouveaux tests Python ajoutés dans test_ads_v1_workflow.py : séparation des recommandations de deux campagnes, absence de données, marché Keyword Planner. **Non exécutés ici**. Vérifier notamment la sérialisation et relecture des preuves, l'absence de fusion inter-campagnes, le changement de projet/période, les stratégies d'enchères SDK, le build JSX et les montants en micros.
 - Ne pas considérer les conseils comme des recommandations d'investissement automatiques ; le budget et le lancement restent décidés par le propriétaire. Aucune campagne réelle ni dépense.
 - Restant : recette complète, amélioration du classement commercial si nécessaire, preuve de compatibilité objectif/marché des leçons si de nouvelles données sont ajoutées, détail par mot-clé/annonce uniquement si demandé. Ne pas ajouter de chatbot ou de nouveaux services pour cette V1.
+
+
+## Recette complémentaire : reprise des missions Devin après interruption
+- Sur Windows, lancer une mise en œuvre SEO isolée puis interrompre le serveur pendant une modification. Relancer : la tentative est interrompue, le journal affiche les dernières traces disponibles, le plan et Validations proposent la reprise.
+- Refaire avec une correction demandée par l'utilisateur : vérifier que la révision sort de « correction en cours », que les observations originales sont réutilisées et que la reprise ne crée pas un autre worktree.
+- Comparer branche, git status et diff avant/après reprise. Ne jamais reset, commit, push, fusion ou publier sans validation humaine. Vérifier qu'un double clic ne lance pas deux tentatives et que la reprise échoue clairement si le worktree manque.
+- Vérifier que le plan pointe vers la nouvelle tentative et invalide les preuves de l'ancien diff/commit. Tester une reprise réussie puis la relecture humaine.
+- Limites : nouvelle session ACP contextualisée, pas de restauration de la mémoire interne de l'ancienne session. Les missions libres sans mise en œuvre liée ne sont pas relancées automatiquement. Les anciens journaux peuvent être incomplets ; les nouveaux sont sauvegardés périodiquement.
+- Tests Windows/intégration à exécuter par Devin avant validation de la PR.

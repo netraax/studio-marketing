@@ -67,13 +67,14 @@ export default function Missions({ project }) {
           <h3>{runDetail.label || runDetail.mission_type} — détail</h3>
           <p className="small dim mono">{runDetail.run_id} · session {runDetail.session_id || '—'}</p>
           {runDetail.error && <p className="warn-text small">erreur : {runDetail.error}</p>}
+          {runDetail.status === "interrupted" && <p className="warn-text">Mission interrompue par un redémarrage. Le journal montre les dernières traces enregistrées, pas une garantie de réussite. Pour une mise en œuvre liée, ouvrez Validations et cliquez sur Reprendre la mission.</p>}
           <h4 className="drawer-sub">journal des événements</h4>
           <div className="events-log">
             {(runDetail.events || []).slice(-60).map((e, i) => (
               <div key={i} className="event-line">
                 <span className="small dim mono">{(e.t || '').slice(11, 19)}</span>
                 <span className="small event-kind">{e.kind}</span>
-                <span className="small event-msg">{typeof e.data === 'string' ? e.data.slice(0, 200) : JSON.stringify(e.data || '').slice(0, 200)}</span>
+                <span className="small event-msg">{(e.text || e.title || e.tool || (typeof e.data === 'string' ? e.data : JSON.stringify(e.data || e))).slice(0, 500)}</span>
               </div>
             ))}
             {(!runDetail.events || runDetail.events.length === 0) && <p className="dim small">aucun événement enregistré</p>}

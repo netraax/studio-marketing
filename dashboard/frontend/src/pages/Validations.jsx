@@ -333,6 +333,17 @@ function ImplementationCard({ impl, onRefresh, caps }) {
     setShowDiff(true)
   }
 
+  async function resume() {
+    if (busy) return
+    setBusy(true); setMsg(null)
+    try {
+      const r = await post(`/api/implementations/${impl.id}/resume`, {})
+      setMsg(`Mission relancée (${r.run_id}) dans la même copie de travail. Suivez-la dans Pilotage Devin.`)
+      setDiff(null); setShowDiff(false); onRefresh()
+    } catch (e) { setMsg(`Reprise impossible : ${e.detail || e.message}`) }
+    finally { setBusy(false) }
+  }
+
   const st = impl.status
   const correctable = ['modifications_pretes', 'en_cours', 'commit_effectue', 'correction_echouee'].includes(st)
   const inMission = ['en_cours', 'correction_en_cours'].includes(st)
@@ -349,6 +360,9 @@ function ImplementationCard({ impl, onRefresh, caps }) {
         {impl.commit_hash && <> · commit {impl.commit_hash.slice(0, 8)}</>}
         {impl.pr_url && <> · <a href={impl.pr_url} target="_blank" rel="noreferrer" className="pr-link">{impl.pr_url}</a></>}
       </p>
+      {["bloquee", "correction_echouee"].includes(st) && (
+        <p className="warn-text">La tentative précédente a échoué ou a été interrompue. Les modifications sur disque sont conservées. Reprenez la mission pour vérifier et terminer le travail restant.</p>
+      )}
       {st === 'correction_en_cours' && (
         <p className="correction-banner">🔧 Devin corrige son travail en ce moment — les opérations git sont bloquées pendant la correction.
           Vous devrez relire le nouveau diff ensuite.</p>
@@ -368,6 +382,9 @@ function ImplementationCard({ impl, onRefresh, caps }) {
       {!inMission && st !== 'production_confirmee' && <DiffSummary impl={impl} />}
 
       <div className="actions">
+        {["bloquee", "correction_echouee"].includes(st) && impl.worktree_path && (
+          <button className="ok" disabled={busy} onClick={resume}>Reprendre la mission</button>
+        )}
         <button disabled={busy} onClick={loadDiff}>{showDiff ? 'masquer le diff' : 'voir le diff git'}</button>
 
         {correctable && !inMission && st !== 'commit_effectue' && (

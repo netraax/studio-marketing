@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import threading
 from typing import Literal
 from datetime import datetime, timezone, date as dt_date, timedelta
 from pathlib import Path
@@ -39,15 +40,15 @@ def recover_interrupted_runs():
     try:
         conn = db()
         stale = conn.execute(
-            "SELECT run_id, events_json FROM devin_runs WHERE status IN ('running','awaiting_permission','queued')").fetchall()
+            "SELECT run_id, events_json FROM devin_runs WHERE status IN ('starting','running','awaiting_permission','queued')").fetchall()
         now = datetime.now(timezone.utc).isoformat()
         for r in stale:
             evs = json.loads(r["events_json"] or "[]")
             evs.append({"t": now, "kind": "interrupted",
                         "text": "serveur redemarre pendant l'execution — mission interrompue. "
                                 "La session Devin ne peut pas etre reprise en l'etat ; relancez la mission."})
-            conn.execute("UPDATE devin_runs SET status='interrupted', events_json=? WHERE run_id=?",
-                         (json.dumps(evs[-200:], ensure_ascii=False), r["run_id"]))
+            conn.execute("UPDATE devin_runs SET status='interrupted', ended_at=?, error=?, events_json=? WHERE run_id=?",
+                         (now, "Serveur redemarre : mission interrompue", json.dumps(evs[-200:], ensure_ascii=False), r["run_id"]))
         conn.commit()
         conn.close()
     except Exception:
@@ -1671,6 +1672,10 @@ def list_implementations(project_id: str):
         FROM implementations i LEFT JOIN implementation_recs ir ON ir.implementation_id = i.id
         WHERE i.project_id=? GROUP BY i.id ORDER BY i.id DESC
     """, (project_id,))
+    for item in data:
+        detail = impl_mod.implementation_detail(conn, item["id"])
+        if detail:
+            item.update(detail)
     conn.close()
     return {"implementations": data, "data_nature": "real"}
 
@@ -1786,32 +1791,55 @@ class CorrectionInput(BaseModel):
     thought: str | None = None
 
 
+_implementation_retry_lock = threading.Lock()
+
+
+def _link_new_implementation_run(conn, impl_id, run_id):
+    # Nouvelle tentative : les preuves de l'ancienne execution ne valent plus.
+    for mid, evj, lj in conn.execute(
+            "SELECT id, evidence_json, links_json FROM workplan_missions WHERE mission_key=?",
+            (f"suivi-impl:{impl_id}",)).fetchall():
+        links = json.loads(lj or "{}")
+        links["run_id"] = run_id
+        conn.execute("DELETE FROM workplan_manual_steps WHERE mission_id=? AND step_id IN ('diff_verified','diff','pr_checks')", (mid,))
+        ev = json.loads(evj or "{}")
+        for key in ("devin_done","diff_verified","diff","commit","push","pr_checks","pr_merged","deploy_wait","production","_cache"):
+            ev.pop(key, None)
+        conn.execute("UPDATE workplan_missions SET evidence_json=?, links_json=?, status='en_cours' WHERE id=?",
+                     (json.dumps(ev, ensure_ascii=False), json.dumps(links), mid))
+    conn.commit()
+
+
 @app.post("/api/implementations/{impl_id}/correct")
 def correct_implementation(impl_id: int, inp: CorrectionInput):
-    """Demande de correction a Devin — meme worktree, meme branche, jamais de zero.
-    Invalide automatiquement la validation du diff dans le plan de travail :
-    toute nouvelle modification exige une nouvelle verification humaine."""
     if len(inp.feedback.strip()) < 10:
-        raise HTTPException(400, "observations requises (10 caracteres min) — soyez precis pour une correction efficace")
-    conn = db()
-    result = impl_mod.start_correction(
-        conn, manager, impl_id, inp.feedback.strip(), inp.extra_prompt, inp.model, inp.thought)
-    if result.get("ok"):
-        # invalidation de la validation du diff dans la mission de finalisation liee
-        rows = conn.execute(
-            "SELECT id, evidence_json FROM workplan_missions WHERE mission_key=?",
-            (f"suivi-impl:{impl_id}",)).fetchall()
-        for mid, evj in rows:
-            conn.execute("DELETE FROM workplan_manual_steps WHERE mission_id=? AND step_id IN ('diff_verified', 'diff')", (mid,))
-            ev = json.loads(evj or "{}")
-            for k in ("diff_verified", "diff"):
-                ev.pop(k, None)
-            conn.execute("UPDATE workplan_missions SET evidence_json=?, status='en_cours' WHERE id=?",
-                         (json.dumps(ev, ensure_ascii=False), mid))
-        conn.commit()
-    conn.close()
+        raise HTTPException(400, "observations requises (10 caracteres min)")
+    with _implementation_retry_lock:
+        conn = db()
+        try:
+            result = impl_mod.start_correction(
+                conn, manager, impl_id, inp.feedback.strip(), inp.extra_prompt, inp.model, inp.thought)
+            if result.get("ok"):
+                _link_new_implementation_run(conn, impl_id, result["run_id"])
+        finally:
+            conn.close()
     if not result.get("ok"):
         raise HTTPException(400, result.get("error", "echec correction"))
+    return result
+
+
+@app.post("/api/implementations/{impl_id}/resume")
+def resume_implementation(impl_id: int):
+    with _implementation_retry_lock:
+        conn = db()
+        try:
+            result = impl_mod.resume_implementation(conn, manager, impl_id)
+            if result.get("ok"):
+                _link_new_implementation_run(conn, impl_id, result["run_id"])
+        finally:
+            conn.close()
+    if not result.get("ok"):
+        raise HTTPException(409, result.get("error", "reprise impossible"))
     return result
 
 

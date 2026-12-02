@@ -193,6 +193,7 @@ class MissionManager:
             prompt_text=prompt_text, mode=chosen_mode, model=model, thought=thought)
         with self._lock:
             self.runs[run.run_id] = run
+        self._persist(run)
         run.thread = threading.Thread(target=self._execute, args=(run,), daemon=True)
         run.thread.start()
         return run
@@ -278,7 +279,11 @@ class MissionManager:
             # attente active — wait_prompt leve AcpError("timeout") toutes les 2s,
             # ce qui rythme la surveillance du processus et des permissions
             deadline = time.time() + 60 * 45  # 45 min max
+            last_checkpoint = time.monotonic()
             while time.time() < deadline:
+                if time.monotonic() - last_checkpoint >= 5:
+                    self._persist(run)
+                    last_checkpoint = time.monotonic()
                 if not conn.alive:
                     raise AcpError("processus devin termine prematurement")
                 try:
