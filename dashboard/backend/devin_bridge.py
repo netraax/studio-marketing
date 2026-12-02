@@ -52,6 +52,11 @@ MISSION_TYPES = {
         "default_mode": "accept-edits",
         "prompt": """Recalcule les opportunites SEO de {project} a partir des donnees reelles SQLite (tables gsc_stats, dimensions query,page). Utilise engine/opportunities.py et la logique striking-distance. Mets a jour la table opportunities et produis le top 10 justifie dans reports/{project}/<date>/OPPORTUNITES.md. Aucune donnee fixture.""",
     },
+    "decouverte_mots_cles": {
+        "label": "Découverte de nouveaux mots-clés",
+        "default_mode": "plan",
+        "prompt": """Pour {project}, lis le contexte client et le skill .devin/skills/seo-discovery/SKILL.md. Examine les mots-clés GSC réels et les pages existantes, puis les idées Keyword Planner déjà disponibles ; si une collecte réelle en lecture seule est autorisée et configurée, demande-la selon le skill. Qualifie les intentions et les opportunités sans inventer de volumes ni de concurrents. Ne publie rien et ne crée aucune campagne. Présente les pistes, preuves, limites et prochaines actions à valider.""",
+    },
     "nouvel_article": {
         "label": "Création d'un article",
         "default_mode": "plan",
