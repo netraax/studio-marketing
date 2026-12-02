@@ -463,9 +463,9 @@ def targeted_candidates(state):
                 "verify": {"steps": [step("gsc_refresh", "Collecte Search Console réussie", "gsc_fresh", days=7)]},
                 "completion_mode": "auto",
             })
-    elif age is not None and age <= 7:
+    elif age is not None and 0 <= age <= 7:
         window_age = _age_days(sig.get("query_window_end"))
-        fresh_queries = window_age is not None and window_age <= 7
+        fresh_queries = window_age is not None and 0 <= window_age <= 7
         previous = sig.get("previous_clicks")
         recent = sig.get("recent_clicks")
         if previous is not None and previous >= 20 and recent is not None and recent <= 0.7 * previous and _analysis_due(state, "analyse_concurrentielle"):
@@ -492,12 +492,12 @@ def targeted_candidates(state):
                     f"{len(mature)} publication(s) avec au moins 28 jours depuis la date de validation. Vérifier la couverture des périodes avant/après avant toute conclusion."))
     ads = sig.get("ads_spend_without_conversion", [])
     sync_age = _age_days(state.get("latest_ads_sync"))
-    if ads and sync_age is not None and sync_age <= 7 and "guided_ads_analysis" not in active:
+    if ads and sync_age is not None and 0 <= sync_age <= 7 and "guided_ads_analysis" not in active:
         out.append({
             "mission_key": f"ads-analysis:{week_key()}",
             "mission_type": "guided_ads_analysis", "priority": "haute", "theme": "analyse publicitaire",
             "title": "Contrôler les campagnes sans conversion rapportée",
-            "reason": f"{len(ads)} campagne(s) avec au moins 20 clics, dépenses positives et aucune conversion Google rapportée entre J-30 et J-7. Vérifier attribution et délais, pas conclure à une perte.",
+            "reason": f"{len(ads)} campagne(s) avec au moins 20 clics, dépenses positives et aucune conversion Google rapportée entre J-30 et J-7 : " + ", ".join((str(a.get("name") or a["campaign_id"]) + f" ({a['clicks']:g} clics)") for a in ads) + ". Vérifier attribution et délais, pas conclure à une perte.",
             "estimated_minutes": 10, "links": {},
             "instructions": ["Ouvrez Publicité, sélectionnez une campagne concernée et cliquez Analyser cette campagne. Vérifiez les conversions et le suivi, puis enregistrez les recommandations pertinentes."],
             "verify": {"steps": [step("ads_analysis_review", "Analyse et recommandations relues", "manual", manual=True)]},
@@ -1011,7 +1011,7 @@ def step_action(mission_type: str, step_id: str, links: dict) -> dict | None:
     if not entry:
         return None
     screen, foc, instruction, cta = entry
-    if not foc["ids"] and foc["type"] in ("recommendation", "implementation", "devin_run"):
+    if foc and not foc["ids"] and foc["type"] in ("recommendation", "implementation", "devin_run"):
         foc = None
     return {"screen": screen, "focus": foc, "instruction": instruction, "cta": cta}
 
