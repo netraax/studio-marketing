@@ -14,10 +14,16 @@
     "deploy_note": "vercel.json dans front/ — merge sur main declenche le deploiement production; previews auto sur les branches (verifie 2026-11-30)",
     "frontend_dir": "front",
     "framework": "nuxt-vue",
-    "backend_note": "back/ node.js independant (Procfile) — NE PAS toucher, hors perimetre SEO"
+    "backend_note": "back/ node.js independant (Procfile) — NE PAS toucher, hors perimetre SEO",
+    "local_path": "C:\\Users\\Dils\\Desktop\\Pianity-v2"
   },
   "business": {
-    "competitors": ["Flowkey", "Simply Piano", "Skoove", "Yousician"],
+    "competitors": [
+      "Flowkey",
+      "Simply Piano",
+      "Skoove",
+      "Yousician"
+    ],
     "objectives": [
       "capter le cluster alternatives/comparatifs (flowkey alternative, simply piano alternative — demande prouvee en GSC)",
       "construire l'autorite informationnelle apprendre-le-piano dans les 5 langues",
@@ -25,18 +31,33 @@
     ]
   },
   "seo": {
-    "target_intents": ["commercial", "informational", "transactional"],
-    "excluded_paths": ["/app/", "/api/"],
+    "target_intents": [
+      "commercial",
+      "informational",
+      "transactional"
+    ],
+    "excluded_paths": [
+      "/app/",
+      "/api/"
+    ],
     "audit_sample_size": 15,
     "crawl_delay_seconds": 1.2,
     "multilingual": true,
-    "languages": ["fr", "en", "es", "de", "it"],
+    "languages": [
+      "fr",
+      "en",
+      "es",
+      "de",
+      "it"
+    ],
     "note": "propriete GSC prefixe www uniquement — les redirections convergent toutes vers www (verifie) donc couverture complete"
   },
   "constraints": {
     "gsc_scope": "readonly",
     "publication": "manual_validation_required",
     "paid_apis": "forbidden_without_authorization",
-    "never_touch": ["back/.env.production"]
+    "never_touch": [
+      "back/.env.production"
+    ]
   }
 }

@@ -1,5 +1,14 @@
 # État du projet — Marketing Studio
 
+## Session 2026-12-02 (apremidi) — branche ads-safe fusionnee, recette reelle passee
+
+- **Fusion** : branche `fix/ads-safe-campaign-creation` + correctifs de recette fusionnes dans `main` (pousse sur GitHub) apres recette hors reseau complete — voir `docs/RECETTE_ADS_SAFE_CAMPAIGN_CREATION_2026-12-02.md`. Travail local preserve dans un commit prealable.
+- **Correctif GSC** : le refresh ne collectait que `date` + `query,page` — les ecrans mots-cles/pages restaient vides pour tout nouveau projet. Quatre dimensions desormais collectees, test de regression ajoute, collecte reelle executee : Pianity 276 lignes, Vintalyze 556 lignes.
+- **Pianity operationnel** : 6 recommandations de l'audit importees dans le guide (visibles dans le plan du jour), depot clone dans `Desktop\Pianity-v2`, cible Git validee (`netraax/pianity-v2-` / main). Pret pour la premiere mission : enrichissement page alternative FR.
+- **Revalidation Git** : les anciennes implementations sans instantane peuvent etre attestees par clic utilisateur (merge-base factuel verifie, jamais de reattribution automatique). L'implementation #3 est candidate — son worktree reel est conforme.
+- **Isolation multisite reverifiee** : mots-cles, pages, plans du jour distincts par projet, aucune fuite croisee ; anciennes missions Vintalyze intactes.
+- **Reste manuel** : association du compte Google Ads Vintalyze dans Parametres (proprietaire), validation sur compte de test Google Ads, premier cycle de publication Pianity.
+
 Dernière mise à jour : 2026-11-30 (fin de session 1)
 
 ## Phase actuelle
