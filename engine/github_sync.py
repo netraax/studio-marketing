@@ -49,9 +49,20 @@ def _req(method: str, path: str, data: dict | None = None, token: str | None = N
 
 def create_pr(repo: str, head: str, base: str, title: str, body: str, *, expected_sha: str | None = None) -> dict:
     """repo = 'owner/name'. Retourne {ok, number, url} ou {ok: False, error}."""
+    from urllib.parse import quote
+    if not expected_sha:
+        return {"ok": False, "error": "commit autorise manquant"}
+    status, remote = _req("GET", f"/repos/{repo}/git/ref/heads/{quote(head, safe='/')}")
+    if status != 200 or not isinstance(remote, dict) or (remote.get("object") or {}).get("sha") != expected_sha:
+        return {"ok": False, "error": "branche distante differente du commit autorise"}
     status, d = _req("POST", f"/repos/{repo}/pulls",
                      {"title": title, "head": head, "base": base, "body": body})
     if status in (200, 201):
+        check = {"ok": True, "head_ref": d["head"].get("ref"), "base_ref": d["base"].get("ref"),
+                 "head_sha": d["head"].get("sha"), "head_repo": (d["head"].get("repo") or {}).get("full_name"),
+                 "base_repo": (d["base"].get("repo") or {}).get("full_name")}
+        if not pr_matches(check, repo, head, base, expected_sha):
+            return {"ok": False, "error": "PR creee mais cible non conforme — controle manuel requis", "url": d.get("html_url")}
         return {"ok": True, "number": d["number"], "url": d["html_url"]}
     if status == 422:
         existing = find_open_pr(repo, head, base=base, expected_sha=expected_sha)
@@ -103,8 +114,10 @@ def pr_status(repo: str, number: int) -> dict:
     active = out["checks"]
     conclusions = [c.get("conclusion") for c in active]
     statuses = [c.get("status") for c in active]
-    if not active:
-        out["checks_state"] = "none" if not out["checks"] else "success"
+    if st2 != 200 or st2b != 200:
+        out["checks_state"] = "none"
+    elif not active:
+        out["checks_state"] = "none"
     elif any(c in ("failure", "cancelled", "timed_out", "action_required") for c in conclusions):
         out["checks_state"] = "failure"
     elif any(s != "completed" for s in statuses):

@@ -1699,13 +1699,14 @@ def production_check(impl_id: int):
     """Verification REELLE sur le site en production — adaptee au type de correction."""
     from engine.production_check import verify_recommendation
     conn = db()
-    _impl_row(conn, impl_id)
-    recs = conn.execute("SELECT r.* FROM implementation_recs ir JOIN recommendations r ON r.id=ir.recommendation_id WHERE ir.implementation_id=?", (impl_id,)).fetchall()
+    impl = _impl_row(conn, impl_id)
+    project_id = impl["project_id"]
+    recs = conn.execute("SELECT r.* FROM implementation_recs ir JOIN recommendations r ON r.id=ir.recommendation_id WHERE ir.implementation_id=? AND r.project_id=?", (impl_id, project_id)).fetchall()
     conn.close()
     results = []
     for r in recs:
         try:
-            res = verify_recommendation(dict(r))
+            res = verify_recommendation(dict(r), project_id=project_id)
         except Exception as e:
             res = {"verified": None, "explanation": f"verification impossible : {str(e)[:100]}"}
         results.append({"rec_id": r["id"], "fix_verified": res["verified"], "explanation": res["explanation"]})

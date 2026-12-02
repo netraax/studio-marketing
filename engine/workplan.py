@@ -720,33 +720,25 @@ def eval_step(conn: sqlite3.Connection, project_id: str, mission: dict, st: dict
             return False, None
 
     if t == "deploy_verified":
-        # la fusion n'est PAS le deploiement — preuve = correction visible sur le site en ligne
-        # les resultats negatifs ne sont caches que 60 s : l'utilisateur attend activement
-        # que ca passe au vert, un cache long de negatif re-poisonne a chaque rechargement
-        cached = _cache_get(mission, "deploy_verified", ttl_seconds=600)
-        if cached is not None and cached.get("verified"):
-            return cached["verified"], cached.get("proof")
-        cached = _cache_get(mission, "deploy_verified", ttl_seconds=60)
-        if cached is not None:
-            return cached["verified"], cached.get("proof")
         links = json.loads(mission["links_json"] or "{}")
         rec_ids = links.get("rec_ids") or []
-        verified, proof = False, None
-        if rec_ids:
-            try:
-                from engine.production_check import verify_recommendation
-                rows = _rows(conn, f"SELECT * FROM recommendations WHERE id IN ({','.join('?' * len(rec_ids))})", rec_ids)
-                results = [verify_recommendation(dict(r)) for r in rows]
-                verifiable = [x for x in results if x["verified"] is not None]
-                if verifiable and all(x["verified"] for x in verifiable):
-                    verified = True
-                    proof = verifiable[0]["explanation"]
-                elif verifiable:
-                    proof = None  # pas encore visible — le deploiement n'est pas fini
-            except Exception:
-                pass
-        _cache_set(mission, "deploy_verified", {"verified": verified, "proof": proof})
-        return verified, proof
+        if not rec_ids:
+            return False, None
+        try:
+            from engine.production_check import verify_recommendation, project_site
+            site = project_site(project_id)
+            key = "deploy_verified:" + site
+            cached = _cache_get(mission, key, ttl_seconds=60)
+            if cached is not None:
+                return cached["verified"], cached.get("proof")
+            rows = _rows(conn, f"SELECT * FROM recommendations WHERE id IN ({','.join('?' * len(rec_ids))}) AND project_id=?", (*rec_ids, project_id))
+            results = [verify_recommendation(dict(r), project_id=project_id) for r in rows]
+            verified = len(results) == len(set(rec_ids)) and bool(results) and all(x.get("verified") is True for x in results)
+            proof = site + " — " + "; ".join(x["explanation"] for x in results) if verified else None
+            _cache_set(mission, key, {"verified": verified, "proof": proof})
+            return verified, proof
+        except (ValueError, KeyError):
+            return False, None
 
     if t == "run_done":
         links = json.loads(mission["links_json"] or "{}")
@@ -859,12 +851,19 @@ def reconcile(conn: sqlite3.Connection, project_id: str) -> None:
         for st in steps:
             key = st["id"]
             if key in evidence:
-                done_count += 1
-                continue
+                # Preserve terminal history; recheck legacy automatic PR/site evidence in active missions.
+                if st["type"] in ("pr_merged", "deploy_verified") and evidence[key].get("scope_version") != 2:
+                    evidence.pop(key)
+                    changed = True
+                else:
+                    done_count += 1
+                    continue
             ok, proof = eval_step(conn, project_id, m, st)
             if ok:
                 evidence[key] = {"at": now, "proof": proof or "validation manuelle",
                                  "mode": "manuel" if st.get("manual") else "auto"}
+                if st["type"] in ("pr_merged", "deploy_verified"):
+                    evidence[key]["scope_version"] = 2
                 done_count += 1
                 changed = True
         # statut derive
