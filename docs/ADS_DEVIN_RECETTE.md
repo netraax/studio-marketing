@@ -88,7 +88,7 @@ Références officielles : https://developers.google.com/google-ads/api/samples/
 
 ## 6. Évolution validée par le propriétaire — copilote simple et analyse de campagne
 
-Statut au 2 décembre 2026 : **plan approuvé, développement non réalisé**. À traiter sans retarder la recette de la création/activation actuelle. Réutiliser les modules existants ; pas de chatbot, nouveau fournisseur IA, système multi-agents ou infrastructure supplémentaire.
+Statut au 2 décembre 2026 : **première implémentation enregistrée sur la branche, recette locale à effectuer**. À traiter sans retarder la recette de la création/activation actuelle. Réutiliser les modules existants ; pas de chatbot, nouveau fournisseur IA, système multi-agents ou infrastructure supplémentaire.
 
 ### Lot A — analyser la campagne sélectionnée
 
@@ -118,3 +118,12 @@ Ajouter un encadré « Conseils du copilote » dans AdsPreview.jsx / AdsPreviewP
 - Appliquer une suggestion locale, enregistrer et relire une nouvelle version ; aucune écriture distante déclenchée. Vérifier la régression des tests, le build frontend et le parcours Windows avant intégration.
 
 Critère final : créer → diffuser sous contrôle propriétaire → mesurer → analyser → améliorer le prochain brouillon, dans les écrans actuels et sans complexité supplémentaire. Les fonctionnalités d'analyse et de conseil ne nécessitent pas d'écriture Google Ads.
+
+
+### État de livraison complémentaire
+
+- Implémenté : filtrage campagne/période sur les deux routes d'analyse, bilan et bouton dans Performance, conservation locale des conseils avec leur périmètre, restitution des enseignements dans l'assistant. Le bouton de conservation est volontairement explicite.
+- Implémenté : panneau de conseils contextuels pour les six étapes, choix de marché pour Keyword Planner et estimation, ajout de mots-clés et exemples de textes Vintalyze, choix d'enchères et CPC manuel explicite. Les textes sont des modèles fondés sur le contexte projet, pas une génération IA dynamique ; le classement des mots-clés est une heuristique volume et présence SEO, pas une mesure de l'intention d'achat. Les enseignements sont filtrés par compte/projet, pas par objectif ou marché de l'ancienne campagne (ces dimensions ne sont pas disponibles dans les statistiques de campagne actuelles).
+- Trois nouveaux tests Python ajoutés dans test_ads_v1_workflow.py : séparation des recommandations de deux campagnes, absence de données, marché Keyword Planner. **Non exécutés ici**. Vérifier notamment la sérialisation et relecture des preuves, l'absence de fusion inter-campagnes, le changement de projet/période, les stratégies d'enchères SDK, le build JSX et les montants en micros.
+- Ne pas considérer les conseils comme des recommandations d'investissement automatiques ; le budget et le lancement restent décidés par le propriétaire. Aucune campagne réelle ni dépense.
+- Restant : recette complète, amélioration du classement commercial si nécessaire, preuve de compatibilité objectif/marché des leçons si de nouvelles données sont ajoutées, détail par mot-clé/annonce uniquement si demandé. Ne pas ajouter de chatbot ou de nouveaux services pour cette V1.
