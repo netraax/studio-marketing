@@ -636,12 +636,12 @@ class AdsKeywordRefreshInput(BaseModel):
 
 
 @app.get("/api/projects/{project_id}/ads/keywords")
-def ads_keywords(project_id: str):
+def ads_keywords(project_id: str, language_id: str | None = None, location_id: str | None = None):
     from engine.ads.research import keyword_research_rows
     config = _ads_project_config(project_id)
     conn = db()
     try:
-        return keyword_research_rows(conn, project_id)
+        return keyword_research_rows(conn, project_id, language_id=language_id, location_id=location_id)
     finally:
         conn.close()
 
@@ -691,6 +691,10 @@ def ads_estimate(project_id: str, inp: AdsEstimateInput):
     try:
         planner_rows = [dict(r) for r in conn.execute(
             "SELECT * FROM ads_keyword_metrics WHERE project_id=? AND data_nature='real'", (project_id,)).fetchall()]
+        languages = {str(t.get("language_id")) for t in inp.draft.get("language_targets", [])}
+        locations = {str(t.get("location_id")) for t in inp.draft.get("geo_targets", [])}
+        planner_rows = [r for r in planner_rows if str(r["language_id"]) in languages
+                        and str(r["location_id"]) in locations] if len(languages) == len(locations) == 1 else []
         return estimate_draft(inp.draft, planner_rows)
     finally:
         conn.close()
@@ -864,6 +868,43 @@ def ads_add_conversion_fact(project_id: str, inp: AdsConversionFactInput):
                                    attribution_note=inp.attribution_note)
     except ValueError as exc:
         raise HTTPException(400, str(exc))
+    finally:
+        conn.close()
+
+
+@app.get("/api/projects/{project_id}/ads/lessons")
+def ads_lessons(project_id: str):
+    from engine.ads.performance import latest_sync
+    import json
+    _ads_project_config(project_id)
+    conn = db()
+    try:
+        customer = (latest_sync(conn, project_id) or {}).get("customer") or {}
+        lessons = []
+        if customer.get("customer_id"):
+            rows = conn.execute(
+                """SELECT title, detail, created_at FROM recommendations
+                   WHERE project_id=? AND action_type LIKE 'ads_campaign_%'
+                   AND COALESCE(lifecycle,'en_attente') NOT IN ('rejetee','fusionnee')
+                   ORDER BY id DESC LIMIT 100""", (project_id,)).fetchall()
+            seen = set()
+            for row in rows:
+                try:
+                    evidence = json.loads(row[1].split("\\n", 1)[1])
+                    scope = evidence["scope"]
+                    if str(scope.get("customer_id")) != str(customer["customer_id"]):
+                        continue
+                    key = (scope["campaign_id"], row[0])
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    lessons.append({"title": row[0], "reason": evidence.get("reason"),
+                                    "scope": scope, "created_at": row[2]})
+                except (ValueError, KeyError, TypeError, IndexError):
+                    continue
+                if len(lessons) >= 3:
+                    break
+        return {"project_id": project_id, "lessons": lessons}
     finally:
         conn.close()
 
