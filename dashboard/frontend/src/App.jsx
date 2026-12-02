@@ -174,7 +174,7 @@ export default function App() {
 
   return (
     <div className="shell">
-      <aside>
+      <aside className="app-sidebar">
         <h1>Marketing Studio</h1>
         <div className="project-picker">
           <label>Projet</label>
