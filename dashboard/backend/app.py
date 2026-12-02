@@ -18,7 +18,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, SecretStr
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 DB_PATH = ROOT / "storage" / "marketing-studio.db"
@@ -764,6 +764,9 @@ def ads_review_draft(project_id: str, campaign_id: str, inp: AdsReviewInput):
 class AdsCreateInput(BaseModel):
     validate_only: bool = True
     confirm_creation: bool = False
+    version: int | None = None
+    digest: str | None = None
+    owner_token: SecretStr | None = None
 
 
 @app.post("/api/projects/{project_id}/ads/drafts/{campaign_id}/create")
@@ -775,11 +778,17 @@ def ads_create_remote_campaign(project_id: str, campaign_id: str, inp: AdsCreate
     """
     from engine.ads.campaign_create import create_search_campaign
     config = _ads_project_config(project_id)
-    if not inp.validate_only and not inp.confirm_creation:
-        raise HTTPException(400, "confirmation humaine explicite requise pour toute création réelle")
+    if not inp.validate_only:
+        from dashboard.backend.ads_owner import verify_owner_token
+        if not inp.confirm_creation or inp.version is None or not inp.digest:
+            raise HTTPException(400, "confirmation explicite de la version du brouillon requise")
+        if not verify_owner_token(inp.owner_token.get_secret_value() if inp.owner_token else ""):
+            raise HTTPException(403, "Autorisation propriétaire absente ou invalide")
     conn = db()
     try:
-        result = create_search_campaign(conn, config, campaign_id, validate_only=inp.validate_only)
+        result = create_search_campaign(
+            conn, config, campaign_id, validate_only=inp.validate_only,
+            expected_version=inp.version, expected_digest=inp.digest)
         if result.get("status") == "blocked":
             return result
         return result
