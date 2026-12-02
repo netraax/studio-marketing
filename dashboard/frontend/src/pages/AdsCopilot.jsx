@@ -49,7 +49,7 @@ export function CopilotAdvice({ step, draft, project, siteUrl, rows, estimate, l
       {lines(draft.headlines).some(t => t.length > 30) || lines(draft.descriptions).some(t => t.length > 90) ? <p>Vérifiez les longueurs : titres de 30 caractères maximum, descriptions de 90.</p> : null}
     </>}
     {step === 4 && <>
-      <p>Vérifiez la mesure avant de diffuser. Le CPC manuel est actuellement le mode de ce formulaire ; une enchère doit être validée avant création réelle.</p>
+      <p>Vérifiez la mesure avant de diffuser. Le CPC manuel exige une enchère choisie ; maximiser les clics vise le trafic ; maximiser les conversions exige un suivi fiable. Choisissez selon votre objectif et vos données, pas une promesse de performance.</p>
       <p>Ne renseignez pas un taux de conversion inventé : laissez l’hypothèse vide si elle est inconnue.</p>
     </>}
     {step === 5 && <p>{errors.length ? 'Corrigez les champs signalés avant de poursuivre.' : 'Les champs de préparation sont renseignés. Vérifiez les enchères, le suivi des conversions et la cohérence de l’annonce avant validation.'}</p>}
