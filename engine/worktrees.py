@@ -157,7 +157,11 @@ def publication_precheck(wt_path: str, base_branch: str,
         theirs_files = {l.strip() for l in theirs["stdout"].splitlines() if l.strip()}
         result["overlapping_files"] = sorted(ours_files & theirs_files)
 
-    mt = git(wt, ["merge-tree", "--write-tree", "--name-only", "--merge-base", base_sha,
+    # le merge-base reel est calcule par git — comme le ferait GitHub lors de la fusion.
+    # Forcer le SHA de depart cree des conflits fantomes quand la branche contient deja
+    # la base (apres une reparation de conflits notamment) : la simulation doit refleter
+    # la fusion reelle, pas rejouer l'historique depuis l'origine.
+    mt = git(wt, ["merge-tree", "--write-tree", "--name-only",
                   "HEAD", remote_ref], timeout=60)
     files, messages = _parse_merge_tree_name_only(mt["stdout"])
     result["merge_messages"] = messages
