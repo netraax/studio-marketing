@@ -17,14 +17,14 @@ function refreshBanner() {
   window.dispatchEvent(new CustomEvent('workplan-changed'))
 }
 
-function StepRow({ missionId, step, num, onChanged }) {
+function StepRow({ project, missionId, step, num, onChanged }) {
   const [busy, setBusy] = useState(false)
   async function toggle() {
     setBusy(true)
     if (step.done) {
-      await fetch(`http://127.0.0.1:8765/api/workplan/missions/${missionId}/manual-step/${step.id}`, { method: 'DELETE' })
+      await fetch(`http://127.0.0.1:8765/api/workplan/missions/${missionId}/manual-step/${step.id}?project_id=${encodeURIComponent(project)}`, { method: 'DELETE' })
     } else {
-      await post(`/api/workplan/missions/${missionId}/manual-step`, { step_id: step.id })
+      await post(`/api/workplan/missions/${missionId}/manual-step?project_id=${encodeURIComponent(project)}`, { step_id: step.id })
     }
     setBusy(false)
     onChanged()
@@ -52,7 +52,7 @@ function StepRow({ missionId, step, num, onChanged }) {
   )
 }
 
-function MissionCard({ mission, onChanged, onIgnore, onPostpone, onActivate, isActive, defaultOpen }) {
+function MissionCard({ project, mission, onChanged, onIgnore, onPostpone, onActivate, isActive, defaultOpen }) {
   const [open, setOpen] = useState(!!defaultOpen)
   const pct = mission.total_steps ? Math.round(100 * mission.completed_steps / mission.total_steps) : 0
   const terminal = ['terminee', 'ignoree', 'echouee'].includes(mission.status)
@@ -80,7 +80,7 @@ function MissionCard({ mission, onChanged, onIgnore, onPostpone, onActivate, isA
         <div className="wp-card-body">
           <div className="wp-steps">
             {mission.steps.map((st, idx) => (
-              <StepRow key={st.id} missionId={mission.id} step={st} num={idx + 1} onChanged={onChanged} />
+              <StepRow project={project} key={st.id} missionId={mission.id} step={st} num={idx + 1} onChanged={onChanged} />
             ))}
           </div>
 
@@ -118,7 +118,7 @@ function MissionCard({ mission, onChanged, onIgnore, onPostpone, onActivate, isA
 }
 
 /* cartouche hero — UNE seule action principale, impossible de se tromper */
-function NextActionHero({ mission, onValidated }) {
+function NextActionHero({ project, mission, onValidated }) {
   const [busy, setBusy] = useState(false)
   if (!mission) return null
   const next = mission.next_step
@@ -126,7 +126,7 @@ function NextActionHero({ mission, onValidated }) {
 
   async function validateManual() {
     setBusy(true)
-    await post(`/api/workplan/missions/${mission.id}/manual-step`, { step_id: next.id })
+    await post(`/api/workplan/missions/${mission.id}/manual-step?project_id=${encodeURIComponent(project)}`, { step_id: next.id })
     setBusy(false)
     if (onValidated) onValidated()
     window.dispatchEvent(new CustomEvent('workplan-changed'))
@@ -295,13 +295,13 @@ export default function PlanTravail({ project }) {
 
   async function onIgnore(m) { setIgnoreFor(m) }
   async function confirmIgnore() {
-    await post(`/api/workplan/missions/${ignoreFor.id}/ignore`, { reason: ignoreReason })
+    await post(`/api/workplan/missions/${ignoreFor.id}/ignore?project_id=${encodeURIComponent(project)}`, { reason: ignoreReason })
     setIgnoreFor(null); setIgnoreReason('')
     setMsg('mission ignorée avec justification — elle ne sera pas reproposée')
     load()
   }
   async function onPostpone(m) {
-    await post(`/api/workplan/missions/${m.id}/postpone`, {})
+    await post(`/api/workplan/missions/${m.id}/postpone?project_id=${encodeURIComponent(project)}`, {})
     setMsg(`« ${m.title} » reportée à demain — historique conservé`)
     load()
   }
@@ -392,12 +392,12 @@ export default function PlanTravail({ project }) {
         </div>
       ) : (
         <>
-          <NextActionHero mission={nextMission} onActivate={onActivate} onValidated={load} />
+          <NextActionHero project={project} mission={nextMission} onActivate={onActivate} onValidated={load} />
 
           {nextMission && (
             <section className="wp-section">
               <h4 className="wp-sec-title">mission active — cochez ici les étapes que vous faites vous-même</h4>
-              <MissionCard mission={nextMission} isActive={true} defaultOpen={true}
+              <MissionCard project={project} mission={nextMission} isActive={true} defaultOpen={true}
                 onChanged={load} onIgnore={onIgnore} onPostpone={onPostpone} onActivate={onActivate} />
             </section>
           )}
@@ -405,7 +405,7 @@ export default function PlanTravail({ project }) {
           {waiting.length > 0 && (
             <section className="wp-section">
               <h4 className="wp-sec-title amber">en attente de votre validation ({waiting.length})</h4>
-              {waiting.map(m => <MissionCard key={m.id} mission={m} isActive={m.id === activeId} defaultOpen={m.id === activeId}
+              {waiting.map(m => <MissionCard project={project} key={m.id} mission={m} isActive={m.id === activeId} defaultOpen={m.id === activeId}
                 onChanged={load} onIgnore={onIgnore} onPostpone={onPostpone} onActivate={onActivate} />)}
             </section>
           )}
@@ -413,7 +413,7 @@ export default function PlanTravail({ project }) {
           {inProgress.length > 0 && (
             <section className="wp-section">
               <h4 className="wp-sec-title">en cours — Devin travaille ou la mission avance ({inProgress.length})</h4>
-              {inProgress.map(m => <MissionCard key={m.id} mission={m} isActive={m.id === activeId} defaultOpen={m.id === activeId}
+              {inProgress.map(m => <MissionCard project={project} key={m.id} mission={m} isActive={m.id === activeId} defaultOpen={m.id === activeId}
                 onChanged={load} onIgnore={onIgnore} onPostpone={onPostpone} onActivate={onActivate} />)}
             </section>
           )}
@@ -421,7 +421,7 @@ export default function PlanTravail({ project }) {
           {others.length > 0 && (
             <section className="wp-section">
               <h4 className="wp-sec-title">autres missions prévues aujourd'hui ({others.length})</h4>
-              {others.map(m => <MissionCard key={m.id} mission={m} isActive={m.id === activeId}
+              {others.map(m => <MissionCard project={project} key={m.id} mission={m} isActive={m.id === activeId}
                 onChanged={load} onIgnore={onIgnore} onPostpone={onPostpone} onActivate={onActivate} />)}
             </section>
           )}
@@ -429,7 +429,7 @@ export default function PlanTravail({ project }) {
           {waitingData.length > 0 && (
             <section className="wp-section">
               <h4 className="wp-sec-title dim">en attente de résultats — patience ({waitingData.length})</h4>
-              {waitingData.map(m => <MissionCard key={m.id} mission={m} isActive={false}
+              {waitingData.map(m => <MissionCard project={project} key={m.id} mission={m} isActive={false}
                 onChanged={load} onIgnore={onIgnore} onPostpone={onPostpone} onActivate={onActivate} />)}
             </section>
           )}

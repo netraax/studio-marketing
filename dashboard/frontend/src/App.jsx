@@ -74,9 +74,6 @@ export default function App() {
         if (d.projects.length) setProject(d.projects[0].project_id)
       })
       .catch(e => setError(`backend inaccessible: ${e.message}`))
-    get('/api/projects/vintalyze/timeseries')
-      .then(d => d.series.length && setTs(d.series[d.series.length - 1].date))
-      .catch(() => {})
     // navigation interne — accepte 'ecran' ou { screen, focus }
     const onNav = e => {
       if (!e.detail) return
@@ -95,9 +92,13 @@ export default function App() {
   useEffect(() => {
     setGuidance(null)
     setRuns(null)
+    setTs(null)
     if (!project) return
     let stopped = false
     const refresh = () => {
+      get(`/api/projects/${encodeURIComponent(project)}/timeseries`)
+        .then(d => { if (!stopped) setTs(d.series?.length ? { project, date: d.series[d.series.length - 1].date } : null) })
+        .catch(() => { if (!stopped) setTs(null) })
       get(`/api/projects/${project}/workplan/state`)
         .then(d => { if (!stopped) setGuidance(d) })
         .catch(() => { if (!stopped) setGuidance(null) })
@@ -177,7 +178,7 @@ export default function App() {
         <h1>Marketing Studio</h1>
         <div className="project-picker">
           <label>Projet</label>
-          <select value={project || ''} onChange={e => setProject(e.target.value)}>
+          <select value={project || ''} onChange={e => { setGuidance(null); setRuns(null); setTs(null); clearFocus(); setProject(e.target.value) }}>
             {projects.map(p => <option key={p.project_id} value={p.project_id}>{p.name}</option>)}
           </select>
         </div>
@@ -205,13 +206,13 @@ export default function App() {
         </nav>
         <footer>
           données réelles GSC<br />aucune statistique fictive
-          {ts && <div className="freshness">données jusqu'au {ts}</div>}
+          {ts?.project === project && <div className="freshness">données jusqu'au {ts.date}</div>}
         </footer>
       </aside>
       <main>
-        {project && <MissionBanner project={project} screen={screen} />}
+        {project && <MissionBanner key={project} project={project} screen={screen} />}
         {project ? (
-          <ScreenErrorBoundary screenKey={screen}>{screens[screen]}</ScreenErrorBoundary>
+          <ScreenErrorBoundary key={project} screenKey={screen}>{screens[screen]}</ScreenErrorBoundary>
         ) : <p>chargement…</p>}
       </main>
     </div>

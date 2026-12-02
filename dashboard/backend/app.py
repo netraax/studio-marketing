@@ -1384,18 +1384,19 @@ def get_workplan_state(project_id: str):
                     "budget_minutes": r["budget_minutes"] or 30})
     if out["active_mission_id"]:
         wp.get_daily_plan(conn, project_id)  # reconciliation fraiche
-        m = conn.execute("SELECT * FROM workplan_missions WHERE id=?", (out["active_mission_id"],)).fetchone()
+        m = conn.execute("SELECT * FROM workplan_missions WHERE id=? AND project_id=?", (out["active_mission_id"], project_id)).fetchone()
         if m and m["status"] not in ("terminee", "ignoree", "echouee"):
             md = dict(m)
             wp._enrich(conn, md)
             out["active_mission"] = md
-        elif m:
-            # mission terminee — desactiver proprement
+        else:
+            # Mission terminée, supprimée ou étrangère : effacer le lien invalide.
             conn.execute("UPDATE workplan_state SET active_mission_id=NULL, guided=0 WHERE project_id=?", (project_id,))
             conn.commit()
             out["active_mission_id"] = None
             out["guided"] = False
-            out["mission_just_completed"] = True
+            if m:
+                out["mission_just_completed"] = True
     conn.close()
     return out
 
@@ -1403,6 +1404,11 @@ def get_workplan_state(project_id: str):
 @app.put("/api/projects/{project_id}/workplan/state")
 def put_workplan_state(project_id: str, inp: WorkplanStateInput):
     conn = db()
+    if not conn.execute("SELECT 1 FROM projects WHERE project_id=? AND active=1", (project_id,)).fetchone():
+        conn.close()
+        raise HTTPException(404, "projet inconnu ou inactif")
+    if inp.active_mission_id is not None:
+        _require_owned_workplan_mission(conn, project_id, inp.active_mission_id)
     conn.execute("INSERT OR IGNORE INTO workplan_state (project_id, budget_minutes, updated_at) VALUES (?,30,?)",
                  (project_id, datetime.now(timezone.utc).isoformat()))
     sets, params = [], []
@@ -1501,18 +1507,23 @@ def workplan_roadmap(project_id: str):
             "data_nature": "real"}
 
 
+def _require_owned_workplan_mission(conn, project_id: str, mission_id: int):
+    row = conn.execute("SELECT * FROM workplan_missions WHERE id=? AND project_id=?", (mission_id, project_id)).fetchone()
+    if not row:
+        conn.close()
+        raise HTTPException(404, "mission inconnue pour ce projet")
+    return row
+
+
 class ManualStepInput(BaseModel):
     step_id: str
 
 
 @app.post("/api/workplan/missions/{mission_id}/manual-step")
-def validate_manual_step(mission_id: int, inp: ManualStepInput):
+def validate_manual_step(mission_id: int, inp: ManualStepInput, project_id: str):
     """Validation manuelle d'une etape humaine — distinguee des validations auto."""
     conn = db()
-    m = conn.execute("SELECT id, verify_spec_json FROM workplan_missions WHERE id=?", (mission_id,)).fetchone()
-    if not m:
-        conn.close()
-        raise HTTPException(404, "mission inconnue")
+    m = _require_owned_workplan_mission(conn, project_id, mission_id)
     spec = json.loads(m["verify_spec_json"] or "{}")
     st = next((s for s in spec.get("steps", []) if s["id"] == inp.step_id), None)
     if not st:
@@ -1523,16 +1534,16 @@ def validate_manual_step(mission_id: int, inp: ManualStepInput):
         raise HTTPException(400, "cette etape est verifiee automatiquement — pas de validation manuelle possible")
     conn.execute("INSERT OR REPLACE INTO workplan_manual_steps (mission_id, step_id, validated_at) VALUES (?,?,?)",
                  (mission_id, inp.step_id, datetime.now(timezone.utc).isoformat()))
-    proj = conn.execute("SELECT project_id FROM workplan_missions WHERE id=?", (mission_id,)).fetchone()
     conn.commit()
-    wp.reconcile(conn, proj["project_id"] if proj else "vintalyze")
+    wp.reconcile(conn, project_id)
     conn.close()
     return {"ok": True, "note": "etape validee manuellement — horodatee et distinguee des preuves automatiques"}
 
 
 @app.delete("/api/workplan/missions/{mission_id}/manual-step/{step_id}")
-def unvalidate_manual_step(mission_id: int, step_id: str):
+def unvalidate_manual_step(mission_id: int, step_id: str, project_id: str):
     conn = db()
+    _require_owned_workplan_mission(conn, project_id, mission_id)
     conn.execute("DELETE FROM workplan_manual_steps WHERE mission_id=? AND step_id=?", (mission_id, step_id))
     # retirer aussi la preuve pour que la reconciliation recalcule
     m = conn.execute("SELECT evidence_json FROM workplan_missions WHERE id=?", (mission_id,)).fetchone()
@@ -1551,34 +1562,37 @@ class IgnoreInput(BaseModel):
 
 
 @app.post("/api/workplan/missions/{mission_id}/ignore")
-def ignore_workplan_mission(mission_id: int, inp: IgnoreInput):
+def ignore_workplan_mission(mission_id: int, inp: IgnoreInput, project_id: str):
     if len(inp.reason.strip()) < 5:
         raise HTTPException(400, "justification requise (5 caracteres min) — une mission ignoree doit etre explicable")
     conn = db()
-    conn.execute("UPDATE workplan_missions SET status='ignoree', ignore_reason=?, status_updated_at=? WHERE id=?",
-                 (inp.reason.strip(), datetime.now(timezone.utc).isoformat(), mission_id))
+    _require_owned_workplan_mission(conn, project_id, mission_id)
+    conn.execute("UPDATE workplan_missions SET status='ignoree', ignore_reason=?, status_updated_at=? WHERE id=? AND project_id=?",
+                 (inp.reason.strip(), datetime.now(timezone.utc).isoformat(), mission_id, project_id))
     conn.commit()
     conn.close()
     return {"ok": True}
 
 
 @app.post("/api/workplan/missions/{mission_id}/postpone")
-def postpone_workplan_mission(mission_id: int):
+def postpone_workplan_mission(mission_id: int, project_id: str):
     """Report au lendemain — la mission garde son historique, n'est jamais recreee."""
     conn = db()
+    _require_owned_workplan_mission(conn, project_id, mission_id)
     tomorrow = (dt_date.today() + timedelta(days=1)).isoformat()
-    conn.execute("UPDATE workplan_missions SET status='reportee', plan_date=?, status_updated_at=? WHERE id=?",
-                 (tomorrow, datetime.now(timezone.utc).isoformat(), mission_id))
+    conn.execute("UPDATE workplan_missions SET status='reportee', plan_date=?, status_updated_at=? WHERE id=? AND project_id=?",
+                 (tomorrow, datetime.now(timezone.utc).isoformat(), mission_id, project_id))
     conn.commit()
     conn.close()
     return {"ok": True, "note": f"mission reportee au {tomorrow} — historique conserve"}
 
 
 @app.post("/api/workplan/missions/{mission_id}/reactivate")
-def reactivate_workplan_mission(mission_id: int):
+def reactivate_workplan_mission(mission_id: int, project_id: str):
     conn = db()
-    conn.execute("UPDATE workplan_missions SET status='a_faire', status_updated_at=? WHERE id=? AND status IN ('reportee','ignoree')",
-                 (datetime.now(timezone.utc).isoformat(), mission_id))
+    _require_owned_workplan_mission(conn, project_id, mission_id)
+    conn.execute("UPDATE workplan_missions SET status='a_faire', status_updated_at=? WHERE id=? AND project_id=? AND status IN ('reportee','ignoree')",
+                 (datetime.now(timezone.utc).isoformat(), mission_id, project_id))
     conn.commit()
     conn.close()
     return {"ok": True}
@@ -2132,7 +2146,8 @@ def launch_guided_analysis(project_id: str, mission_id: int):
 @app.get("/api/devin/missions")
 def list_devin_missions(project_id: str | None = None):
     active = [r.to_dict(events_since=max(0, len(r.events) - 3))
-              for r in manager.runs.values() if r.status in ("starting", "running", "awaiting_permission")]
+              for r in list(manager.runs.values()) if r.status in ("starting", "running", "awaiting_permission")
+              and (project_id is None or r.project_id == project_id)]
     return {"active": active, "history": manager.history(project_id)}
 
 
