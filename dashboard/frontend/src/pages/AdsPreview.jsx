@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { get, post } from '../api'
 import { STEPS, emptyDraft, lines, minorUnits, stepError, readGscKeywords } from './adsPreviewChecks.mjs'
 import { AdsHome, BudgetScenario, AdSample, DraftContext } from './AdsPreviewPanels'
+import { CopilotAdvice } from './AdsCopilot'
 import './AdsPreview.css'
 
 const LOCATION_IDS = { FR: '2250', BE: '2056', CH: '2756', CA: '2124', GB: '2826', US: '2840' }
@@ -64,6 +65,10 @@ export default function AdsPreview({ project, projectName, siteUrl, initial = nu
   const [saveState, setSaveState] = useState('')
   const [saving, setSaving] = useState(false)
   const [estimate, setEstimate] = useState(null)
+  const [lessons, setLessons] = useState([])
+  const marketKey = `${project}|${draft.country}|${draft.language}`
+  const [marketResult, setMarketResult] = useState(null)
+  const currentRows = marketResult?.key === marketKey ? marketResult.rows : []
   const [gsc, setGsc] = useState([])
   const [loading, setLoading] = useState(false)
   const [sourceStatus, setSourceStatus] = useState('')
@@ -93,13 +98,35 @@ export default function AdsPreview({ project, projectName, siteUrl, initial = nu
     setMessage('')
     setStep(s => Math.min(s + 1, 5))
   }
+  useEffect(() => {
+    let cancelled = false
+    setLessons([])
+    get('/api/projects/' + encodeURIComponent(project) + '/ads/lessons')
+      .then(r => { if (!cancelled && r.project_id === project) setLessons(r.lessons || []) })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [project])
+
+  useEffect(() => {
+    let cancelled = false
+    setMarketResult(null)
+    if (!draft.country || !draft.language || !project) return
+    const query = new URLSearchParams({ location_id: LOCATION_IDS[draft.country], language_id: LANGUAGE_IDS[draft.language] })
+    get('/api/projects/' + encodeURIComponent(project) + '/ads/keywords?' + query)
+      .then(r => {
+        if (!cancelled && r.project_id === project && r.data_nature === 'real')
+          setMarketResult({ key: marketKey, rows: r.rows || [] })
+      }).catch(() => {})
+    return () => { cancelled = true }
+  }, [marketKey, project, draft.country, draft.language])
+
   async function loadKeywords() {
     const request = ++requestVersion.current
     setLoading(true); setSourceStatus('')
     try {
       const [seoResponse, adsResponse] = await Promise.allSettled([
         get('/api/projects/' + encodeURIComponent(project) + '/keywords'),
-        get('/api/projects/' + encodeURIComponent(project) + '/ads/keywords'),
+        get('/api/projects/' + encodeURIComponent(project) + '/ads/keywords?' + new URLSearchParams({ location_id: LOCATION_IDS[draft.country], language_id: LANGUAGE_IDS[draft.language] })),
       ])
       const words = seoResponse.status === 'fulfilled' ? readGscKeywords(seoResponse.value, project) : []
       const planner = adsResponse.status === 'fulfilled' && Array.isArray(adsResponse.value.rows)
@@ -118,6 +145,7 @@ export default function AdsPreview({ project, projectName, siteUrl, initial = nu
       setGsc([]); setSourceStatus('Données indisponibles ou non vérifiées. Saisie manuelle possible.')
     } finally { if (request === requestVersion.current) setLoading(false) }
   }
+  useEffect(() => { requestVersion.current++; setGsc([]); setSourceStatus(''); setLoading(false) }, [marketKey])
   function addKeyword(word) {
     setDraft(d => {
       const current = lines(d.keywords)
@@ -129,13 +157,14 @@ export default function AdsPreview({ project, projectName, siteUrl, initial = nu
   const allErrors = [0, 1, 2, 3, 4].map(i => stepError(i, draft, siteUrl)).filter(Boolean)
 
   useEffect(() => {
-    if (step !== 5 || allErrors.length || !project) { setEstimate(null); return }
+    setEstimate(null)
+    if (![2, 5].includes(step) || !project || stepError(0, draft, siteUrl) || stepError(1, draft, siteUrl) || stepError(2, draft, siteUrl) || (step === 5 && allErrors.length)) return
     let cancelled = false
     post('/api/projects/' + encodeURIComponent(project) + '/ads/estimate', { draft: buildPayload(draft, project) })
       .then(result => { if (!cancelled) setEstimate(result) })
       .catch(() => { if (!cancelled) setEstimate(null) })
     return () => { cancelled = true }
-  }, [step, project, draft, allErrors.length])
+  }, [step, project, draft, allErrors.length, siteUrl])
 
   async function save() {
     const error = allErrors[0]
@@ -183,7 +212,7 @@ export default function AdsPreview({ project, projectName, siteUrl, initial = nu
           <p className="small dim">Type de correspondance V1 : exact. Les enchères réelles resteront vérifiées côté backend avant toute création future.</p>
         </>}
         {step === 2 && <>
-          <p>Ce montant est le budget quotidien maximum préparé. Il est aussi plafonné côté backend; aucun montant n’est transmis à Google pendant cette mission.</p>
+          <p>Ce montant est le budget journalier moyen envisagé, soumis au plafond du Studio. La dépense réelle d’un jour peut être différente.</p>
           {field('budget', 'Budget quotidien envisagé (€)', 'text', { inputMode: 'decimal', maxLength: 9 })}
           {field('start', 'Date de début envisagée', 'date')}
           {field('end', 'Date de fin envisagée', 'date')}
@@ -227,6 +256,7 @@ export default function AdsPreview({ project, projectName, siteUrl, initial = nu
           {allErrors.length > 0 && <p className="ads-error" role="alert">{allErrors.join(' ')}</p>}
           {saveState && <p className="ads-notice" role="status">{saveState}</p>}
         </>}
+        <CopilotAdvice step={step} draft={draft} project={project} siteUrl={siteUrl} rows={currentRows} estimate={estimate} lessons={lessons} onUpdate={update} onKeyword={addKeyword} errors={allErrors} />
         {message && <p role="alert" className="ads-error">{message}</p>}
         <div className="ads-actions">
           <button type="button" onClick={() => { setMessage(''); setStep(s => s - 1) }}>Retour</button>
