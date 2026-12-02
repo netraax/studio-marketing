@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { get, post, put } from '../api'
 import AdsPreview from './AdsPreview'
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend } from 'recharts'
@@ -51,11 +51,18 @@ export default function AdsDashboard({ project, projectName, siteUrl }) {
   const [drafts, setDrafts] = useState(null)
   const [profitability, setProfitability] = useState(null)
   const [analysis, setAnalysis] = useState(null)
+  const analysisRequest = useRef(0)
+  const analysisKey = `${project}|${days}|${campaignId}`
+  const currentAnalysis = analysis?.key === analysisKey ? analysis.result : null
   const [loading, setLoading] = useState(false)
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [resumeDraft, setResumeDraft] = useState(null)
+  const [creationDraft, setCreationDraft] = useState(null)
+  const [ownerToken, setOwnerToken] = useState('')
+  const [statusAction, setStatusAction] = useState(null)
+  useEffect(() => { setCreationDraft(null); setStatusAction(null); setOwnerToken('') }, [project])
 
   const encoded = encodeURIComponent(project || '')
   const loadPerformance = useCallback(async () => {
@@ -87,8 +94,15 @@ export default function AdsDashboard({ project, projectName, siteUrl }) {
 
   const loadAnalysis = useCallback(async () => {
     if (!project) return
-    try { setAnalysis(await get(`/api/projects/${encoded}/ads/analysis?days=${days}`)) } catch (err) { setError(err.message) }
-  }, [project, encoded, days])
+    const request = ++analysisRequest.current
+    const query = new URLSearchParams({ days: String(days) })
+    if (campaignId) query.set('campaign_id', campaignId)
+    setAnalysis(null)
+    try {
+      const result = await get(`/api/projects/${encoded}/ads/analysis?${query}`)
+      if (request === analysisRequest.current) setAnalysis({ key: analysisKey, result })
+    } catch (err) { if (request === analysisRequest.current) setError(err.message) }
+  }, [project, encoded, days, campaignId, analysisKey])
 
   useEffect(() => { loadPerformance() }, [loadPerformance])
   useEffect(() => { loadResearch(); loadDrafts(); loadProfitability(); loadAnalysis() }, [loadResearch, loadDrafts, loadProfitability, loadAnalysis])
@@ -98,6 +112,12 @@ export default function AdsDashboard({ project, projectName, siteUrl }) {
     try {
       const result = await action()
       if (result?.status === 'blocked') setNotice(`Bloqué : ${(result.reasons || [result.reason || result.error]).filter(Boolean).join(' · ')}`)
+      else if (result?.status === 'status_change_uncertain') setError('Statut distant incertain : vérifiez Google Ads immédiatement. La campagne peut diffuser.')
+      else if (result?.status === 'enabled') setNotice('Campagne activée sur Google Ads. La diffusion dépend de Google et peut entraîner des dépenses.')
+      else if (result?.status === 'paused') setNotice('Mise en pause confirmée par Google Ads.')
+      else if (result?.status === 'creation_uncertain') setError('Résultat distant incertain : vérifiez Google Ads avant tout nouvel envoi.')
+      else if (result?.status === 'created_paused') setNotice('Campagne créée en pause sur Google Ads. Aucune activation effectuée.')
+      else if (result?.status === 'validate_only_ok') setNotice('Validation Google Ads réussie, aucune ressource créée.')
       else if (result?.status === 'error') setError(result.error || result.reason || 'opération en erreur')
       else setNotice('Opération terminée — données réelles persistées.')
       if (after) await after(result)
@@ -107,7 +127,7 @@ export default function AdsDashboard({ project, projectName, siteUrl }) {
 
   const sync = () => run(async () => post(`/api/projects/${encoded}/ads/sync?days=${days}`, {}), 'sync', async () => { await loadPerformance(); await loadAnalysis() })
   const refreshKeywords = () => run(async () => post(`/api/projects/${encoded}/ads/keywords/refresh`, {}), 'keywords', loadResearch)
-  const persistAnalysis = () => run(async () => post(`/api/projects/${encoded}/ads/analysis/recommendations?days=${days}`, {}), 'analysis', null)
+  const persistAnalysis = () => run(async () => post(`/api/projects/${encoded}/ads/analysis/recommendations?${new URLSearchParams({ days: String(days), ...(campaignId ? { campaign_id: campaignId } : {}) })}`, {}), 'analysis', null)
   const recommendKeyword = keyword => run(async () => post(`/api/projects/${encoded}/ads/keywords/recommendations`, { keywords: [keyword] }), 'reco', null)
 
   async function saveDraft(payload, campaign) {
@@ -129,6 +149,43 @@ export default function AdsDashboard({ project, projectName, siteUrl }) {
     }), 'review', loadDrafts)
   }
 
+  function submitCreation(event) {
+    event.preventDefault()
+    const d = creationDraft
+    if (!d || !ownerToken || busy || !drafts?.policy?.write_enabled) return
+    const token = ownerToken
+    setOwnerToken('')
+    setCreationDraft(null)
+    run(() => post(`/api/projects/${encoded}/ads/drafts/${encodeURIComponent(d.campaign_id)}/create`, {
+      validate_only: false, confirm_creation: true,
+      version: d.version, digest: d.digest, owner_token: token,
+    }), 'create', loadDrafts)
+  }
+
+  function openStatus(d, action) {
+    setCreationDraft(null)
+    setOwnerToken('')
+    setStatusAction({ draft: d, action })
+  }
+
+  function submitStatus(event) {
+    event.preventDefault()
+    if (!statusAction || ownerToken.length < 32 || busy || !drafts?.policy?.write_enabled) return
+    const { draft: d, action } = statusAction
+    const token = ownerToken
+    setOwnerToken('')
+    setStatusAction(null)
+    run(() => post(`/api/projects/${encoded}/ads/drafts/${encodeURIComponent(d.campaign_id)}/status`, {
+      action, confirm: true, version: d.version, digest: d.digest, owner_token: token,
+    }), 'status', loadDrafts)
+  }
+
+  function simulate(d) {
+    run(() => post(`/api/projects/${encoded}/ads/drafts/${encodeURIComponent(d.campaign_id)}/create`, {
+      validate_only: true, version: d.version, digest: d.digest,
+    }), 'simulate', loadDrafts)
+  }
+
   const summary = overview?.summary
   const customer = overview?.customer || {}
   const currency = customer.currency_code || 'EUR'
@@ -136,7 +193,7 @@ export default function AdsDashboard({ project, projectName, siteUrl }) {
 
   return <div>
     <h2>Publicité Google Ads</h2>
-    <p className="note">Connexion conservée en lecture seule. Les brouillons sont persistés localement; aucune campagne réelle, activation ou dépense n’est déclenchée sans autorisation d’écriture explicite.</p>
+    <p className="note">Les brouillons restent locaux. La création distante exige une autorisation d’écriture et une confirmation du propriétaire ; aucune activation automatique.</p>
     <div style={{ display: 'flex', gap: '.5rem', flexWrap: 'wrap', marginBottom: '1rem' }}>
       {tabs.map(([key, label]) => <button key={key} className={tab === key ? 'active' : ''} onClick={() => setTab(key)}>{label}</button>)}
     </div>
@@ -153,6 +210,19 @@ export default function AdsDashboard({ project, projectName, siteUrl }) {
         <button disabled={busy === 'sync'} onClick={sync}>{busy === 'sync' ? 'Synchronisation…' : 'Synchroniser Google Ads'}</button>
         <button disabled={loading} onClick={loadPerformance}>{loading ? 'Lecture…' : 'Actualiser la vue locale'}</button>
       </div>
+      <button disabled={!!busy} onClick={loadAnalysis}>{campaignId ? 'Analyser cette campagne' : 'Analyser toutes les campagnes'}</button>
+      {currentAnalysis && <section className="card">
+        <h3>Bilan {campaignId ? 'de la campagne sélectionnée' : 'du compte'}</h3>
+        <p className="small dim">{currentAnalysis.scope?.period?.start} → {currentAnalysis.scope?.period?.end} · Synchronisation : {currentAnalysis.scope?.synced_at || 'non disponible'}</p>
+        <h4>Points forts constatés</h4>
+        {currentAnalysis.strengths?.length ? <ul>{currentAnalysis.strengths.map((s, i) => <li key={i}>{s}</li>)}</ul> : <p>Aucun point fort établi sur ces données.</p>}
+        <h4>Points à vérifier</h4>
+        <ul>{currentAnalysis.observations.map((o, i) => <li key={i}>{o.text}</li>)}</ul>
+        {currentAnalysis.missing_inputs.map((m, i) => <p className="small dim" key={i}>{m}</p>)}
+        <h4>Actions proposées</h4>
+        <ul>{currentAnalysis.recommendations.map((r, i) => <li key={i}><strong>{r.title}</strong>{r.reason && ` — ${r.reason}`}</li>)}</ul>
+        <button disabled={!!busy || !currentAnalysis.summary} onClick={persistAnalysis}>Conserver les recommandations</button>
+      </section>}
       {overview?.sync && <p className="small dim">Dernière synchronisation réussie : {overview.sync.ended_at || overview.sync.started_at} · {overview.sync.row_count ?? 0} ligne(s) reçue(s). Vue strictement lue depuis SQLite.</p>}
       {customer.customer_id && <p><strong>{customer.name || 'Compte Google Ads'}</strong> — {customer.customer_id} <span className="dim">{customer.currency_code} · {customer.time_zone}</span></p>}
       {summary && <>
@@ -195,14 +265,14 @@ export default function AdsDashboard({ project, projectName, siteUrl }) {
           <td><button onClick={() => recommendKeyword(row.keyword)} disabled={busy === 'reco'}>Recommander</button></td>
         </tr>)}
       </tbody></table> : <p className="note">Aucune donnée Keyword Planner ou SEO disponible. Lancez une actualisation; les erreurs de permission/quota resteront affichées sans substitution fictive.</p>}
-      {analysis && <section className="card"><h3>Analyse intégrée</h3>
-        <p className="small dim">{analysis.methodology}</p>
-        <ul>{analysis.observations.map((o, i) => <li key={i}><strong>{o.severity}</strong> — {o.text}</li>)}</ul>
-        {analysis.missing_inputs.map((m, i) => <p key={i} className="small dim">Entrée manquante : {m}</p>)}
+      {currentAnalysis && <section className="card"><h3>Analyse intégrée</h3>
+        <p className="small dim">{currentAnalysis.methodology}</p>
+        <ul>{currentAnalysis.observations.map((o, i) => <li key={i}><strong>{o.severity}</strong> — {o.text}</li>)}</ul>
+        {currentAnalysis.missing_inputs.map((m, i) => <p key={i} className="small dim">Entrée manquante : {m}</p>)}
       </section>}
     </>}
 
-    {tab === 'assistant' && <AdsPreview project={project} projectName={projectName} siteUrl={siteUrl}
+    {tab === 'assistant' && <AdsPreview key={project} project={project} projectName={projectName} siteUrl={siteUrl}
       initial={resumeDraft} onSave={saveDraft} onSaved={() => { setResumeDraft(null); loadDrafts(); setTab('drafts') }} />}
 
     {tab === 'drafts' && <>
@@ -211,9 +281,18 @@ export default function AdsDashboard({ project, projectName, siteUrl }) {
         {drafts.drafts.map(d => <tr key={d.campaign_id}>
           <td>{d.campaign_name}<br /><span className="small dim">{d.campaign_id}</span></td>
           <td>{d.version}</td><td>{moneyMinor(d.daily_budget_minor)}</td><td>{d.ad_group_count}</td><td>{d.keyword_count}</td>
-          <td>{d.status}</td>
+          <td>{d.status}{d.remote_status && <><br /><span className="small">{({ created_paused: 'Créée sur Google Ads (en pause)', paused: 'En pause — dernier état confirmé', enabled: 'Activée — dernier état confirmé', status_change_uncertain: 'Statut incertain : vérifier Google Ads' }[d.remote_status] || 'Tentative enregistrée : vérifier Google Ads')}</span></>}</td>
           <td style={{ whiteSpace: 'nowrap' }}>
-            <button onClick={() => { setResumeDraft(d); setTab('assistant') }}>Reprendre</button>{' '}
+            <button disabled={!!d.remote_status} onClick={() => { setResumeDraft(d); setTab('assistant') }}>Reprendre</button>{' '}
+            {d.status === 'reviewed_local' && d.draft?.schema_version === 2 && !d.remote_status && <>
+              <button disabled={!!busy || !drafts?.policy?.write_enabled} onClick={() => simulate(d)}>Vérifier avec Google</button>{' '}
+              <button disabled={!!busy || !drafts?.policy?.write_enabled} onClick={() => { setStatusAction(null); setOwnerToken(''); setCreationDraft(d) }}>Créer sur Google Ads (en pause)</button>{' '}
+            </>}
+            {d.remote_resource_name && <>
+              {['created_paused', 'paused'].includes(d.remote_status) && d.status === 'reviewed_local' &&
+                <button disabled={!!busy || !drafts?.policy?.write_enabled} onClick={() => openStatus(d, 'enable')}>Activer la campagne</button>}{' '}
+              <button disabled={!!busy || !drafts?.policy?.write_enabled} onClick={() => openStatus(d, 'pause')}>Mettre en pause</button>{' '}
+            </>}
             {d.status === 'pending_local_review' && <>
               <button onClick={() => review(d, 'reviewed_local')}>Valider localement</button>{' '}
               <button onClick={() => review(d, 'revision_requested')}>Révision</button>{' '}
@@ -222,6 +301,22 @@ export default function AdsDashboard({ project, projectName, siteUrl }) {
           </td>
         </tr>)}
       </tbody></table> : <p className="note">Aucun brouillon persisté. Utilisez l’assistant pour préparer une campagne Search.</p>}
+      {creationDraft && <form className="card" onSubmit={submitCreation} autoComplete="off">
+        <h3>Confirmer la création sur Google Ads</h3>
+        <p>{creationDraft.campaign_name} · version {creationDraft.version} · {moneyMinor(creationDraft.daily_budget_minor)} / jour</p>
+        <p>Dates : {creationDraft.draft?.start_date} → {creationDraft.draft?.end_date || 'sans date de fin'}. La campagne restera en pause ; les annonces seront prêtes mais ne pourront pas diffuser.</p>
+        <label>Code propriétaire <input type="password" value={ownerToken} onChange={e => setOwnerToken(e.target.value)} autoComplete="off" required minLength={32} maxLength={256} /></label>{' '}
+        <button type="submit" disabled={!!busy || ownerToken.length < 32}>Confirmer la création en pause</button>{' '}
+        <button type="button" onClick={() => { setOwnerToken(''); setCreationDraft(null) }}>Annuler</button>
+      </form>}
+      {statusAction && <form className="card" onSubmit={submitStatus} autoComplete="off">
+        <h3>{statusAction.action === 'enable' ? 'Confirmer l’activation' : 'Confirmer la mise en pause'}</h3>
+        <p>{statusAction.draft.campaign_name} · {moneyMinor(statusAction.draft.daily_budget_minor)} / jour (budget moyen)</p>
+        <p>{statusAction.action === 'enable' ? 'La campagne pourra diffuser et générer des dépenses. Vérifiez aussi ses paramètres sur Google Ads avant de confirmer.' : 'La campagne sera mise en pause. Des coûts déjà engagés peuvent encore apparaître.'}</p>
+        <label>Code propriétaire <input type="password" value={ownerToken} onChange={e => setOwnerToken(e.target.value)} autoComplete="off" required minLength={32} maxLength={256} /></label>{' '}
+        <button type="submit" disabled={!!busy || ownerToken.length < 32}>{statusAction.action === 'enable' ? 'Confirmer et activer' : 'Confirmer la pause'}</button>{' '}
+        <button type="button" onClick={() => { setOwnerToken(''); setStatusAction(null) }}>Annuler</button>
+      </form>}
     </>}
 
     {tab === 'profitability' && profitability && <>

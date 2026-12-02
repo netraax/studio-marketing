@@ -1,9 +1,10 @@
 """Tests d'integration API — necessite le backend sur 127.0.0.1:8765.
 Execution: .venv/Scripts/python.exe -m pytest tests/test_integration_api.py -v"""
 import json
+import os
 import urllib.request
 
-BASE = "http://127.0.0.1:8765"
+BASE = os.environ.get("MARKETING_STUDIO_TEST_BASE", "http://127.0.0.1:8765")
 
 
 def get(path):
@@ -88,4 +89,5 @@ def test_mode_bypass_interdit():
 
 def test_mission_types_complets():
     d = get("/api/devin/mission-types")
-    assert len(d["types"]) == 10
+    assert len(d["types"]) == 11
+    assert "decouverte_mots_cles" in {item["id"] for item in d["types"]}

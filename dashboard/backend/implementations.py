@@ -13,7 +13,8 @@ from __future__ import annotations
 import sqlite3
 from datetime import datetime, timezone
 
-from engine.db import set_lifecycle
+from engine.db import set_lifecycle, ensure_columns
+from engine.project_target import config_target, verify_worktree
 from engine.worktrees import (
     create_seo_worktree, worktree_status, worktree_diff, git, publication_precheck,
     sync_worktree_base,
@@ -31,6 +32,11 @@ def ensure_revision_table(conn: sqlite3.Connection) -> None:
         created_at TEXT NOT NULL,
         completed_at TEXT,
         note TEXT)""")
+    columns = {r[1] for r in conn.execute("PRAGMA table_info(implementation_revisions)")}
+    if "extra_prompt" not in columns:
+        conn.execute("ALTER TABLE implementation_revisions ADD COLUMN extra_prompt TEXT")
+    if "resume_initial" not in columns:
+        conn.execute("ALTER TABLE implementation_revisions ADD COLUMN resume_initial INTEGER NOT NULL DEFAULT 0")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_revisions_impl ON implementation_revisions(implementation_id)")
     conn.commit()
 
@@ -87,7 +93,7 @@ def revision_status_sync(conn: sqlite3.Connection, impl_id: int) -> None:
         _recs_lifecycle(conn, impl_id, "modifications_pretes", "correction_terminee",
                         "corrections terminees — nouvelle verification humaine requise avant publication")
         conn.commit()
-    elif run and run[0] in ("failed", "cancelled", "error"):
+    elif run and run[0] in ("failed", "cancelled", "error", "interrupted"):
         conn.execute("UPDATE implementation_revisions SET status='echouee' WHERE id=?", (rev[0],))
         conn.execute("UPDATE implementations SET status='correction_echouee' WHERE id=?", (impl_id,))
         conn.commit()
@@ -95,11 +101,13 @@ def revision_status_sync(conn: sqlite3.Connection, impl_id: int) -> None:
 
 def start_correction(conn: sqlite3.Connection, manager, impl_id: int,
                      feedback: str, extra_prompt: str | None = None,
-                     model: str | None = None, thought: str | None = None) -> dict:
+                     model: str | None = None, thought: str | None = None,
+                     resume_initial: bool = False) -> dict:
     """Lance une mission de correction dans le MEME worktree, meme branche.
     Nouvelle session ACP contextualisee (la reprise de session n'est pas supportee par ACP —
     le contexte est reconstruit integralement dans le prompt)."""
     ensure_revision_table(conn)
+    revision_status_sync(conn, impl_id)
     row = conn.execute("SELECT * FROM implementations WHERE id=?", (impl_id,)).fetchone()
     if not row:
         return {"ok": False, "error": "implementation inconnue"}
@@ -120,13 +128,21 @@ def start_correction(conn: sqlite3.Connection, manager, impl_id: int,
         """SELECT r.id, r.title, r.action_type, r.detail FROM recommendations r
            JOIN implementation_recs ir ON ir.recommendation_id = r.id
            WHERE ir.implementation_id=?""", (impl_id,)).fetchall()]
-    prompt = build_correction_prompt(impl["project_id"], recs, wt, branch, feedback, extra_prompt)
+    try:
+        verify_worktree(impl, git)
+    except ValueError as exc:
+        return {"ok": False, "error": str(exc)}
+    if resume_initial:
+        prompt = build_implementation_prompt(impl["project_id"], recs, wt, branch, impl["base_branch"])
+        prompt += "\nREPRISE APRES INTERRUPTION : inspecte les fichiers, git status et le diff existants avant toute modification. Conserve le travail valide, termine uniquement ce qui manque. Aucun reset, commit, push ou publication.\n"
+    else:
+        prompt = build_correction_prompt(impl["project_id"], recs, wt, branch, feedback, extra_prompt)
     run = manager.start(impl["project_id"], "custom", "accept-edits", model, thought, prompt)
 
     now = datetime.now(timezone.utc).isoformat()
     cur = conn.execute(
-        "INSERT INTO implementation_revisions (implementation_id, feedback, run_id, status, created_at) VALUES (?,?,?,?,?)",
-        (impl_id, feedback, run.run_id, "en_cours", now))
+        "INSERT INTO implementation_revisions (implementation_id, feedback, run_id, status, created_at, extra_prompt, resume_initial) VALUES (?,?,?,?,?,?,?)",
+        (impl_id, feedback, run.run_id, "en_cours", now, extra_prompt, int(resume_initial)))
     rev_id = cur.lastrowid
     # l'implementation repasse en correction — toute approbation de diff precedente est invalidee
     conn.execute("UPDATE implementations SET status='correction_en_cours' WHERE id=?", (impl_id,))
@@ -135,6 +151,29 @@ def start_correction(conn: sqlite3.Connection, manager, impl_id: int,
     conn.commit()
     return {"ok": True, "revision_id": rev_id, "run_id": run.run_id,
             "note": "correction lancee dans le meme worktree — le diff devra etre relu entierement"}
+
+
+def resume_implementation(conn, manager, impl_id: int, model=None, thought=None) -> dict:
+    """Relance explicitement une tentative interrompue dans son worktree, sans reset."""
+    impl = implementation_detail(conn, impl_id)
+    if not impl or impl["status"] not in ("bloquee", "correction_echouee"):
+        return {"ok": False, "error": "aucune mise en oeuvre interrompue ou echouee a reprendre"}
+    ensure_revision_table(conn)
+    rev = conn.execute("SELECT feedback, run_id, extra_prompt, resume_initial FROM implementation_revisions WHERE implementation_id=? ORDER BY id DESC LIMIT 1", (impl_id,)).fetchone()
+    is_revision = impl["status"] == "correction_echouee"
+    previous = rev["run_id"] if is_revision and rev else impl.get("run_id")
+    row = conn.execute("SELECT status, mode FROM devin_runs WHERE run_id=?", (previous,)).fetchone()
+    if not row or row["status"] not in ("interrupted", "failed", "cancelled", "error"):
+        return {"ok": False, "error": "aucune tentative arretee verifiable — ne pas relancer a l aveugle"}
+    if is_revision and not rev:
+        return {"ok": False, "error": "consigne de correction introuvable"}
+    feedback = rev["feedback"] if is_revision else "Reprendre la mise en oeuvre initiale interrompue, sans recommencer."
+    original_extra = (rev["extra_prompt"] or "") if is_revision else ""
+    resume_note = "Reprise apres interruption : inspecte le diff et les fichiers existants avant de poursuivre. Ne reinitialise rien. Verifie puis termine seulement le travail restant."
+    extra = original_extra if resume_note in original_extra else (original_extra + "\n" + resume_note).strip()
+    return start_correction(conn, manager, impl_id, feedback, extra,
+        model, thought, resume_initial=not is_revision or bool(rev["resume_initial"]))
+
 
 
 def build_implementation_prompt(project_id: str, recs: list[dict], worktree_path: str,
@@ -203,8 +242,14 @@ def start_implementation(conn: sqlite3.Connection, manager, project_id: str,
     cfg = proj_settings.load_config(project_id)
     if not cfg or not (cfg.get("source") or {}).get("local_path"):
         return {"ok": False, "error": "projet source non configure — voir Parametres"}
-    repo = cfg["source"]["local_path"]
-    base = cfg["source"].get("main_branch", "master")
+    try:
+        target_repo, base, repo = config_target(project_id)
+    except ValueError as exc:
+        return {"ok": False, "error": str(exc)}
+    source_check = proj_settings.verify_source_access(project_id)
+    if not source_check.get("ok"):
+        return {"ok": False, "error": "acces source non verifie — voir Parametres"}
+    ensure_columns(conn)
 
     recs = [dict(r) for r in conn.execute(
         f"""SELECT id, title, detail, action_type, priority, lifecycle FROM recommendations
@@ -225,9 +270,9 @@ def start_implementation(conn: sqlite3.Connection, manager, project_id: str,
 
     now = datetime.now(timezone.utc).isoformat()
     cur = conn.execute(
-        """INSERT INTO implementations (project_id, base_branch, created_at, status, notes)
-           VALUES (?, ?, ?, 'creation_worktree', ?)""",
-        (project_id, base, now, f"recommandations {rec_ids}"))
+        """INSERT INTO implementations (project_id, base_branch, created_at, status, notes, target_repo, target_local_path)
+           VALUES (?, ?, ?, 'creation_worktree', ?, ?, ?)""",
+        (project_id, base, now, f"recommandations {rec_ids}", target_repo, repo))
     impl_id = cur.lastrowid
     for rid in rec_ids:
         conn.execute("INSERT INTO implementation_recs VALUES (?, ?)", (impl_id, rid))
@@ -241,11 +286,17 @@ def start_implementation(conn: sqlite3.Connection, manager, project_id: str,
         conn.commit()
         return {"ok": False, "error": wt["error"], "implementation_id": impl_id}
 
-    conn.execute("UPDATE implementations SET branch=?, worktree_path=?, base_sha=?, status='en_cours' WHERE id=?",
-                 (wt["branch"], wt["worktree_path"], wt.get("base_sha"), impl_id))
+    conn.execute("UPDATE implementations SET branch=?, worktree_path=?, base_commit=?, status='en_cours' WHERE id=?",
+                 (wt["branch"], wt["worktree_path"], wt["base_commit"], impl_id))
     conn.commit()
 
-    prompt = build_implementation_prompt(project_id, recs, wt["worktree_path"], wt["branch"], base, wt.get("base_sha"))
+    try:
+        verify_worktree(dict(conn.execute("SELECT * FROM implementations WHERE id=?", (impl_id,)).fetchone()), git)
+    except ValueError as exc:
+        conn.execute("UPDATE implementations SET status='bloquee', notes=? WHERE id=?", (str(exc), impl_id))
+        conn.commit()
+        return {"ok": False, "error": str(exc), "implementation_id": impl_id}
+    prompt = build_implementation_prompt(project_id, recs, wt["worktree_path"], wt["branch"], base, wt["base_commit"])
     run = manager.start(project_id, "custom", mode, model, thought, prompt)
     conn.execute("UPDATE implementations SET run_id=? WHERE id=?", (run.run_id, impl_id))
     conn.commit()
@@ -253,12 +304,12 @@ def start_implementation(conn: sqlite3.Connection, manager, project_id: str,
     for r in recs:
         set_lifecycle(conn, r["id"], "en_cours", "implementation",
                       evidence=f"implementation #{impl_id} — branche {wt['branch']} "
-                               f"basee sur {base} @ {(wt.get('base_sha') or '')[:12]} "
+                               f"basee sur {base} @ {(wt.get('base_commit') or '')[:12]} "
                                "(worktree isole, copie personnelle preservee)", actor="devin")
     return {
         "ok": True, "implementation_id": impl_id, "run_id": run.run_id,
         "branch": wt["branch"], "worktree_path": wt["worktree_path"],
-        "base_sha": wt.get("base_sha"),
+        "base_commit": wt.get("base_commit"),
         "recommendations": rec_ids,
         "note": "mission lancee dans le worktree isole — la copie personnelle n'est pas touchee",
     }
@@ -286,7 +337,7 @@ def implementation_detail(conn: sqlite3.Connection, impl_id: int) -> dict | None
     impl["recommendations"] = recs
     try:
         revs = conn.execute(
-            "SELECT id, feedback, status, created_at, completed_at FROM implementation_revisions WHERE implementation_id=? ORDER BY id DESC",
+            "SELECT id, feedback, run_id, status, created_at, completed_at FROM implementation_revisions WHERE implementation_id=? ORDER BY id DESC",
             (impl_id,)).fetchall()
         impl["revisions"] = [dict(r) for r in revs]
     except sqlite3.OperationalError:
@@ -305,7 +356,7 @@ def implementation_detail(conn: sqlite3.Connection, impl_id: int) -> dict | None
                                 "mission Devin terminee — diff disponible pour verification")
                 conn.commit()
                 impl["status"] = new_status
-        elif run and run[0] in ("failed", "cancelled", "error"):
+        elif run and run[0] in ("failed", "cancelled", "error", "interrupted"):
             conn.execute("UPDATE implementations SET status='bloquee' WHERE id=?", (impl_id,))
             _recs_lifecycle(conn, impl_id, "bloquee", "mission_echouee",
                             f"mission Devin terminee en statut {run[0]}")
@@ -315,10 +366,14 @@ def implementation_detail(conn: sqlite3.Connection, impl_id: int) -> dict | None
 
 
 def implementation_diff(conn: sqlite3.Connection, impl_id: int) -> dict:
-    impl = conn.execute("SELECT worktree_path FROM implementations WHERE id=?", (impl_id,)).fetchone()
+    impl = conn.execute("SELECT * FROM implementations WHERE id=?", (impl_id,)).fetchone()
     if not impl or not impl["worktree_path"]:
         return {"ok": False, "error": "implementation ou worktree introuvable"}
-    return worktree_diff(impl["worktree_path"])
+    try:
+        verify_worktree(dict(impl), git)
+    except ValueError as exc:
+        return {"ok": False, "error": str(exc)}
+    return worktree_diff(impl["worktree_path"], base_commit=impl["base_commit"])
 
 
 def check_before_publication(impl: dict) -> dict:
@@ -326,7 +381,8 @@ def check_before_publication(impl: dict) -> dict:
     SHA de depart. Les conflits bloquent sans toucher au worktree — les corrections
     precedentes sont conservees et pourront etre reprises dans le meme worktree."""
     pre = publication_precheck(
-        impl["worktree_path"], impl.get("base_branch") or "master", impl.get("base_sha"))
+        impl["worktree_path"], impl.get("base_branch") or "master",
+        impl.get("base_commit") or impl.get("base_sha"))
     if not pre.get("ok"):
         return pre
     if not pre.get("evolved"):
@@ -359,18 +415,21 @@ def git_operation(conn: sqlite3.Connection, impl_id: int, operation: str,
                   message: str | None = None) -> dict:
     """Operations Git DETERMINISTES — executees uniquement sur autorisation explicite
     de l'utilisateur via l'interface. Jamais dans la copie personnelle."""
-    impl = conn.execute("SELECT * FROM implementations WHERE id=?", (impl_id,)).fetchone()
+    impl = implementation_detail(conn, impl_id)
     if not impl:
         return {"ok": False, "error": "implementation inconnue"}
-    impl = dict(impl)
     wt = impl.get("worktree_path")
     if not wt:
         return {"ok": False, "error": "pas de worktree"}
+    try:
+        repo, base = verify_worktree(impl, git)
+    except ValueError as exc:
+        return {"ok": False, "error": str(exc)}
     now = datetime.now(timezone.utc).isoformat()
 
     # blocage : aucune operation git tant qu'une mission ou correction est en cours
-    if impl["status"] in ("correction_en_cours", "en_cours"):
-        return {"ok": False, "error": "une mission Devin est en cours sur ce worktree — operations git impossibles pendant ce temps"}
+    if impl["status"] in ("correction_en_cours", "en_cours", "bloquee", "correction_echouee"):
+        return {"ok": False, "error": "mission en cours ou interrompue — terminer et relire avant toute operation git"}
 
     if operation == "commit":
         st = worktree_status(wt)
@@ -390,6 +449,9 @@ def git_operation(conn: sqlite3.Connection, impl_id: int, operation: str,
         return {"ok": True, "commit": h["stdout"], "note": "commit effectue UNIQUEMENT dans la branche seo du worktree"}
 
     if operation == "push":
+        gate = check_before_publication(impl)
+        if not gate.get("ok"):
+            return gate
         if not impl.get("commit_hash"):
             return {"ok": False, "error": "aucun commit — commitez d'abord"}
         gate = check_before_publication(impl)
@@ -410,36 +472,7 @@ def git_operation(conn: sqlite3.Connection, impl_id: int, operation: str,
         return {"ok": True, "note": note}
 
     if operation == "create-pr":
-        gate = check_before_publication(impl)
-        if not gate.get("ok"):
-            return gate
-        gh = git(wt, ["--version"])  # git present ; verifier gh separement
-        import shutil
-        if not shutil.which("gh"):
-            cfg = proj_settings.load_config(impl["project_id"]) or {}
-            repo_url = (cfg.get("source") or {}).get("github_repo", "").replace(".git", "")
-            return {
-                "ok": False, "gh_missing": True,
-                "manual_procedure": (
-                    "GitHub CLI (gh) non installe. Procedure manuelle : "
-                    f"1) ouvrir {repo_url}/pull/new/{impl['branch']} "
-                    "2) creer la pull request vers la branche principale "
-                    "3) la fusion est VOTRE decision — elle peut declencher le deploiement automatique"),
-            }
-        import subprocess
-        proc = subprocess.run(
-            ["gh", "pr", "create", "--fill", "--head", impl["branch"]],
-            capture_output=True, text=True, cwd=wt, timeout=60,
-            encoding="utf-8", errors="replace")
-        if proc.returncode != 0:
-            return {"ok": False, "error": (proc.stderr or "")[:400]}
-        url = (proc.stdout or "").strip()
-        conn.execute("UPDATE implementations SET pr_url=? WHERE id=?", (url, impl_id))
-        conn.commit()
-        note = "PR creee — NE la fusionnez que si vous acceptez le deploiement qui suivra"
-        if gate.get("warning"):
-            note += ". Verification pre-publication : " + gate["warning"]
-        return {"ok": True, "pr_url": url, "note": note}
+        return {"ok": False, "error": "utilisez la route PR controlee du studio"}
 
     return {"ok": False, "error": f"operation inconnue: {operation}"}
 
@@ -485,3 +518,19 @@ def confirm_production(conn: sqlite3.Connection, impl_id: int, deployed_at: str 
     if warning:
         note = note + " — " + warning
     return {"ok": True, "note": note}
+
+
+def check_before_publication(impl: dict) -> dict:
+    """Check exact target and reviewed commit; never infer a valid publication."""
+    try:
+        repo, base = verify_worktree(impl, git)
+        wt = impl["worktree_path"]
+        status = git(wt, ["status", "--porcelain"])
+        head = git(wt, ["rev-parse", "HEAD"])
+        if not status.get("ok") or status.get("stdout") or not head.get("ok"):
+            raise ValueError("worktree sale ou verification impossible")
+        if not impl.get("commit_hash") or head.get("stdout", "").strip() != impl["commit_hash"]:
+            raise ValueError("HEAD ne correspond pas au commit autorise")
+        return {"ok": True, "repo": repo, "base": base}
+    except ValueError as exc:
+        return {"ok": False, "error": str(exc)}

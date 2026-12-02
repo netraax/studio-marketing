@@ -10,7 +10,7 @@ import json
 import sqlite3
 from datetime import date, datetime, timedelta, timezone
 
-from .google_api import fetch_campaign_performance
+from .google_api import fetch_campaign_performance, resolve_customer_id
 
 METRICS = ("impressions", "clicks", "cost_micros", "conversions", "conversions_value")
 
@@ -110,9 +110,14 @@ def sync_project_performance(conn: sqlite3.Connection, project_id: str, config: 
     sync_id = cur.lastrowid
     conn.commit()
     try:
+        if config.get("project_id") != project_id:
+            raise ValueError("configuration hors projet")
+        expected = resolve_customer_id(config)
         payload = fetch_campaign_performance(config, days=days)
         if payload.get("status") != "completed":
             raise RuntimeError(payload.get("reason") or "collecte Google Ads incomplète")
+        if str((payload.get("customer") or {}).get("customer_id")) != expected:
+            raise ValueError("compte retourne different du compte projet")
         stored = persist_performance(conn, project_id, payload)
         customer = payload.get("customer") or {}
         conn.execute(
@@ -134,12 +139,13 @@ def sync_project_performance(conn: sqlite3.Connection, project_id: str, config: 
         return {"status": "error", "sync_id": sync_id, "error": message, "row_count": 0, "upserted_count": 0}
 
 
-def latest_sync(conn: sqlite3.Connection, project_id: str) -> dict | None:
-    row = conn.execute(
-        """SELECT * FROM ads_sync_runs WHERE project_id=? AND status='completed'
-           ORDER BY started_at DESC LIMIT 1""",
-        (project_id,),
-    ).fetchone()
+def latest_sync(conn: sqlite3.Connection, project_id: str, *, customer_id: str | None = None) -> dict | None:
+    sql = "SELECT * FROM ads_sync_runs WHERE project_id=? AND status='completed'"
+    params = [project_id]
+    if customer_id is not None:
+        sql += " AND customer_id=?"
+        params.append(customer_id)
+    row = conn.execute(sql + " ORDER BY started_at DESC LIMIT 1", params).fetchone()
     if not row:
         return None
     data = dict(row)
@@ -167,12 +173,17 @@ def _period(days: int, start: str | None, end: str | None) -> tuple[str, str]:
 
 def load_performance(conn: sqlite3.Connection, project_id: str, *, days: int = 30,
                      start: str | None = None, end: str | None = None,
-                     campaign_id: str | None = None) -> dict:
+                     campaign_id: str | None = None, customer_id: str | None = None) -> dict:
     """Vue strictement issue de SQLite; aucun appel réseau."""
     first, last = _period(days, start, end)
+    sync = latest_sync(conn, project_id, customer_id=customer_id)
+    customer = (sync or {}).get("customer") or {}
+    account = customer_id if customer_id is not None else customer.get("customer_id")
     params: list = [project_id, first, last]
     sql = """SELECT * FROM ads_performance_daily
              WHERE project_id=? AND data_nature='real' AND date BETWEEN ? AND ?"""
+    sql += " AND customer_id=?"
+    params.append(str(account or ""))
     if campaign_id:
         sql += " AND campaign_id=?"
         params.append(campaign_id)
@@ -202,13 +213,13 @@ def load_performance(conn: sqlite3.Connection, project_id: str, *, days: int = 3
     campaign_rows.sort(key=lambda item: (-item["cost_micros"], item["campaign_name"]))
     daily_rows = [{"date": day, **_enrich(values)} for day, values in sorted(series.items())]
 
+    campaign_sql = """SELECT DISTINCT campaign_id, campaign_name, campaign_status FROM ads_performance_daily
+                     WHERE project_id=? AND data_nature='real'"""
+    campaign_params = [project_id]
+    campaign_sql += " AND customer_id=?"
+    campaign_params.append(str(account or ""))
     all_campaigns = [dict(r) for r in conn.execute(
-        """SELECT DISTINCT campaign_id, campaign_name, campaign_status FROM ads_performance_daily
-           WHERE project_id=? AND data_nature='real' ORDER BY campaign_name""",
-        (project_id,),
-    ).fetchall()]
-    sync = latest_sync(conn, project_id)
-    customer = (sync or {}).get("customer") or {}
+        campaign_sql + " ORDER BY campaign_name", campaign_params).fetchall()]
     empty_reason = None
     if not rows:
         empty_reason = ("aucune ligne synchronisée sur cette fenêtre" if sync

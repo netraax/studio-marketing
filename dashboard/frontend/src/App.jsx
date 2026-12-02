@@ -16,19 +16,14 @@ import MissionBanner from './components/MissionBanner'
 import AdsDashboard from './pages/AdsDashboard'
 
 const NAV = [
-  ['overview', 'Vue d\'ensemble'],
-  ['plan', 'Mon plan de travail'],
-  ['keywords', 'Mots-clés'],
-  ['pages', 'Pages'],
-  ['opportunities', 'Opportunités'],
-  ['validations', 'Validations'],
-  ['missions', 'Missions'],
-  ['pilotage', 'Pilotage Devin'],
-  ['articles', 'Articles'],
-  ['ads', 'Publicité'],
-  ['guide', 'Guide d\'utilisation'],
-  ['settings', 'Paramètres'],
+  { label: 'Aujourd’hui', home: 'plan', pages: [['plan', 'Mes missions'], ['overview', 'Résultats']] },
+  { label: 'SEO', home: 'keywords', pages: [['keywords', 'Mots-clés'], ['pages', 'Pages'], ['opportunities', 'Opportunités']] },
+  { label: 'Publicité', home: 'ads', pages: [['ads', 'Publicité']] },
+  { label: 'Articles', home: 'articles', pages: [['articles', 'Articles']] },
+  { label: 'Devin', home: 'missions', pages: [['missions', 'Suivi et historique'], ['validations', 'À valider / reprendre'], ['pilotage', 'Lancer et suivre en direct']] },
 ]
+const SECONDARY = [['settings', 'Paramètres'], ['guide', 'Aide']]
+const isActiveRun = r => ['starting', 'running', 'awaiting_permission'].includes(r.status)
 
 import { Component } from 'react'
 
@@ -63,12 +58,14 @@ export function navTo(screen, focus = null) {
 }
 
 export default function App() {
-  const [screen, setScreen] = useState('overview')
+  const [screen, setScreen] = useState('plan')
   const [focus, setFocus] = useState(null)
   const [projects, setProjects] = useState([])
   const [project, setProject] = useState(null)
   const [error, setError] = useState(null)
   const [ts, setTs] = useState(null)
+  const [guidance, setGuidance] = useState(null)
+  const [runs, setRuns] = useState(null)
 
   useEffect(() => {
     get('/api/projects')
@@ -77,9 +74,6 @@ export default function App() {
         if (d.projects.length) setProject(d.projects[0].project_id)
       })
       .catch(e => setError(`backend inaccessible: ${e.message}`))
-    get('/api/projects/vintalyze/timeseries')
-      .then(d => d.series.length && setTs(d.series[d.series.length - 1].date))
-      .catch(() => {})
     // navigation interne — accepte 'ecran' ou { screen, focus }
     const onNav = e => {
       if (!e.detail) return
@@ -94,6 +88,29 @@ export default function App() {
     window.addEventListener('nav', onNav)
     return () => window.removeEventListener('nav', onNav)
   }, [])
+
+  useEffect(() => {
+    setGuidance(null)
+    setRuns(null)
+    setTs(null)
+    if (!project) return
+    let stopped = false
+    const refresh = () => {
+      get(`/api/projects/${encodeURIComponent(project)}/timeseries`)
+        .then(d => { if (!stopped) setTs(d.series?.length ? { project, date: d.series[d.series.length - 1].date } : null) })
+        .catch(() => { if (!stopped) setTs(null) })
+      get(`/api/projects/${project}/workplan/state`)
+        .then(d => { if (!stopped) setGuidance(d) })
+        .catch(() => { if (!stopped) setGuidance(null) })
+      get(`/api/devin/missions?project_id=${encodeURIComponent(project)}`)
+        .then(d => { if (!stopped) setRuns((d.active || []).filter(r => r.project_id === project && isActiveRun(r))) })
+        .catch(() => { if (!stopped) setRuns(null) })
+    }
+    refresh()
+    const timer = setInterval(refresh, 5000)
+    window.addEventListener('workplan-changed', refresh)
+    return () => { stopped = true; clearInterval(timer); window.removeEventListener('workplan-changed', refresh) }
+  }, [project])
 
   // mise en evidence de l'element concerne apres rendu de l'ecran cible
   useEffect(() => {
@@ -125,6 +142,19 @@ export default function App() {
     <p>Lancer : <code>.venv/Scripts/python.exe -m uvicorn dashboard.backend.app:app --port 8765</code></p>
   </div>
 
+  const go = key => { setScreen(key); clearFocus() }
+  const mission = guidance?.active_mission
+  const nextScreen = mission?.next_step?.action?.screen
+  const needsPermission = runs?.some(r => r.status === 'awaiting_permission')
+  const target = mission?.status === 'bloquee' && mission?.links?.implementation_id ? 'validations'
+    : ['en_cours', 'attente_donnees', 'terminee', 'ignoree', 'echouee'].includes(mission?.status) ? null : nextScreen
+  const alertFor = keys => {
+    if ((target && keys.includes(target)) || (needsPermission && keys.includes('pilotage')))
+      return <span className="studio-nav-indicator attention" title="Votre intervention est attendue" aria-label="Votre intervention est attendue">!</span>
+    if (keys.includes('pilotage') && runs?.length)
+      return <span className="studio-nav-indicator running" title="Devin travaille" aria-label="Devin travaille">●</span>
+    return null
+  }
   const props = { project, focus, clearFocus }
   const selectedProject = projects.find(p => p.project_id === project)
   const screens = {
@@ -148,25 +178,41 @@ export default function App() {
         <h1>Marketing Studio</h1>
         <div className="project-picker">
           <label>Projet</label>
-          <select value={project || ''} onChange={e => setProject(e.target.value)}>
+          <select value={project || ''} onChange={e => { setGuidance(null); setRuns(null); setTs(null); clearFocus(); setProject(e.target.value) }}>
             {projects.map(p => <option key={p.project_id} value={p.project_id}>{p.name}</option>)}
           </select>
         </div>
         <nav>
-          {NAV.map(([key, label]) => (
-            <button key={key} className={screen === key ? 'active' : ''}
-              onClick={() => { setScreen(key); clearFocus() }}>{label}</button>
-          ))}
+          {NAV.map(group => {
+            const keys = group.pages.map(([key]) => key)
+            const active = keys.includes(screen)
+            return <div className="studio-nav-group" key={group.home}>
+              <button className={`studio-nav-main ${active ? 'active' : ''}`}
+                aria-current={active ? 'location' : undefined} onClick={() => go(group.home)}>
+                <span>{group.label}</span>{alertFor(keys)}
+              </button>
+              {active && group.pages.length > 1 && <div className="studio-nav-sub">
+                {group.pages.map(([key, label]) => <button key={key} className={screen === key ? 'active' : ''}
+                  aria-current={screen === key ? 'page' : undefined} onClick={() => go(key)}>
+                  <span>{label}</span>{alertFor([key])}
+                </button>)}
+              </div>}
+            </div>
+          })}
+          <div className="studio-nav-secondary">
+            {SECONDARY.map(([key, label]) => <button key={key} className={screen === key ? 'active' : ''}
+              aria-current={screen === key ? 'page' : undefined} onClick={() => go(key)}>{label}</button>)}
+          </div>
         </nav>
         <footer>
           données réelles GSC<br />aucune statistique fictive
-          {ts && <div className="freshness">données jusqu'au {ts}</div>}
+          {ts?.project === project && <div className="freshness">données jusqu'au {ts.date}</div>}
         </footer>
       </aside>
       <main>
-        {project && <MissionBanner project={project} screen={screen} />}
+        {project && <MissionBanner key={project} project={project} screen={screen} />}
         {project ? (
-          <ScreenErrorBoundary screenKey={screen}>{screens[screen]}</ScreenErrorBoundary>
+          <ScreenErrorBoundary key={project} screenKey={screen}>{screens[screen]}</ScreenErrorBoundary>
         ) : <p>chargement…</p>}
       </main>
     </div>

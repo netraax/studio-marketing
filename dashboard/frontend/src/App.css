@@ -518,3 +518,16 @@ td .delta { margin-left: 0; font-size: 11px; padding: 1px 7px; }
 .diff-file-changes { color: var(--lime); font-size: 10.5px; font-weight: 600; }
 .diff-file-hints { color: var(--text-dim); font-size: 10.5px; }
 .error-flash { color: #FF8080; }
+
+
+/* Navigation par espaces — les écrans historiques restent accessibles. */
+.studio-nav-main, .studio-nav-sub button { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; }
+.studio-nav-main { font-weight: 650; }
+.studio-nav-sub { display: flex; flex-direction: column; gap: 2px; margin: 2px 0 6px 12px; border-left: 1px solid #34394a; padding-left: 7px; }
+.studio-nav-sub button { font-size: 12px; padding: 8px 9px; }
+.studio-nav-secondary { margin-top: auto; padding-top: 12px; border-top: 1px solid #232837; display: flex; flex-direction: column; }
+.studio-nav-indicator { font-size: 12px; line-height: 18px; min-width: 18px; text-align: center; border-radius: 50%; font-weight: 800; flex-shrink: 0; }
+.studio-nav-indicator.attention { background: #a65116; color: #fff; }
+.studio-nav-indicator.running { color: #81b5ff; background: #203652; }
+.wp-header-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.wp-refresh-note { margin: 8px 0 12px; }

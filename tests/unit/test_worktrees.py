@@ -57,7 +57,7 @@ def test_create_worktree_fetch_et_utilise_le_sha_distant_actuel(tmp_path):
 
     res = create_seo_worktree(str(workrepo), 1, "optimisation test", "master")
     assert res["ok"], res.get("error")
-    assert res["base_sha"] == new_sha
+    assert res["base_commit"] == new_sha
     wt = Path(res["worktree_path"])
     assert sh(["rev-parse", "HEAD"], wt) == new_sha
     assert (wt / "file.txt").read_text(encoding="utf-8") == "base\nnouveau master\n"
@@ -107,7 +107,7 @@ def test_publication_precheck_evolution_sans_conflit(tmp_path):
     assert pre["conflicts"] == []
 
 
-def test_base_sha_est_une_colonne_additive():
+def test_base_commit_est_une_colonne_additive():
     import sqlite3
     conn = sqlite3.connect(":memory:")
     conn.row_factory = sqlite3.Row
@@ -115,5 +115,5 @@ def test_base_sha_est_une_colonne_additive():
     ensure_columns(conn)
     ensure_columns(conn)
     cols = [r[1] for r in conn.execute("PRAGMA table_info(implementations)").fetchall()]
-    assert "base_sha" in cols
+    assert "base_commit" in cols
     conn.close()

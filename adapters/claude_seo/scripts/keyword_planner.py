@@ -42,7 +42,7 @@ def configuration_status() -> dict:
 
 
 def generate_keyword_ideas(seeds: list[str], language_id: str, location_id: str,
-                           limit: int = 100) -> dict:
+                           limit: int = 100, *, customer_id: str | None = None) -> dict:
     if (not isinstance(seeds, list) or not 1 <= len(seeds) <= 10
             or any(not isinstance(seed, str) or not seed.strip() or len(seed) > 80
                    or any(ord(char) < 32 for char in seed) for seed in seeds)):
@@ -55,16 +55,16 @@ def generate_keyword_ideas(seeds: list[str], language_id: str, location_id: str,
     status = configuration_status()
     if not status["available"]:
         return {"status": "blocked", "reason": status["reason"], "ideas": []}
+    from engine.ads.google_api import normalize_customer_id
+    customer = normalize_customer_id(customer_id)
+    if not customer:
+        return {"status": "blocked", "reason": "compte Keyword Planner explicite requis", "ideas": []}
     try:
         from google.ads.googleads.client import GoogleAdsClient
 
         client = GoogleAdsClient.load_from_storage(path=str(ads_config_path()))
         service = client.get_service("KeywordPlanIdeaService")
         request = client.get_type("GenerateKeywordIdeasRequest")
-        customer = os.environ.get("MARKETING_STUDIO_ADS_CUSTOMER_ID", "").replace("-", "").strip()
-        if not customer:
-            from engine.ads.google_api import resolve_customer_id
-            customer = resolve_customer_id()
         request.customer_id = customer
         request.language = f"languageConstants/{language_id}"
         request.geo_target_constants.append(f"geoTargetConstants/{location_id}")

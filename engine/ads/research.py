@@ -132,7 +132,12 @@ def refresh_keyword_research(conn: sqlite3.Connection, config: dict, *, seeds: l
     settings = config.get("keyword_discovery") or {}
     language_id, location_id = _market_ids(settings.get("language_id", ""), settings.get("location_id", ""))
     chosen = seeds if seeds is not None else settings.get("seeds")
-    result = keyword_planner.generate_keyword_ideas(chosen, language_id, location_id, limit=limit)
+    from engine.ads.google_api import resolve_customer_id
+    try:
+        account = resolve_customer_id(config)
+    except (RuntimeError, ValueError) as exc:
+        return {"status": "blocked", "reason": str(exc), "created": 0, "updated": 0, "observations": 0, "keywords": 0}
+    result = keyword_planner.generate_keyword_ideas(chosen, language_id, location_id, limit=limit, customer_id=account)
     if result.get("status") != "completed":
         return {"status": result.get("status", "error"), "reason": result.get("reason"), "created": 0,
                 "updated": 0, "observations": 0, "keywords": 0}
@@ -184,11 +189,15 @@ def seo_metrics(conn: sqlite3.Connection, project_id: str) -> tuple[dict, dict |
     return out, {"start": period[0], "end": period[1]}
 
 
-def keyword_research_rows(conn: sqlite3.Connection, project_id: str) -> dict:
+def keyword_research_rows(conn: sqlite3.Connection, project_id: str, *, language_id=None, location_id=None) -> dict:
     planner_rows = [dict(r) for r in conn.execute(
         """SELECT * FROM ads_keyword_metrics WHERE project_id=? AND data_nature='real'""",
         (project_id,),
     ).fetchall()]
+    if language_id is not None or location_id is not None:
+        language_id, location_id = _market_ids(language_id, location_id)
+        planner_rows = [r for r in planner_rows if str(r["language_id"]) == language_id
+                        and str(r["location_id"]) == location_id]
     seo, period = seo_metrics(conn, project_id)
     opportunities = {}
     for row in conn.execute(

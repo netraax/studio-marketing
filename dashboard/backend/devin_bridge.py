@@ -52,6 +52,11 @@ MISSION_TYPES = {
         "default_mode": "accept-edits",
         "prompt": """Recalcule les opportunites SEO de {project} a partir des donnees reelles SQLite (tables gsc_stats, dimensions query,page). Utilise engine/opportunities.py et la logique striking-distance. Mets a jour la table opportunities et produis le top 10 justifie dans reports/{project}/<date>/OPPORTUNITES.md. Aucune donnee fixture.""",
     },
+    "decouverte_mots_cles": {
+        "label": "Découverte de nouveaux mots-clés",
+        "default_mode": "plan",
+        "prompt": """Pour {project}, lis le contexte client et le skill .devin/skills/seo-discovery/SKILL.md. Examine les mots-clés GSC réels et les pages existantes, puis les idées Keyword Planner déjà disponibles ; si une collecte réelle en lecture seule est autorisée et configurée, demande-la selon le skill. Qualifie les intentions et les opportunités sans inventer de volumes ni de concurrents. Ne publie rien et ne crée aucune campagne. Présente les pistes, preuves, limites et prochaines actions à valider.""",
+    },
     "nouvel_article": {
         "label": "Création d'un article",
         "default_mode": "plan",
@@ -178,6 +183,10 @@ class MissionManager:
 
     def start(self, project_id: str, mission_type: str, mode: str | None,
               model: str | None, thought: str | None, custom_prompt: str | None) -> DevinMissionRun:
+        from dashboard.backend.settings import load_config
+        cfg = load_config(project_id)
+        if not cfg or cfg.get("project_id") != project_id:
+            raise ValueError("projet inconnu")
         spec = MISSION_TYPES.get(mission_type)
         if not spec:
             raise ValueError(f"type de mission inconnu: {mission_type}")
@@ -187,12 +196,25 @@ class MissionManager:
             prompt_text = custom_prompt.strip()
         else:
             prompt_text = spec["prompt"].replace("{project}", project_id)
+        # Explicit project context also applies to custom missions. This is guidance, not OS isolation.
+        scope = {"project_id": project_id, "site_url": cfg.get("site_url"),
+                 "gsc_property": cfg.get("gsc_property"), "source": {k: (cfg.get("source") or {}).get(k) for k in ("github_repo", "main_branch", "frontend_dir")}}
+        prompt_text = ("CONTEXTE PROJET IMPERATIF : " + json.dumps(scope, ensure_ascii=False) + "\n"
+                       + "Ne lis ni ne modifie les donnees des autres projets. Utilise uniquement les ressources de ce projet. Aucun acces aux secrets Ads, aucune mutation publicitaire, aucun push ni fusion.\n\n" + prompt_text)
         chosen_mode = mode or spec["default_mode"]
+        if chosen_mode not in ("plan", "ask", "accept-edits", "smart"):
+            raise ValueError("mode Devin non autorise")
         run = DevinMissionRun(
             run_id=uuid.uuid4().hex[:12], project_id=project_id, mission_type=mission_type,
             prompt_text=prompt_text, mode=chosen_mode, model=model, thought=thought)
         with self._lock:
+            if mission_type == "cycle_complet":
+                for existing in self.runs.values():
+                    if (existing.project_id == project_id and existing.mission_type == mission_type
+                            and existing.status in ("starting", "running", "awaiting_permission")):
+                        return existing
             self.runs[run.run_id] = run
+        self._persist(run)
         run.thread = threading.Thread(target=self._execute, args=(run,), daemon=True)
         run.thread.start()
         return run
@@ -278,7 +300,11 @@ class MissionManager:
             # attente active — wait_prompt leve AcpError("timeout") toutes les 2s,
             # ce qui rythme la surveillance du processus et des permissions
             deadline = time.time() + 60 * 45  # 45 min max
+            last_checkpoint = time.monotonic()
             while time.time() < deadline:
+                if time.monotonic() - last_checkpoint >= 5:
+                    self._persist(run)
+                    last_checkpoint = time.monotonic()
                 if not conn.alive:
                     raise AcpError("processus devin termine prematurement")
                 try:

@@ -61,30 +61,29 @@ def create_seo_worktree(repo_path: str, impl_id: int, title: str,
                 "error": "git fetch origin impossible — creation annulee pour eviter une base obsolete: "
                          + (fetch["stderr"] or fetch["stdout"] or "erreur inconnue")[:300]}
 
-    base_ref = f"origin/{base_branch}"
-    check = git(repo, ["rev-parse", "--verify", base_ref])
+    base = f"refs/remotes/origin/{base_branch}"
+    check = git(repo, ["rev-parse", "--verify", base + "^{commit}"])
     if not check["ok"]:
         return {"ok": False,
-                "error": f"reference distante introuvable apres fetch: {base_ref}. Creation annulee — pas de repli sur une branche locale potentiellement obsolete."}
-    base_sha = check["stdout"].strip()
+                "error": f"reference distante introuvable apres fetch: origin/{base_branch}. Creation annulee — pas de repli sur une branche locale potentiellement obsolete."}
+    base_commit = check["stdout"].strip()
 
     # base immutable : le SHA exact est utilise plutot que la ref mobile origin/master
-    res = git(repo, ["worktree", "add", str(wt_dir), "-b", branch, base_sha], timeout=120)
+    res = git(repo, ["worktree", "add", str(wt_dir), "-b", branch, base_commit], timeout=120)
     if not res["ok"]:
         return {"ok": False, "error": f"echec worktree add: {res['stderr'][:300]}"}
 
     head = git(wt_dir, ["rev-parse", "HEAD"])
-    if not head["ok"] or head["stdout"].strip() != base_sha:
+    if not head["ok"] or head["stdout"].strip() != base_commit:
         return {"ok": False,
-                "error": f"worktree cree mais son HEAD ne correspond pas au SHA de depart attendu ({base_sha[:12]}) — verification humaine requise"}
+                "error": f"worktree cree mais son HEAD ne correspond pas au SHA de depart attendu ({base_commit[:12]}) — verification humaine requise"}
 
     # verifier que .seo-worktrees est ignore — sinon le signaler honnetement
     ign = git(repo, ["check-ignore", ".seo-worktrees"])
     ignored = ign["ok"]
 
     return {
-        "ok": True, "worktree_path": str(wt_dir), "branch": branch,
-        "base": base_ref, "base_sha": base_sha,
+        "ok": True, "worktree_path": str(wt_dir), "branch": branch, "base": base, "base_commit": base_commit,
         "gitignore_covered": ignored,
         "note": None if ignored else ".seo-worktrees n'est pas dans .gitignore — invisible dans le working tree personnel uniquement si ignore",
     }
@@ -248,14 +247,18 @@ def worktree_status(wt_path: str) -> dict:
     }
 
 
-def worktree_diff(wt_path: str, max_chars: int = 30000) -> dict:
+def worktree_diff(wt_path: str, max_chars: int = 30000, *, base_commit: str | None = None) -> dict:
     """Diff des modifications — non commitees d'abord ; si tout est deja commite,
     diff de la branche entiere vs master (le contenu reel de l'implementation).
     Sans ce repli, impossible de relire les modifications apres le commit."""
     wt = Path(wt_path)
     if not wt.exists():
         return {"ok": False, "error": "worktree introuvable"}
-    d = git(wt, ["diff", "HEAD"], timeout=30)
+    if not base_commit or not re.fullmatch(r"[0-9a-f]{40,64}", base_commit):
+        return {"ok": False, "error": "commit de base non atteste — diff complet indisponible"}
+    d = git(wt, ["diff", base_commit, "--"], timeout=30)
+    if not d["ok"]:
+        return {"ok": False, "error": "diff impossible"}
     text = d["stdout"] or ""
     # les fichiers nouvellement crees (non suivis) ne sont pas dans git diff —
     # sans eux, un sitemap.xml fraichement genere serait invisible a la relecture
@@ -274,13 +277,7 @@ def worktree_diff(wt_path: str, max_chars: int = 30000) -> dict:
                 text += header + body
         except (OSError, UnicodeDecodeError):
             pass
-    source = "non_commite"
-    if not text.strip():
-        # tout est commite — montrer le diff de la branche vs master
-        d2 = git(wt, ["diff", "master...HEAD"], timeout=30)
-        if d2["ok"] and (d2["stdout"] or "").strip():
-            text = d2["stdout"]
-            source = "branche_vs_master"
+    source = "branche_vs_commit_base"
     return {"ok": True, "diff": text[:max_chars], "truncated": len(text) > max_chars, "source": source}
 
 

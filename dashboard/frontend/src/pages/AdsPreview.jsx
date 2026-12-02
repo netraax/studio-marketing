@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { get, post } from '../api'
 import { STEPS, emptyDraft, lines, minorUnits, stepError, readGscKeywords } from './adsPreviewChecks.mjs'
 import { AdsHome, BudgetScenario, AdSample, DraftContext } from './AdsPreviewPanels'
+import { CopilotAdvice } from './AdsCopilot'
 import './AdsPreview.css'
 
 const LOCATION_IDS = { FR: '2250', BE: '2056', CH: '2756', CA: '2124', GB: '2826', US: '2840' }
@@ -16,6 +17,11 @@ function ratioInput(value) {
   return Math.round(parsed * 100)
 }
 
+function bidMicros(value) {
+  const cents = minorUnits(value || '')
+  return cents !== null && cents <= 10000 ? cents * 10000 : null
+}
+
 function resumeToUi(initial) {
   const payload = initial?.draft
   if (!payload || payload.schema_version !== 2) return null
@@ -25,6 +31,8 @@ function resumeToUi(initial) {
     objective: payload.objective || '', country: LOCATION_CODES[payload.geo_targets?.[0]?.location_id] || '',
     language: LANGUAGE_CODES[payload.language_targets?.[0]?.language_id] || '',
     keywords: (group.keywords || []).map(k => k.text).join('\n'),
+    biddingStrategy: payload.bidding_strategy || 'manual_cpc',
+    cpcBid: group.cpc_bid_micros ? String(group.cpc_bid_micros / 1000000).replace('.', ',') : '',
     budget: payload.daily_budget_minor ? String(payload.daily_budget_minor / 100).replace('.', ',') : '',
     start: payload.start_date || '', end: payload.end_date || '', landing: group.landing_url || '',
     headlines: (group.headlines || []).join('\n'), descriptions: (group.descriptions || []).join('\n'),
@@ -50,20 +58,24 @@ function buildPayload(draft, project) {
     ad_groups: [{
       name: draft.adGroupName.trim() || 'Groupe principal', keywords,
       headlines: lines(draft.headlines), descriptions: lines(draft.descriptions),
-      landing_url: draft.landing, cpc_bid_micros: null,
+      landing_url: draft.landing, cpc_bid_micros: (draft.biddingStrategy || 'manual_cpc') === 'manual_cpc' ? bidMicros(draft.cpcBid) : null,
     }],
-    bidding_strategy: 'manual_cpc', measurement_status: draft.measurement,
+    bidding_strategy: draft.biddingStrategy || 'manual_cpc', measurement_status: draft.measurement,
     assumptions,
   }
 }
 
 export default function AdsPreview({ project, projectName, siteUrl, initial = null, onSave, onSaved }) {
   const [step, setStep] = useState(-1)
-  const [draft, setDraft] = useState(() => resumeToUi(initial) || emptyDraft())
+  const [draft, setDraft] = useState(() => resumeToUi(initial) || { ...emptyDraft(), biddingStrategy: 'manual_cpc', cpcBid: '' })
   const [message, setMessage] = useState('')
   const [saveState, setSaveState] = useState('')
   const [saving, setSaving] = useState(false)
   const [estimate, setEstimate] = useState(null)
+  const [lessons, setLessons] = useState([])
+  const marketKey = `${project}|${draft.country}|${draft.language}`
+  const [marketResult, setMarketResult] = useState(null)
+  const currentRows = marketResult?.key === marketKey ? marketResult.rows : []
   const [gsc, setGsc] = useState([])
   const [loading, setLoading] = useState(false)
   const [sourceStatus, setSourceStatus] = useState('')
@@ -71,7 +83,7 @@ export default function AdsPreview({ project, projectName, siteUrl, initial = nu
   const update = (name, value) => { setDraft(d => ({ ...d, [name]: value })); setMessage(''); setSaveState('') }
   const field = (name, label, type = 'text', extra = {}) => (
     <label className="ads-field">{label}
-      <input type={type} value={draft[name]} onChange={e => update(name, e.target.value)} {...extra} />
+      <input type={type} value={draft[name] ?? ''} onChange={e => update(name, e.target.value)} {...extra} />
     </label>
   )
   const area = (name, label) => (
@@ -88,18 +100,40 @@ export default function AdsPreview({ project, projectName, siteUrl, initial = nu
     </label>
   )
   function next() {
-    const error = stepError(step, draft, siteUrl)
+    const error = stepError(step, draft, siteUrl) || (step === 2 && (draft.biddingStrategy || 'manual_cpc') === 'manual_cpc' && bidMicros(draft.cpcBid) === null ? 'Renseignez une enchère CPC manuelle valide.' : '')
     if (error) { setMessage(error); return }
     setMessage('')
     setStep(s => Math.min(s + 1, 5))
   }
+  useEffect(() => {
+    let cancelled = false
+    setLessons([])
+    get('/api/projects/' + encodeURIComponent(project) + '/ads/lessons')
+      .then(r => { if (!cancelled && r.project_id === project) setLessons(r.lessons || []) })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [project])
+
+  useEffect(() => {
+    let cancelled = false
+    setMarketResult(null)
+    if (!draft.country || !draft.language || !project) return
+    const query = new URLSearchParams({ location_id: LOCATION_IDS[draft.country], language_id: LANGUAGE_IDS[draft.language] })
+    get('/api/projects/' + encodeURIComponent(project) + '/ads/keywords?' + query)
+      .then(r => {
+        if (!cancelled && r.project_id === project && r.data_nature === 'real')
+          setMarketResult({ key: marketKey, rows: r.rows || [] })
+      }).catch(() => {})
+    return () => { cancelled = true }
+  }, [marketKey, project, draft.country, draft.language])
+
   async function loadKeywords() {
     const request = ++requestVersion.current
     setLoading(true); setSourceStatus('')
     try {
       const [seoResponse, adsResponse] = await Promise.allSettled([
         get('/api/projects/' + encodeURIComponent(project) + '/keywords'),
-        get('/api/projects/' + encodeURIComponent(project) + '/ads/keywords'),
+        get('/api/projects/' + encodeURIComponent(project) + '/ads/keywords?' + new URLSearchParams({ location_id: LOCATION_IDS[draft.country], language_id: LANGUAGE_IDS[draft.language] })),
       ])
       const words = seoResponse.status === 'fulfilled' ? readGscKeywords(seoResponse.value, project) : []
       const planner = adsResponse.status === 'fulfilled' && Array.isArray(adsResponse.value.rows)
@@ -118,6 +152,7 @@ export default function AdsPreview({ project, projectName, siteUrl, initial = nu
       setGsc([]); setSourceStatus('Données indisponibles ou non vérifiées. Saisie manuelle possible.')
     } finally { if (request === requestVersion.current) setLoading(false) }
   }
+  useEffect(() => { requestVersion.current++; setGsc([]); setSourceStatus(''); setLoading(false) }, [marketKey])
   function addKeyword(word) {
     setDraft(d => {
       const current = lines(d.keywords)
@@ -127,15 +162,17 @@ export default function AdsPreview({ project, projectName, siteUrl, initial = nu
     setMessage('')
   }
   const allErrors = [0, 1, 2, 3, 4].map(i => stepError(i, draft, siteUrl)).filter(Boolean)
+  if ((draft.biddingStrategy || 'manual_cpc') === 'manual_cpc' && bidMicros(draft.cpcBid) === null) allErrors.push('Renseignez une enchère CPC manuelle positive (100 € maximum).')
 
   useEffect(() => {
-    if (step !== 5 || allErrors.length || !project) { setEstimate(null); return }
+    setEstimate(null)
+    if (![2, 5].includes(step) || !project || stepError(0, draft, siteUrl) || stepError(1, draft, siteUrl) || stepError(2, draft, siteUrl) || (step === 5 && allErrors.length)) return
     let cancelled = false
     post('/api/projects/' + encodeURIComponent(project) + '/ads/estimate', { draft: buildPayload(draft, project) })
       .then(result => { if (!cancelled) setEstimate(result) })
       .catch(() => { if (!cancelled) setEstimate(null) })
     return () => { cancelled = true }
-  }, [step, project, draft, allErrors.length])
+  }, [step, project, draft, allErrors.length, siteUrl])
 
   async function save() {
     const error = allErrors[0]
@@ -183,10 +220,12 @@ export default function AdsPreview({ project, projectName, siteUrl, initial = nu
           <p className="small dim">Type de correspondance V1 : exact. Les enchères réelles resteront vérifiées côté backend avant toute création future.</p>
         </>}
         {step === 2 && <>
-          <p>Ce montant est le budget quotidien maximum préparé. Il est aussi plafonné côté backend; aucun montant n’est transmis à Google pendant cette mission.</p>
+          <p>Ce montant est le budget journalier moyen envisagé, soumis au plafond du Studio. La dépense réelle d’un jour peut être différente.</p>
           {field('budget', 'Budget quotidien envisagé (€)', 'text', { inputMode: 'decimal', maxLength: 9 })}
           {field('start', 'Date de début envisagée', 'date')}
           {field('end', 'Date de fin envisagée', 'date')}
+          {choice('biddingStrategy', 'Stratégie d’enchères', [['manual_cpc', 'CPC manuel'], ['maximize_clicks', 'Maximiser les clics'], ['maximize_conversions', 'Maximiser les conversions']])}
+          {(!draft.biddingStrategy || draft.biddingStrategy === 'manual_cpc') && field('cpcBid', 'Enchère CPC maximale du groupe (€)', 'text', { inputMode: 'decimal', maxLength: 8 })}
           <BudgetScenario draft={draft} />
         </>}
         {step === 3 && <>
@@ -211,6 +250,7 @@ export default function AdsPreview({ project, projectName, siteUrl, initial = nu
             <dt>Groupe d’annonces</dt><dd>{draft.adGroupName}</dd>
             <dt>Mots-clés</dt><dd>{lines(draft.keywords).join(' · ')}</dd>
             <dt>Budget quotidien souhaité</dt><dd>{minorUnits(draft.budget) === null ? '—' : (minorUnits(draft.budget) / 100).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' })}</dd>
+            <dt>Enchères</dt><dd>{draft.biddingStrategy || 'manual_cpc'}{(draft.biddingStrategy || 'manual_cpc') === 'manual_cpc' ? ` · ${draft.cpcBid} €` : ''}</dd>
             <dt>Période envisagée</dt><dd>{draft.start} → {draft.end}</dd>
             <dt>Destination</dt><dd>{draft.landing}</dd>
             <dt>Titres</dt><dd>{lines(draft.headlines).join(' · ')}</dd>
@@ -227,12 +267,13 @@ export default function AdsPreview({ project, projectName, siteUrl, initial = nu
           {allErrors.length > 0 && <p className="ads-error" role="alert">{allErrors.join(' ')}</p>}
           {saveState && <p className="ads-notice" role="status">{saveState}</p>}
         </>}
+        <CopilotAdvice step={step} draft={draft} project={project} siteUrl={siteUrl} rows={currentRows} estimate={estimate} lessons={lessons} onUpdate={update} onKeyword={addKeyword} errors={allErrors} />
         {message && <p role="alert" className="ads-error">{message}</p>}
         <div className="ads-actions">
           <button type="button" onClick={() => { setMessage(''); setStep(s => s - 1) }}>Retour</button>
           {step < 5 && <button type="button" className="ok" onClick={next}>Continuer</button>}
           {step === 5 && <button type="button" className="ok" disabled={saving || allErrors.length > 0} onClick={save}>{saving ? 'Enregistrement…' : initial?.campaign_id ? 'Enregistrer une nouvelle version' : 'Enregistrer le brouillon'}</button>}
-          <button type="button" className="link" onClick={() => { requestVersion.current++; setLoading(false); setDraft(emptyDraft()); setStep(-1); setMessage(''); setSaveState(''); setGsc([]); setSourceStatus(''); setEstimate(null) }}>Abandonner les saisies</button>
+          <button type="button" className="link" onClick={() => { requestVersion.current++; setLoading(false); setDraft({ ...emptyDraft(), biddingStrategy: 'manual_cpc', cpcBid: '' }); setStep(-1); setMessage(''); setSaveState(''); setGsc([]); setSourceStatus(''); setEstimate(null) }}>Abandonner les saisies</button>
         </div>
       </div>
     </div>}

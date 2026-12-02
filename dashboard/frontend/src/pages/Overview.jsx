@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { get } from '../api'
+import { get, post } from '../api'
 import {
   LineChart, Line, XAxis, YAxis, Tooltip, Legend, ResponsiveContainer, ReferenceLine,
 } from 'recharts'
@@ -157,6 +157,9 @@ export default function Overview({ project }) {
   const [acts, setActs] = useState(null)
   const [trend, setTrend] = useState(0) // 0=off, 7, 28
   const [openAction, setOpenAction] = useState(null)
+  const [refreshing, setRefreshing] = useState(false)
+  const [refreshMessage, setRefreshMessage] = useState(null)
+  const [revision, setRevision] = useState(0)
 
   useEffect(() => {
     if (!project) return
@@ -169,9 +172,29 @@ export default function Overview({ project }) {
     } else {
       setMv(null)
     }
-  }, [project, days])
+  }, [project, days, revision])
 
-  if (!ov) return <p>chargement des données réelles…</p>
+  async function refreshGsc() {
+    if (refreshing) return
+    setRefreshing(true)
+    setRefreshMessage(null)
+    try {
+      const result = await post(`/api/projects/${encodeURIComponent(project)}/gsc/refresh`, {})
+      setRefreshMessage(result.ok
+        ? 'Search Console actualisée — ' + Object.values(result.results || {}).reduce((n, x) => n + (x.rows || 0), 0) + ' lignes reçues.'
+        : 'Actualisation incomplète : ' + (result.error || 'collecte non confirmée'))
+      setRevision(n => n + 1)
+      window.dispatchEvent(new CustomEvent('workplan-changed'))
+    } catch (e) { setRefreshMessage('Actualisation impossible : ' + e.message) }
+    finally { setRefreshing(false) }
+  }
+
+  const refreshControl = <div>
+    <button className="ok" disabled={refreshing} onClick={refreshGsc}>{refreshing ? 'Actualisation Search Console…' : 'Actualiser Google Search Console'}</button>
+    {refreshMessage && <p className="small" role="status">{refreshMessage}</p>}
+  </div>
+
+  if (!ov) return <div><h2>Résultats — {project}</h2>{refreshControl}<p className="dim">Données en chargement ou indisponibles. Vous pouvez lancer une collecte réelle.</p></div>
 
   const publishedCount = acts?.actions?.length ?? 0
   const awaitingCount = acts?.actions?.filter(a =>
@@ -217,6 +240,7 @@ export default function Overview({ project }) {
     <div className="overview-v2">
       <div className="ov-head">
         <h2>Vue d'ensemble — {project}</h2>
+        {refreshControl}
         <div className="filters">
           {[['7', '7 jours'], ['28', '28 jours'], ['90', '90 jours'], ['start', 'depuis le début']].map(([v, l]) => (
             <button key={v} className={`filterbtn ${days === v ? 'active' : ''}`} onClick={() => setDays(v)}>{l}</button>

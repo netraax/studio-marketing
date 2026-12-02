@@ -91,7 +91,9 @@ def save_draft(conn: sqlite3.Connection, config: dict, draft: dict,
 
 
 def read_draft(conn: sqlite3.Connection, config: dict, campaign_id: str) -> dict | None:
-    ensure_policy(conn, config)
+    policy = ensure_policy(conn, config)
+    if not policy["enabled"]:
+        raise AdsAccessDenied(policy.get("reason") or "préparation publicitaire non activée pour ce projet")
     return store_for(conn, config["project_id"]).read(project_id=config["project_id"], campaign_id=campaign_id)
 
 
@@ -123,6 +125,13 @@ def list_drafts(conn: sqlite3.Connection, config: dict) -> list[dict]:
             "keyword_count": sum(len(g.get("keywords", [])) for g in payload.get("ad_groups", [])) if payload.get("schema_version") == 2 else len(payload.get("keywords", [])),
             "draft": payload,
         }
+    for row in conn.execute(
+        """SELECT local_campaign_id, status, resource_name FROM ads_external_campaigns
+           WHERE project_id=?""", (project_id,)
+    ).fetchall():
+        if row[0] in latest:
+            latest[row[0]]["remote_status"] = row[1]
+            latest[row[0]]["remote_resource_name"] = row[2]
     return {"drafts": list(latest.values()), "policy": policy, "data_nature": "real"}
 
 

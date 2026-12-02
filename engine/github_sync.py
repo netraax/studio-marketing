@@ -47,14 +47,25 @@ def _req(method: str, path: str, data: dict | None = None, token: str | None = N
         return (0, {"error": str(e)[:200]})
 
 
-def create_pr(repo: str, head: str, base: str, title: str, body: str) -> dict:
+def create_pr(repo: str, head: str, base: str, title: str, body: str, *, expected_sha: str | None = None) -> dict:
     """repo = 'owner/name'. Retourne {ok, number, url} ou {ok: False, error}."""
+    from urllib.parse import quote
+    if not expected_sha:
+        return {"ok": False, "error": "commit autorise manquant"}
+    status, remote = _req("GET", f"/repos/{repo}/git/ref/heads/{quote(head, safe='/')}")
+    if status != 200 or not isinstance(remote, dict) or (remote.get("object") or {}).get("sha") != expected_sha:
+        return {"ok": False, "error": "branche distante differente du commit autorise"}
     status, d = _req("POST", f"/repos/{repo}/pulls",
                      {"title": title, "head": head, "base": base, "body": body})
     if status in (200, 201):
+        check = {"ok": True, "head_ref": d["head"].get("ref"), "base_ref": d["base"].get("ref"),
+                 "head_sha": d["head"].get("sha"), "head_repo": (d["head"].get("repo") or {}).get("full_name"),
+                 "base_repo": (d["base"].get("repo") or {}).get("full_name")}
+        if not pr_matches(check, repo, head, base, expected_sha):
+            return {"ok": False, "error": "PR creee mais cible non conforme — controle manuel requis", "url": d.get("html_url")}
         return {"ok": True, "number": d["number"], "url": d["html_url"]}
     if status == 422:
-        existing = find_open_pr(repo, head)
+        existing = find_open_pr(repo, head, base=base, expected_sha=expected_sha)
         if existing:
             return {"ok": True, "number": existing["number"], "url": existing["url"], "already": True}
         errs = d.get("errors") or [{}]
@@ -69,7 +80,11 @@ def pr_status(repo: str, number: int) -> dict:
     out = {
         "ok": True, "number": number, "state": d["state"], "merged": bool(d.get("merged")),
         "mergeable": d.get("mergeable"), "title": d["title"], "url": d["html_url"],
-        "head_sha": d["head"]["sha"], "additions": d.get("additions"), "deletions": d.get("deletions"),
+        "head_sha": d["head"]["sha"], "head_ref": d["head"].get("ref"),
+        "base_ref": d["base"].get("ref"),
+        "head_repo": (d["head"].get("repo") or {}).get("full_name"),
+        "base_repo": (d["base"].get("repo") or {}).get("full_name"),
+        "additions": d.get("additions"), "deletions": d.get("deletions"),
         "changed_files": d.get("changed_files"),
     }
     st2, checks = _req("GET", f"/repos/{repo}/commits/{d['head']['sha']}/check-runs")
@@ -96,15 +111,19 @@ def pr_status(repo: str, number: int) -> dict:
     # synthese des controles : success | pending | failure | none
     # les integrations en file "queued" qui ne demarrent jamais (Netlify/Cursor dormants
     # observes sur ce repo) ne doivent pas bloquer — seuls les controles actifs ou termines comptent
-    active = [c for c in out["checks"] if c.get("status") != "queued"]
+    active = out["checks"]
     conclusions = [c.get("conclusion") for c in active]
     statuses = [c.get("status") for c in active]
-    if not active:
-        out["checks_state"] = "none" if not out["checks"] else "success"
+    if st2 != 200 or st2b != 200:
+        out["checks_state"] = "none"
+    elif not active:
+        out["checks_state"] = "none"
     elif any(c in ("failure", "cancelled", "timed_out", "action_required") for c in conclusions):
         out["checks_state"] = "failure"
-    elif any(s == "in_progress" for s in statuses):
+    elif any(s != "completed" for s in statuses):
         out["checks_state"] = "pending"
+    elif any(c not in ("success", "neutral", "skipped") for c in conclusions):
+        out["checks_state"] = "failure"
     else:
         out["checks_state"] = "success"
 
@@ -132,13 +151,17 @@ def pr_status(repo: str, number: int) -> dict:
     return out
 
 
-def merge_pr(repo: str, number: int) -> dict:
+def merge_pr(repo: str, number: int, *, head: str, base: str, expected_sha: str) -> dict:
     """Fusion REELLE dans master — appelee uniquement sur autorisation explicite.
     Garde-fou : la fusion est refusee si un controle a echoue ou n'est pas termine
     (build Vercel notamment). Fusionner un build casse casserait la production."""
     st = pr_status(repo, number)
+    if not pr_matches(st, repo, head, base, expected_sha):
+        return {"ok": False, "blocked": True, "error": "identite PR ou commit non confirme"}
     if st.get("ok"):
         state = st.get("checks_state")
+        if state != "success" or st.get("mergeable") is not True or st.get("state") != "open":
+            return {"ok": False, "blocked": True, "error": "controles, etat ou absence de conflits non confirmes"}
         if state == "failure":
             failed = [c["name"] for c in st.get("checks", []) if c.get("conclusion") in ("failure", "cancelled", "timed_out", "action_required")]
             return {"ok": False, "blocked": True,
@@ -149,16 +172,30 @@ def merge_pr(repo: str, number: int) -> dict:
             return {"ok": False, "blocked": True,
                     "error": "fusion bloquee — controle(s) pas encore termines : " + ", ".join(running) +
                              ". Attendez la fin du build puis actualisez le statut."}
-    status, d = _req("PUT", f"/repos/{repo}/pulls/{number}/merge", {"merge_method": "squash"})
+    status, d = _req("PUT", f"/repos/{repo}/pulls/{number}/merge", {"merge_method": "squash", "sha": expected_sha})
     if status == 200:
         return {"ok": True, "merged": True, "sha": d.get("sha")}
     return {"ok": False, "error": (d.get("message") if isinstance(d, dict) else None) or f"http {status}"}
 
 
-def find_open_pr(repo: str, head: str) -> dict | None:
+def pr_matches(st: dict, repo: str, head: str, base: str, expected_sha: str | None) -> bool:
+    return bool(st.get("ok") and expected_sha and st.get("head_sha") == expected_sha
+                and st.get("head_ref") == head and st.get("base_ref") == base
+                and (st.get("head_repo") or "").lower() == repo.lower()
+                and (st.get("base_repo") or "").lower() == repo.lower())
+
+
+def find_open_pr(repo: str, head: str, *, base: str, expected_sha: str | None) -> dict | None:
+    from urllib.parse import urlencode
     owner = repo.split("/")[0]
-    st, prs = _req("GET", f"/repos/{repo}/pulls?head={owner}:{head}&state=all&per_page=5")
-    if st == 200 and isinstance(prs, list) and prs:
-        pr = prs[0]
-        return {"number": pr["number"], "state": pr["state"], "merged": bool(pr.get("merged_at")), "url": pr["html_url"]}
+    query = urlencode({"head": f"{owner}:{head}", "base": base, "state": "all", "per_page": 50})
+    st, prs = _req("GET", f"/repos/{repo}/pulls?{query}")
+    if st == 200 and isinstance(prs, list):
+        for pr in prs:
+            candidate = {"ok": True, "head_ref": pr["head"].get("ref"), "base_ref": pr["base"].get("ref"),
+                         "head_sha": pr["head"].get("sha"),
+                         "head_repo": (pr["head"].get("repo") or {}).get("full_name"),
+                         "base_repo": (pr["base"].get("repo") or {}).get("full_name")}
+            if pr_matches(candidate, repo, head, base, expected_sha):
+                return {"number": pr["number"], "state": pr["state"], "merged": bool(pr.get("merged_at")), "url": pr["html_url"]}
     return None

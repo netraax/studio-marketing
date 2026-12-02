@@ -13,7 +13,7 @@ from engine.ads.profitability import add_conversion_fact, profitability_summary
 from engine.ads.research import create_keyword_recommendations, keyword_research_rows, persist_keyword_metrics
 
 CONFIG = {"project_id": "alpha", "name": "Alpha", "site_url": "https://example.com",
-          "google_ads": {"drafts_enabled": True, "max_daily_budget_minor": 5000}}
+          "google_ads": {"drafts_enabled": True, "max_daily_budget_minor": 5000, "customer_id": "1234567890"}}
 
 
 @pytest.fixture
@@ -110,6 +110,13 @@ def test_v2_estimate_draft_review_and_write_blocked(conn):
     assert conn.execute("SELECT COUNT(*) FROM ads_operations").fetchone()[0] >= 2
 
 
+def test_disabled_project_creation_returns_blocked_not_exception(conn):
+    disabled = {**CONFIG, "google_ads": {"drafts_enabled": False, "max_daily_budget_minor": 5000}}
+    result = create_search_campaign(conn, disabled, "missing", validate_only=True)
+    assert result["status"] == "blocked"
+    assert any("non activée" in reason or "plafond budgétaire" in reason for reason in result["reasons"])
+
+
 def test_business_profitability_distinguishes_platform_and_facts(conn):
     conn.execute("INSERT INTO projects(project_id,name,site_url,created_at) VALUES (?,?,?,?)",
                  ("alpha", "Alpha", "https://example.com", "t"))
@@ -154,3 +161,71 @@ def test_workplan_integrates_ads_sync_and_recommendation(conn):
     types = {item["mission_type"] for item in generate_candidates(state)}
     assert "ads_opportunite" in types
     assert "ads_mesure" in types
+
+
+def test_creation_reservation_is_persistent_and_one_shot(conn):
+    from engine.ads.campaign_create import reserve_remote_creation, record_remote_creation
+
+    head = save_draft(conn, CONFIG, v2())["campaign"]
+    cid, digest = head["campaign_id"], head["digest"]
+    review_draft(conn, CONFIG, cid, version=1, digest=digest,
+                 decision="reviewed_local", reason="Relu sans lancement")
+    conn.execute("UPDATE ads_write_policy SET write_enabled=1 WHERE project_id=?", ("alpha",))
+    conn.commit()
+    assert not reserve_remote_creation(conn, "alpha", cid, "123", digest, 2, 3000)
+    assert not reserve_remote_creation(conn, "alpha", cid, "123", digest, 1, 5001)
+    assert reserve_remote_creation(conn, "alpha", cid, "123", digest, 1, 3000)
+    assert not reserve_remote_creation(conn, "alpha", cid, "123", digest, 1, 3000)
+    record_remote_creation(conn, "alpha", cid, "customers/123/campaigns/456")
+    item = list_drafts(conn, CONFIG)["drafts"][0]
+    assert item["remote_status"] == "created_paused"
+    assert item["remote_resource_name"] == "customers/123/campaigns/456"
+    assert not reserve_remote_creation(conn, "alpha", cid, "123", digest, 1, 3000)
+
+
+def test_campaign_analysis_keeps_independent_scoped_recommendations(conn):
+    from engine.ads.insights import analyze_account_performance, persist_analysis_recommendations
+    conn.execute("INSERT INTO projects(project_id,name,site_url,created_at) VALUES (?,?,?,?)",
+                 ("alpha", "Alpha", "https://example.com", "t"))
+    conn.commit()
+    def assessment(cid, clicks, conversions):
+        return analyze_account_performance({
+            "filters": {"campaign_id": cid}, "customer": {"customer_id": "123"},
+            "period": {"start": "2026-04-01", "end": "2026-04-07"},
+            "row_count": 1, "summary": {"clicks": clicks, "conversions": conversions,
+                                         "impressions": 100, "cost_micros": 5000000},
+        })
+    a = assessment("A", 10, 0)
+    b = assessment("B", 10, 0)
+    assert a["scope"]["campaign_id"] == "A"
+    assert any(r["type"] == "measurement" for r in a["recommendations"])
+    assert 1 <= len(a["recommendations"]) <= 3
+    first = persist_analysis_recommendations(conn, "alpha", a)
+    other = persist_analysis_recommendations(conn, "alpha", b)
+    repeated = persist_analysis_recommendations(conn, "alpha", a)
+    assert first["recommendations"][0]["id"] != other["recommendations"][0]["id"]
+    assert first["recommendations"][0]["id"] == repeated["recommendations"][0]["id"]
+    assert assessment("C", 10, 2)["strengths"]
+
+
+def test_no_delivery_analysis_does_not_claim_results():
+    from engine.ads.insights import analyze_account_performance
+    result = analyze_account_performance({"row_count": 0, "summary": {"clicks": 0}})
+    assert result["summary"] is None
+    assert result["strengths"] == []
+    assert result["recommendations"][0]["type"] == "monitoring"
+
+
+def test_keyword_market_selection_does_not_mix_bids(conn):
+    conn.execute("INSERT INTO projects(project_id,name,site_url,created_at) VALUES (?,?,?,?)",
+                 ("alpha", "Alpha", "https://example.com", "t"))
+    conn.commit()
+    for market, bid in [("2250", 300000), ("2056", 900000)]:
+        persist_keyword_metrics(conn, "alpha", [{
+            "keyword": "logiciel gestion vinted", "avg_monthly_searches": 100,
+            "low_top_of_page_bid_micros": bid, "high_top_of_page_bid_micros": bid * 2,
+        }], language_id="1002", location_id=market)
+    fr = keyword_research_rows(conn, "alpha", language_id="1002", location_id="2250")
+    be = keyword_research_rows(conn, "alpha", language_id="1002", location_id="2056")
+    assert fr["rows"][0]["planner"]["low_top_of_page_bid_micros"] == 300000
+    assert be["rows"][0]["planner"]["low_top_of_page_bid_micros"] == 900000

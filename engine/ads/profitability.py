@@ -40,13 +40,15 @@ def add_conversion_fact(conn: sqlite3.Connection, project_id: str, *, occurred_a
     return {"created": bool(cur.rowcount), "id": cur.lastrowid, "data_nature": nature}
 
 
-def profitability_summary(conn: sqlite3.Connection, project_id: str, *, start: str, end: str) -> dict:
-    perf = conn.execute(
-        """SELECT COALESCE(SUM(clicks),0), COALESCE(SUM(cost_micros),0), COALESCE(SUM(conversions),0),
+def profitability_summary(conn: sqlite3.Connection, project_id: str, *, start: str, end: str, customer_id: str | None = None) -> dict:
+    sql = """SELECT COALESCE(SUM(clicks),0), COALESCE(SUM(cost_micros),0), COALESCE(SUM(conversions),0),
                   COALESCE(SUM(conversions_value),0), COUNT(*)
-           FROM ads_performance_daily WHERE project_id=? AND data_nature='real' AND date BETWEEN ? AND ?""",
-        (project_id, start, end),
-    ).fetchone()
+           FROM ads_performance_daily WHERE project_id=? AND data_nature='real' AND date BETWEEN ? AND ?"""
+    params = [project_id, start, end]
+    if customer_id is not None:
+        sql += " AND customer_id=?"
+        params.append(customer_id)
+    perf = conn.execute(sql, params).fetchone()
     clicks, cost, platform_conversions, platform_value, rows_count = perf
     facts = {}
     for row in conn.execute(

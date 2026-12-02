@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { get, post, put } from '../api'
+import { del, get, post, put } from '../api'
 import { navTo } from '../App'
 
 const STATUS_LABELS = {
@@ -17,14 +17,14 @@ function refreshBanner() {
   window.dispatchEvent(new CustomEvent('workplan-changed'))
 }
 
-function StepRow({ missionId, step, num, onChanged }) {
+function StepRow({ project, missionId, step, num, onChanged }) {
   const [busy, setBusy] = useState(false)
   async function toggle() {
     setBusy(true)
     if (step.done) {
-      await fetch(`http://127.0.0.1:8765/api/workplan/missions/${missionId}/manual-step/${step.id}`, { method: 'DELETE' })
+      await del(`/api/workplan/missions/${missionId}/manual-step/${step.id}?project_id=${encodeURIComponent(project)}`)
     } else {
-      await post(`/api/workplan/missions/${missionId}/manual-step`, { step_id: step.id })
+      await post(`/api/workplan/missions/${missionId}/manual-step?project_id=${encodeURIComponent(project)}`, { step_id: step.id })
     }
     setBusy(false)
     onChanged()
@@ -52,7 +52,7 @@ function StepRow({ missionId, step, num, onChanged }) {
   )
 }
 
-function MissionCard({ mission, onChanged, onIgnore, onPostpone, onActivate, isActive, defaultOpen }) {
+function MissionCard({ project, mission, onChanged, onIgnore, onPostpone, onActivate, isActive, defaultOpen }) {
   const [open, setOpen] = useState(!!defaultOpen)
   const pct = mission.total_steps ? Math.round(100 * mission.completed_steps / mission.total_steps) : 0
   const terminal = ['terminee', 'ignoree', 'echouee'].includes(mission.status)
@@ -80,7 +80,7 @@ function MissionCard({ mission, onChanged, onIgnore, onPostpone, onActivate, isA
         <div className="wp-card-body">
           <div className="wp-steps">
             {mission.steps.map((st, idx) => (
-              <StepRow key={st.id} missionId={mission.id} step={st} num={idx + 1} onChanged={onChanged} />
+              <StepRow project={project} key={st.id} missionId={mission.id} step={st} num={idx + 1} onChanged={onChanged} />
             ))}
           </div>
 
@@ -105,8 +105,11 @@ function MissionCard({ mission, onChanged, onIgnore, onPostpone, onActivate, isA
           {mission.status === 'terminee' && (
             <p className="wp-done-note">✓ mission terminée — preuves horodatées conservées dans l'historique</p>
           )}
+          {mission.status === 'bloquee' && mission.links?.implementation_id && (
+            <button className="ok" onClick={() => navTo("validations", {type: "implementation", ids: [mission.links.implementation_id]})}>Reprendre la mission →</button>
+          )}
           {mission.status === 'bloquee' && (
-            <p className="wp-blocked-note">mission bloquée — la réalisation associée a échoué ou a été interrompue. Consultez l'onglet Missions pour le détail, ou ignorez cette mission avec justification.</p>
+            <p className="wp-blocked-note">mission bloquée — la réalisation associée a échoué ou a été interrompue. Consultez les détails dans Missions ; reprenez la mise en œuvre depuis Validations si elle est liée.</p>
           )}
         </div>
       )}
@@ -115,7 +118,7 @@ function MissionCard({ mission, onChanged, onIgnore, onPostpone, onActivate, isA
 }
 
 /* cartouche hero — UNE seule action principale, impossible de se tromper */
-function NextActionHero({ mission, onValidated }) {
+function NextActionHero({ project, mission, onValidated }) {
   const [busy, setBusy] = useState(false)
   if (!mission) return null
   const next = mission.next_step
@@ -123,7 +126,7 @@ function NextActionHero({ mission, onValidated }) {
 
   async function validateManual() {
     setBusy(true)
-    await post(`/api/workplan/missions/${mission.id}/manual-step`, { step_id: next.id })
+    await post(`/api/workplan/missions/${mission.id}/manual-step?project_id=${encodeURIComponent(project)}`, { step_id: next.id })
     setBusy(false)
     if (onValidated) onValidated()
     window.dispatchEvent(new CustomEvent('workplan-changed'))
@@ -210,6 +213,8 @@ export default function PlanTravail({ project }) {
   const [ignoreReason, setIgnoreReason] = useState('')
   const [msg, setMsg] = useState(null)
   const [customBudget, setCustomBudget] = useState('')
+  const [refreshing, setRefreshing] = useState(false)
+  const [refreshInfo, setRefreshInfo] = useState(null)
 
   const load = () => {
     if (!project) return
@@ -217,17 +222,86 @@ export default function PlanTravail({ project }) {
     get(`/api/projects/${project}/workplan/state`).then(setWpState).catch(() => {})
   }
   useEffect(load, [project])
+  useEffect(() => {
+    if (!project) return
+    const t = setInterval(load, 10000)
+    return () => clearInterval(t)
+  }, [project])
+
+  useEffect(() => {
+    const runId = refreshInfo?.runId
+    if (!runId) return
+    let stopped = false
+    let timer
+    async function check() {
+      try {
+        const d = await get(`/api/devin/missions/${runId}?project_id=${encodeURIComponent(project)}`)
+        if (stopped) return
+        const labels = { starting: 'Cycle SEO en démarrage', running: 'Devin analyse le SEO', awaiting_permission: 'Devin attend votre autorisation', completed: 'Cycle SEO terminé — actualisation du plan demandée', failed: 'Cycle SEO échoué', cancelled: 'Cycle SEO annulé', interrupted: 'Cycle SEO interrompu' }
+        const status = labels[d.status] || ('État du cycle : ' + d.status)
+        setRefreshInfo(p => p?.runId === runId ? { ...p, seo: status + (d.error ? ' : ' + d.error : '') } : p)
+        if (['starting', 'running', 'awaiting_permission'].includes(d.status)) {
+          timer = setTimeout(check, 5000)
+        } else {
+          load()
+          refreshBanner()
+        }
+      } catch (e) {
+        if (!stopped) {
+          setRefreshInfo(p => p?.runId === runId ? { ...p, seo: 'Suivi temporairement indisponible : ' + e.message } : p)
+          timer = setTimeout(check, 5000)
+        }
+      }
+    }
+    check()
+    return () => { stopped = true; clearTimeout(timer) }
+  }, [project, refreshInfo?.runId])
+
+  async function refreshMarketing() {
+    if (refreshing) return
+    setRefreshing(true)
+    setRefreshInfo({ seo: 'Vérification…', ads: 'Synchronisation…', runId: null })
+    const seo = async () => {
+      try {
+        const d = await get(`/api/devin/missions?project_id=${encodeURIComponent(project)}`)
+        const active = (d.active || []).find(r => r.project_id === project && r.mission_type === 'cycle_complet')
+        if (active) {
+          setRefreshInfo(p => ({ ...p, seo: 'Cycle SEO déjà en cours', runId: active.run_id }))
+          return
+        }
+        const caps = await get('/api/devin/capabilities')
+        if (!caps.cli_found) throw new Error('CLI Devin non détecté')
+        const r = await post('/api/devin/missions', { project_id: project, mission_type: 'cycle_complet', mode: 'plan' })
+        setRefreshInfo(p => ({ ...p, seo: 'Cycle SEO lancé — résultats en attente', runId: r.run_id }))
+      } catch (e) {
+        setRefreshInfo(p => ({ ...p, seo: 'Cycle SEO non confirmé : ' + e.message }))
+      }
+    }
+    const ads = async () => {
+      try {
+        const result = await post(`/api/projects/${project}/ads/sync`, {})
+        if (result.status !== 'completed') throw new Error(result.error || 'Collecte non confirmée')
+        setRefreshInfo(p => ({ ...p, ads: 'Synchronisation Google Ads terminée' }))
+      } catch (e) {
+        setRefreshInfo(p => ({ ...p, ads: 'Google Ads non actualisé : ' + e.message }))
+      }
+    }
+    await Promise.all([seo(), ads()])
+    load()
+    refreshBanner()
+    setRefreshing(false)
+  }
   if (!plan || !wpState) return <p>chargement du plan…</p>
 
   async function onIgnore(m) { setIgnoreFor(m) }
   async function confirmIgnore() {
-    await post(`/api/workplan/missions/${ignoreFor.id}/ignore`, { reason: ignoreReason })
+    await post(`/api/workplan/missions/${ignoreFor.id}/ignore?project_id=${encodeURIComponent(project)}`, { reason: ignoreReason })
     setIgnoreFor(null); setIgnoreReason('')
     setMsg('mission ignorée avec justification — elle ne sera pas reproposée')
     load()
   }
   async function onPostpone(m) {
-    await post(`/api/workplan/missions/${m.id}/postpone`, {})
+    await post(`/api/workplan/missions/${m.id}/postpone?project_id=${encodeURIComponent(project)}`, {})
     setMsg(`« ${m.title} » reportée à demain — historique conservé`)
     load()
   }
@@ -266,19 +340,27 @@ export default function PlanTravail({ project }) {
     <div className="wp-page">
       <div className="wp-header">
         <div>
-          <h2>Mon plan de travail</h2>
+          <h2>Aujourd'hui — mon plan de travail</h2>
           <p className="wp-date-line">
             {plan.weekday} {plan.date} — thème du jour : <strong className="wp-theme">{plan.theme}</strong>
           </p>
         </div>
-        {nextMission && (
-          <button className="wp-start" onClick={startDay}>
-            ▶ Commencer ma journée
-          </button>
-        )}
+        <div className="wp-header-actions">
+          {nextMission && (
+            <button className="wp-start" onClick={startDay}>▶ Commencer ma journée</button>
+          )}
+          <button className={nextMission ? 'wp-mini-btn' : 'wp-start'} disabled={refreshing}
+            onClick={refreshMarketing}>{refreshing ? 'Actualisation…' : 'Actualiser mon plan marketing'}</button>
+        </div>
       </div>
 
       {msg && <p className="flash">{msg}</p>}
+      <p className="small dim wp-refresh-note">Le plan se recalcule à partir des recommandations et des preuves enregistrées. L'actualisation lance le cycle SEO en mode analyse et synchronise Google Ads en lecture seule ; aucune publication ni dépense.</p>
+      {refreshInfo && <div className="flash" role="status">
+        <div>{refreshInfo.seo}</div><div>{refreshInfo.ads}</div>
+        {refreshInfo.runId && <button className="link" onClick={() => navTo('pilotage', { type: 'devin_run', ids: [refreshInfo.runId] })}>Suivre Devin en direct →</button>}
+        <p className="small dim">Les nouvelles missions apparaissent lorsque les résultats sont enregistrés. Les missions en attente de mesure sont conservées.</p>
+      </div>}
 
       <div className="wp-budget-bar">
         <span className="small dim">mon temps disponible aujourd'hui :</span>
@@ -306,16 +388,16 @@ export default function PlanTravail({ project }) {
         <div className="wp-empty">
           <h3>aucune action nécessaire aujourd'hui</h3>
           <p className="dim">Le moteur n'a détecté aucune action pertinente — pas de tâches artificielles pour remplir la journée.
-          Vous pouvez attendre sereinement, ou consulter la <button className="link" onClick={() => navTo('overview')}>Vue d'ensemble</button> par curiosité.</p>
+          Vous pouvez attendre de nouvelles données, actualiser votre plan marketing ci-dessus ou consulter les <button className="link" onClick={() => navTo('overview')}>résultats</button>.</p>
         </div>
       ) : (
         <>
-          <NextActionHero mission={nextMission} onActivate={onActivate} onValidated={load} />
+          <NextActionHero project={project} mission={nextMission} onActivate={onActivate} onValidated={load} />
 
           {nextMission && (
             <section className="wp-section">
               <h4 className="wp-sec-title">mission active — cochez ici les étapes que vous faites vous-même</h4>
-              <MissionCard mission={nextMission} isActive={true} defaultOpen={true}
+              <MissionCard project={project} mission={nextMission} isActive={true} defaultOpen={true}
                 onChanged={load} onIgnore={onIgnore} onPostpone={onPostpone} onActivate={onActivate} />
             </section>
           )}
@@ -323,7 +405,7 @@ export default function PlanTravail({ project }) {
           {waiting.length > 0 && (
             <section className="wp-section">
               <h4 className="wp-sec-title amber">en attente de votre validation ({waiting.length})</h4>
-              {waiting.map(m => <MissionCard key={m.id} mission={m} isActive={m.id === activeId} defaultOpen={m.id === activeId}
+              {waiting.map(m => <MissionCard project={project} key={m.id} mission={m} isActive={m.id === activeId} defaultOpen={m.id === activeId}
                 onChanged={load} onIgnore={onIgnore} onPostpone={onPostpone} onActivate={onActivate} />)}
             </section>
           )}
@@ -331,7 +413,7 @@ export default function PlanTravail({ project }) {
           {inProgress.length > 0 && (
             <section className="wp-section">
               <h4 className="wp-sec-title">en cours — Devin travaille ou la mission avance ({inProgress.length})</h4>
-              {inProgress.map(m => <MissionCard key={m.id} mission={m} isActive={m.id === activeId} defaultOpen={m.id === activeId}
+              {inProgress.map(m => <MissionCard project={project} key={m.id} mission={m} isActive={m.id === activeId} defaultOpen={m.id === activeId}
                 onChanged={load} onIgnore={onIgnore} onPostpone={onPostpone} onActivate={onActivate} />)}
             </section>
           )}
@@ -339,7 +421,7 @@ export default function PlanTravail({ project }) {
           {others.length > 0 && (
             <section className="wp-section">
               <h4 className="wp-sec-title">autres missions prévues aujourd'hui ({others.length})</h4>
-              {others.map(m => <MissionCard key={m.id} mission={m} isActive={m.id === activeId}
+              {others.map(m => <MissionCard project={project} key={m.id} mission={m} isActive={m.id === activeId}
                 onChanged={load} onIgnore={onIgnore} onPostpone={onPostpone} onActivate={onActivate} />)}
             </section>
           )}
@@ -347,7 +429,7 @@ export default function PlanTravail({ project }) {
           {waitingData.length > 0 && (
             <section className="wp-section">
               <h4 className="wp-sec-title dim">en attente de résultats — patience ({waitingData.length})</h4>
-              {waitingData.map(m => <MissionCard key={m.id} mission={m} isActive={false}
+              {waitingData.map(m => <MissionCard project={project} key={m.id} mission={m} isActive={false}
                 onChanged={load} onIgnore={onIgnore} onPostpone={onPostpone} onActivate={onActivate} />)}
             </section>
           )}

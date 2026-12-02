@@ -13,12 +13,14 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import threading
+from typing import Literal
 from datetime import datetime, timezone, date as dt_date, timedelta
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, SecretStr
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 DB_PATH = ROOT / "storage" / "marketing-studio.db"
@@ -38,15 +40,15 @@ def recover_interrupted_runs():
     try:
         conn = db()
         stale = conn.execute(
-            "SELECT run_id, events_json FROM devin_runs WHERE status IN ('running','awaiting_permission','queued')").fetchall()
+            "SELECT run_id, events_json FROM devin_runs WHERE status IN ('starting','running','awaiting_permission','queued')").fetchall()
         now = datetime.now(timezone.utc).isoformat()
         for r in stale:
             evs = json.loads(r["events_json"] or "[]")
             evs.append({"t": now, "kind": "interrupted",
                         "text": "serveur redemarre pendant l'execution — mission interrompue. "
                                 "La session Devin ne peut pas etre reprise en l'etat ; relancez la mission."})
-            conn.execute("UPDATE devin_runs SET status='interrupted', events_json=? WHERE run_id=?",
-                         (json.dumps(evs[-200:], ensure_ascii=False), r["run_id"]))
+            conn.execute("UPDATE devin_runs SET status='interrupted', ended_at=?, error=?, events_json=? WHERE run_id=?",
+                         (now, "Serveur redemarre : mission interrompue", json.dumps(evs[-200:], ensure_ascii=False), r["run_id"]))
         conn.commit()
         conn.close()
     except Exception:
@@ -115,6 +117,8 @@ class SettingsInput(BaseModel):
     deploy_system: str | None = None
     competitors: list[str] | None = None
     objectives: list[str] | None = None
+    ads_customer_id: str | None = None
+    planner_customer_id: str | None = None
 
 
 @app.get("/api/projects/{project_id}/settings")
@@ -145,6 +149,24 @@ def put_settings(project_id: str, inp: SettingsInput):
         biz["competitors"] = inp.competitors
     if inp.objectives is not None:
         biz["objectives"] = inp.objectives
+    from engine.ads.google_api import normalize_customer_id, resolve_customer_id
+    try:
+        if inp.ads_customer_id is not None:
+            account = normalize_customer_id(inp.ads_customer_id) if inp.ads_customer_id.strip() else ""
+            previous = (cfg.get("google_ads") or {}).get("customer_id")
+            if previous and normalize_customer_id(previous) != account:
+                raise ValueError("changement du compte Ads existant : migration et revalidation requises")
+            if account:
+                cfg.setdefault("google_ads", {})["customer_id"] = account
+                resolve_customer_id(cfg)
+        if inp.planner_customer_id is not None:
+            planner = normalize_customer_id(inp.planner_customer_id) if inp.planner_customer_id.strip() else ""
+            if planner:
+                cfg.setdefault("keyword_discovery", {})["customer_id"] = planner
+            elif cfg.get("keyword_discovery"):
+                cfg["keyword_discovery"].pop("customer_id", None)
+    except (ValueError, RuntimeError) as exc:
+        raise HTTPException(400, str(exc)) from exc
     proj_settings.save_config(project_id, cfg)
     return {"ok": True, "config": cfg}
 
@@ -174,6 +196,7 @@ def _daily_series(conn: sqlite3.Connection, project_id: str) -> list[dict]:
     data = rows(conn, """
         SELECT dimension_keys AS date, clicks, impressions, ctr, position
         FROM gsc_stats WHERE project_id=? AND dimensions='date' AND data_nature='real'
+        ORDER BY collected_at, id
     """, (project_id,))
     by_date: dict = {}
     for r in data:
@@ -492,11 +515,7 @@ def seo_actions(project_id: str):
 @app.get("/api/projects/{project_id}/timeseries")
 def timeseries(project_id: str):
     conn = db()
-    daily = rows(conn, """
-        SELECT dimension_keys AS date, clicks, impressions, ctr, position
-        FROM gsc_stats WHERE project_id=? AND dimensions='date' AND data_nature='real'
-        ORDER BY dimension_keys
-    """, (project_id,))
+    daily = _daily_series(conn, project_id)
     conn.close()
     return {"project_id": project_id, "series": daily, "data_nature": "real",
             "note": "donnees GSC reelles, retard naturel ~3 jours"}
@@ -585,6 +604,14 @@ def mission_detail(mission_id: str):
 
 # ---------- Publicite Google Ads (lecture seule) ----------
 
+def _ads_read_account(config: dict) -> str:
+    from engine.ads.google_api import resolve_customer_id
+    try:
+        return resolve_customer_id(config)
+    except (ValueError, RuntimeError) as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
 def _ads_project_config(project_id: str) -> dict:
     from engine.missions import load_project_config
     config = load_project_config(project_id)
@@ -607,7 +634,7 @@ def ads_overview(project_id: str, days: int = 30, start: str | None = None,
     config = _ads_project_config(project_id)
     conn = db()
     try:
-        return load_performance(conn, project_id, days=days, start=start, end=end, campaign_id=campaign_id)
+        return load_performance(conn, project_id, days=days, start=start, end=end, campaign_id=campaign_id, customer_id=_ads_read_account(config))
     except ValueError as exc:
         raise HTTPException(400, str(exc))
     finally:
@@ -635,12 +662,12 @@ class AdsKeywordRefreshInput(BaseModel):
 
 
 @app.get("/api/projects/{project_id}/ads/keywords")
-def ads_keywords(project_id: str):
+def ads_keywords(project_id: str, language_id: str | None = None, location_id: str | None = None):
     from engine.ads.research import keyword_research_rows
     config = _ads_project_config(project_id)
     conn = db()
     try:
-        return keyword_research_rows(conn, project_id)
+        return keyword_research_rows(conn, project_id, language_id=language_id, location_id=location_id)
     finally:
         conn.close()
 
@@ -690,6 +717,10 @@ def ads_estimate(project_id: str, inp: AdsEstimateInput):
     try:
         planner_rows = [dict(r) for r in conn.execute(
             "SELECT * FROM ads_keyword_metrics WHERE project_id=? AND data_nature='real'", (project_id,)).fetchall()]
+        languages = {str(t.get("language_id")) for t in inp.draft.get("language_targets", [])}
+        locations = {str(t.get("location_id")) for t in inp.draft.get("geo_targets", [])}
+        planner_rows = [r for r in planner_rows if str(r["language_id"]) in languages
+                        and str(r["location_id"]) in locations] if len(languages) == len(locations) == 1 else []
         return estimate_draft(inp.draft, planner_rows)
     finally:
         conn.close()
@@ -764,6 +795,9 @@ def ads_review_draft(project_id: str, campaign_id: str, inp: AdsReviewInput):
 class AdsCreateInput(BaseModel):
     validate_only: bool = True
     confirm_creation: bool = False
+    version: int | None = None
+    digest: str | None = None
+    owner_token: SecretStr | None = None
 
 
 @app.post("/api/projects/{project_id}/ads/drafts/{campaign_id}/create")
@@ -775,14 +809,45 @@ def ads_create_remote_campaign(project_id: str, campaign_id: str, inp: AdsCreate
     """
     from engine.ads.campaign_create import create_search_campaign
     config = _ads_project_config(project_id)
-    if not inp.validate_only and not inp.confirm_creation:
-        raise HTTPException(400, "confirmation humaine explicite requise pour toute création réelle")
+    if not inp.validate_only:
+        from dashboard.backend.ads_owner import verify_owner_token
+        if not inp.confirm_creation or inp.version is None or not inp.digest:
+            raise HTTPException(400, "confirmation explicite de la version du brouillon requise")
+        if not verify_owner_token(inp.owner_token.get_secret_value() if inp.owner_token else ""):
+            raise HTTPException(403, "Autorisation propriétaire absente ou invalide")
     conn = db()
     try:
-        result = create_search_campaign(conn, config, campaign_id, validate_only=inp.validate_only)
+        result = create_search_campaign(
+            conn, config, campaign_id, validate_only=inp.validate_only,
+            expected_version=inp.version, expected_digest=inp.digest)
         if result.get("status") == "blocked":
             return result
         return result
+    finally:
+        conn.close()
+
+
+class AdsStatusInput(BaseModel):
+    action: Literal["enable", "pause"]
+    version: int
+    digest: str
+    confirm: bool = False
+    owner_token: SecretStr | None = None
+
+
+@app.post("/api/projects/{project_id}/ads/drafts/{campaign_id}/status")
+def ads_change_remote_status(project_id: str, campaign_id: str, inp: AdsStatusInput):
+    from dashboard.backend.ads_owner import verify_owner_token
+    from engine.ads.campaign_status import change_campaign_status
+    if not inp.confirm:
+        raise HTTPException(400, "Confirmation explicite requise")
+    if not verify_owner_token(inp.owner_token.get_secret_value() if inp.owner_token else ""):
+        raise HTTPException(403, "Autorisation propriétaire absente ou invalide")
+    config = _ads_project_config(project_id)
+    conn = db()
+    try:
+        return change_campaign_status(conn, config, campaign_id, action=inp.action,
+                                      version=inp.version, digest=inp.digest)
     finally:
         conn.close()
 
@@ -795,7 +860,7 @@ def ads_profitability(project_id: str, days: int = 30):
     conn = db()
     try:
         start, end = _period(days, None, None)
-        data = profitability_summary(conn, project_id, start=start, end=end)
+        data = profitability_summary(conn, project_id, start=start, end=end, customer_id=_ads_read_account(config))
         data["tracking_checklist"] = tracking_checklist(config)
         data["note"] = "aucune modification du site production n'a été effectuée; les statuts de suivi sont déclaratifs jusqu'à preuve"
         return data
@@ -833,33 +898,78 @@ def ads_add_conversion_fact(project_id: str, inp: AdsConversionFactInput):
         conn.close()
 
 
+@app.get("/api/projects/{project_id}/ads/lessons")
+def ads_lessons(project_id: str):
+    from engine.ads.performance import latest_sync
+    import json
+    config = _ads_project_config(project_id)
+    conn = db()
+    try:
+        customer = (latest_sync(conn, project_id, customer_id=_ads_read_account(config)) or {}).get("customer") or {}
+        lessons = []
+        if customer.get("customer_id"):
+            rows = conn.execute(
+                """SELECT title, detail, created_at FROM recommendations
+                   WHERE project_id=? AND action_type LIKE 'ads_campaign_%'
+                   AND COALESCE(lifecycle,'en_attente') NOT IN ('rejetee','fusionnee')
+                   ORDER BY id DESC LIMIT 100""", (project_id,)).fetchall()
+            seen = set()
+            for row in rows:
+                try:
+                    evidence = json.loads(row[1].split("\\n", 1)[1])
+                    scope = evidence["scope"]
+                    if str(scope.get("customer_id")) != str(customer["customer_id"]):
+                        continue
+                    key = (scope["campaign_id"], row[0])
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    lessons.append({"title": row[0], "reason": evidence.get("reason"),
+                                    "scope": scope, "created_at": row[2]})
+                except (ValueError, KeyError, TypeError, IndexError):
+                    continue
+                if len(lessons) >= 3:
+                    break
+        return {"project_id": project_id, "lessons": lessons}
+    finally:
+        conn.close()
+
+
 @app.get("/api/projects/{project_id}/ads/analysis")
-def ads_analysis(project_id: str, days: int = 30):
+def ads_analysis(project_id: str, days: int = 30, campaign_id: str | None = None,
+                         start: str | None = None, end: str | None = None):
     from engine.ads.insights import analyze_account_performance
     from engine.ads.performance import load_performance, _period
     from engine.ads.profitability import profitability_summary
-    _ads_project_config(project_id)
+    config = _ads_project_config(project_id)
+    account = _ads_read_account(config)
     conn = db()
     try:
-        overview = load_performance(conn, project_id, days=days)
-        start, end = _period(days, None, None)
-        profit = profitability_summary(conn, project_id, start=start, end=end)
+        overview = load_performance(conn, project_id, days=days, start=start, end=end,
+                                    campaign_id=campaign_id, customer_id=account)
+        start, end = _period(days, start, end)
+        # Account-level revenue cannot be attributed to a selected campaign.
+        profit = None if campaign_id else profitability_summary(conn, project_id, start=start, end=end, customer_id=account)
         return analyze_account_performance(overview, profit)
     finally:
         conn.close()
 
 
 @app.post("/api/projects/{project_id}/ads/analysis/recommendations")
-def ads_analysis_recommendations(project_id: str, days: int = 30):
+def ads_analysis_recommendations(project_id: str, days: int = 30, campaign_id: str | None = None,
+                         start: str | None = None, end: str | None = None):
     from engine.ads.insights import analyze_account_performance, persist_analysis_recommendations
     from engine.ads.performance import load_performance, _period
     from engine.ads.profitability import profitability_summary
-    _ads_project_config(project_id)
+    config = _ads_project_config(project_id)
+    account = _ads_read_account(config)
     conn = db()
     try:
-        overview = load_performance(conn, project_id, days=days)
-        start, end = _period(days, None, None)
-        profit = profitability_summary(conn, project_id, start=start, end=end)
+        overview = load_performance(conn, project_id, days=days, start=start, end=end,
+                                    campaign_id=campaign_id, customer_id=account)
+        start, end = _period(days, start, end)
+        # Account-level revenue cannot be attributed to a selected campaign.
+        profit = None if campaign_id else profitability_summary(conn, project_id, start=start, end=end, customer_id=account)
         analysis = analyze_account_performance(overview, profit)
         return persist_analysis_recommendations(conn, project_id, analysis)
     finally:
@@ -1088,45 +1198,66 @@ def start_implementation(project_id: str, inp: ImplementInput):
     return result
 
 
+_gsc_refresh_lock = threading.Lock()
+
+
 @app.post("/api/projects/{project_id}/gsc/refresh")
 def refresh_gsc(project_id: str):
-    """Actualisation GSC deterministe — execution directe du moteur, zero token Devin."""
-    import subprocess
-    import sys as _sys
-    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    script = os.path.join(root, "adapters", "claude_seo", "scripts", "gsc_query.py")
-    py = os.path.join(root, ".venv", "Scripts", "python.exe")
-    if not os.path.exists(py):
-        py = _sys.executable
-    cfg_path = os.path.join(root, "clients", project_id, "config.json")
-    prop = None
-    if os.path.exists(cfg_path):
-        prop = json.loads(open(cfg_path, encoding="utf-8").read()).get("gsc_property")
-    if not prop:
-        raise HTTPException(400, "gsc_property non configuree pour ce projet")
+    """Collecte directe GSC, sans Devin ni fixture. Fenêtres réellement retournées."""
+    from engine.gsc import collect_search_analytics
+    from engine.db import insert_gsc_rows
+    if not _gsc_refresh_lock.acquire(blocking=False):
+        raise HTTPException(409, "Une actualisation Search Console est déjà en cours")
     try:
-        out = subprocess.run(
-            [py, script, "--json", "--property", prop, "--dimensions", "date", "--days", "28"],
-            capture_output=True, text=True, timeout=180, cwd=root)
-        if out.returncode != 0:
-            return {"ok": False, "error": (out.stderr or out.stdout)[-300:]}
-        data = json.loads(out.stdout)
         conn = db()
-        from datetime import date as _date, timedelta as _td
-        from engine.db import insert_gsc_rows
-        rows_data = data.get("rows", [])
-        end = _date.today().isoformat()
-        start = (_date.today() - _td(days=28)).isoformat()
-        inserted = insert_gsc_rows(conn, project_id, end, start, end, "date",
-                                   rows_data, "real")
-        conn.commit()
-        conn.close()
-        return {"ok": True, "rows_upserted": inserted, "data_nature": "real",
-                "note": "actualisation directe du moteur — aucun token consomme"}
-    except subprocess.TimeoutExpired:
-        return {"ok": False, "error": "timeout 180s"}
-    except Exception as exc:
-        return {"ok": False, "error": str(exc)[:300]}
+        try:
+            project = conn.execute("SELECT gsc_property, site_url FROM projects WHERE project_id=?", (project_id,)).fetchone()
+        finally:
+            conn.close()
+        if not project:
+            raise HTTPException(404, "Projet inconnu")
+        prop = project["gsc_property"] or project["site_url"]
+        if not prop:
+            raise HTTPException(400, "Propriété Search Console non configurée")
+        results = {}
+        for dimensions, days in (("date", 90), ("query,page", 28)):
+            try:
+                payload = collect_search_analytics(prop, days=days, dimensions=dimensions, allow_fixture=False)
+                if payload.get("data_nature") != "real" or payload.get("errors"):
+                    raise ValueError("; ".join(payload.get("errors") or ["Collecte réelle non confirmée"]))
+                period = payload.get("period") or {}
+                first, last = period.get("start"), period.get("end")
+                if not first or not last or dt_date.fromisoformat(first) > dt_date.fromisoformat(last):
+                    raise ValueError("Période Google non confirmée")
+                data = payload.get("rows")
+                if not isinstance(data, list):
+                    raise ValueError("Lignes Google absentes")
+                conn = db()
+                try:
+                    collected_at = datetime.now(timezone.utc).isoformat()
+                    inserted = insert_gsc_rows(conn, project_id, collected_at, first, last, dimensions, data, "real")
+                    # Une nouvelle réponse Google peut corriger des lignes de la même fenêtre.
+                    with conn:
+                        for row in data:
+                            keys = "|".join(row.get("keys") or []) or "_site_total"
+                            conn.execute("""
+                                UPDATE gsc_stats SET collected_at=?, clicks=?, impressions=?, ctr=?, position=?
+                                WHERE project_id=? AND start_date=? AND end_date=? AND dimensions=?
+                                  AND dimension_keys=? AND data_nature='real'
+                            """, (collected_at, row.get("clicks"), row.get("impressions"), row.get("ctr"),
+                                  row.get("position"), project_id, first, last, dimensions, keys))
+                finally:
+                    conn.close()
+                results[dimensions] = {"ok": True, "rows": len(data), "inserted": inserted, "period": {"start": first, "end": last}}
+            except Exception as exc:
+                results[dimensions] = {"ok": False, "error": str(exc)[:300]}
+        ok = all(x["ok"] for x in results.values())
+        return {"ok": ok, "results": results, "rows_upserted": sum(x.get("inserted", 0) for x in results.values()),
+                "error": "; ".join(k + ": " + v["error"] for k, v in results.items() if not v["ok"]) if not ok else None,
+                "data_nature": "real" if ok else "partial_or_error",
+                "note": "Actualisation directe sans token Devin"}
+    finally:
+        _gsc_refresh_lock.release()
 
 
 # ---------- Articles : espace editorial ----------
@@ -1283,18 +1414,19 @@ def get_workplan_state(project_id: str):
                     "budget_minutes": r["budget_minutes"] or 30})
     if out["active_mission_id"]:
         wp.get_daily_plan(conn, project_id)  # reconciliation fraiche
-        m = conn.execute("SELECT * FROM workplan_missions WHERE id=?", (out["active_mission_id"],)).fetchone()
+        m = conn.execute("SELECT * FROM workplan_missions WHERE id=? AND project_id=?", (out["active_mission_id"], project_id)).fetchone()
         if m and m["status"] not in ("terminee", "ignoree", "echouee"):
             md = dict(m)
             wp._enrich(conn, md)
             out["active_mission"] = md
-        elif m:
-            # mission terminee — desactiver proprement
+        else:
+            # Mission terminée, supprimée ou étrangère : effacer le lien invalide.
             conn.execute("UPDATE workplan_state SET active_mission_id=NULL, guided=0 WHERE project_id=?", (project_id,))
             conn.commit()
             out["active_mission_id"] = None
             out["guided"] = False
-            out["mission_just_completed"] = True
+            if m:
+                out["mission_just_completed"] = True
     conn.close()
     return out
 
@@ -1302,6 +1434,11 @@ def get_workplan_state(project_id: str):
 @app.put("/api/projects/{project_id}/workplan/state")
 def put_workplan_state(project_id: str, inp: WorkplanStateInput):
     conn = db()
+    if not conn.execute("SELECT 1 FROM projects WHERE project_id=? AND active=1", (project_id,)).fetchone():
+        conn.close()
+        raise HTTPException(404, "projet inconnu ou inactif")
+    if inp.active_mission_id is not None:
+        _require_owned_workplan_mission(conn, project_id, inp.active_mission_id)
     conn.execute("INSERT OR IGNORE INTO workplan_state (project_id, budget_minutes, updated_at) VALUES (?,30,?)",
                  (project_id, datetime.now(timezone.utc).isoformat()))
     sets, params = [], []
@@ -1400,18 +1537,23 @@ def workplan_roadmap(project_id: str):
             "data_nature": "real"}
 
 
+def _require_owned_workplan_mission(conn, project_id: str, mission_id: int):
+    row = conn.execute("SELECT * FROM workplan_missions WHERE id=? AND project_id=?", (mission_id, project_id)).fetchone()
+    if not row:
+        conn.close()
+        raise HTTPException(404, "mission inconnue pour ce projet")
+    return row
+
+
 class ManualStepInput(BaseModel):
     step_id: str
 
 
 @app.post("/api/workplan/missions/{mission_id}/manual-step")
-def validate_manual_step(mission_id: int, inp: ManualStepInput):
+def validate_manual_step(mission_id: int, inp: ManualStepInput, project_id: str):
     """Validation manuelle d'une etape humaine — distinguee des validations auto."""
     conn = db()
-    m = conn.execute("SELECT id, verify_spec_json FROM workplan_missions WHERE id=?", (mission_id,)).fetchone()
-    if not m:
-        conn.close()
-        raise HTTPException(404, "mission inconnue")
+    m = _require_owned_workplan_mission(conn, project_id, mission_id)
     spec = json.loads(m["verify_spec_json"] or "{}")
     st = next((s for s in spec.get("steps", []) if s["id"] == inp.step_id), None)
     if not st:
@@ -1422,16 +1564,16 @@ def validate_manual_step(mission_id: int, inp: ManualStepInput):
         raise HTTPException(400, "cette etape est verifiee automatiquement — pas de validation manuelle possible")
     conn.execute("INSERT OR REPLACE INTO workplan_manual_steps (mission_id, step_id, validated_at) VALUES (?,?,?)",
                  (mission_id, inp.step_id, datetime.now(timezone.utc).isoformat()))
-    proj = conn.execute("SELECT project_id FROM workplan_missions WHERE id=?", (mission_id,)).fetchone()
     conn.commit()
-    wp.reconcile(conn, proj["project_id"] if proj else "vintalyze")
+    wp.reconcile(conn, project_id)
     conn.close()
     return {"ok": True, "note": "etape validee manuellement — horodatee et distinguee des preuves automatiques"}
 
 
 @app.delete("/api/workplan/missions/{mission_id}/manual-step/{step_id}")
-def unvalidate_manual_step(mission_id: int, step_id: str):
+def unvalidate_manual_step(mission_id: int, step_id: str, project_id: str):
     conn = db()
+    _require_owned_workplan_mission(conn, project_id, mission_id)
     conn.execute("DELETE FROM workplan_manual_steps WHERE mission_id=? AND step_id=?", (mission_id, step_id))
     # retirer aussi la preuve pour que la reconciliation recalcule
     m = conn.execute("SELECT evidence_json FROM workplan_missions WHERE id=?", (mission_id,)).fetchone()
@@ -1450,34 +1592,37 @@ class IgnoreInput(BaseModel):
 
 
 @app.post("/api/workplan/missions/{mission_id}/ignore")
-def ignore_workplan_mission(mission_id: int, inp: IgnoreInput):
+def ignore_workplan_mission(mission_id: int, inp: IgnoreInput, project_id: str):
     if len(inp.reason.strip()) < 5:
         raise HTTPException(400, "justification requise (5 caracteres min) — une mission ignoree doit etre explicable")
     conn = db()
-    conn.execute("UPDATE workplan_missions SET status='ignoree', ignore_reason=?, status_updated_at=? WHERE id=?",
-                 (inp.reason.strip(), datetime.now(timezone.utc).isoformat(), mission_id))
+    _require_owned_workplan_mission(conn, project_id, mission_id)
+    conn.execute("UPDATE workplan_missions SET status='ignoree', ignore_reason=?, status_updated_at=? WHERE id=? AND project_id=?",
+                 (inp.reason.strip(), datetime.now(timezone.utc).isoformat(), mission_id, project_id))
     conn.commit()
     conn.close()
     return {"ok": True}
 
 
 @app.post("/api/workplan/missions/{mission_id}/postpone")
-def postpone_workplan_mission(mission_id: int):
+def postpone_workplan_mission(mission_id: int, project_id: str):
     """Report au lendemain — la mission garde son historique, n'est jamais recreee."""
     conn = db()
+    _require_owned_workplan_mission(conn, project_id, mission_id)
     tomorrow = (dt_date.today() + timedelta(days=1)).isoformat()
-    conn.execute("UPDATE workplan_missions SET status='reportee', plan_date=?, status_updated_at=? WHERE id=?",
-                 (tomorrow, datetime.now(timezone.utc).isoformat(), mission_id))
+    conn.execute("UPDATE workplan_missions SET status='reportee', plan_date=?, status_updated_at=? WHERE id=? AND project_id=?",
+                 (tomorrow, datetime.now(timezone.utc).isoformat(), mission_id, project_id))
     conn.commit()
     conn.close()
     return {"ok": True, "note": f"mission reportee au {tomorrow} — historique conserve"}
 
 
 @app.post("/api/workplan/missions/{mission_id}/reactivate")
-def reactivate_workplan_mission(mission_id: int):
+def reactivate_workplan_mission(mission_id: int, project_id: str):
     conn = db()
-    conn.execute("UPDATE workplan_missions SET status='a_faire', status_updated_at=? WHERE id=? AND status IN ('reportee','ignoree')",
-                 (datetime.now(timezone.utc).isoformat(), mission_id))
+    _require_owned_workplan_mission(conn, project_id, mission_id)
+    conn.execute("UPDATE workplan_missions SET status='a_faire', status_updated_at=? WHERE id=? AND project_id=? AND status IN ('reportee','ignoree')",
+                 (datetime.now(timezone.utc).isoformat(), mission_id, project_id))
     conn.commit()
     conn.close()
     return {"ok": True}
@@ -1486,7 +1631,15 @@ def reactivate_workplan_mission(mission_id: int):
 # ---------- Pull Requests GitHub + verification production ----------
 from engine import github_sync as gh  # noqa: E402
 
-REPO = "netraax/Vintalyze"
+from engine.project_target import implementation_target
+
+
+def _git_target(conn, impl):
+    try:
+        return implementation_target(dict(impl))
+    except ValueError as exc:
+        conn.close()
+        raise HTTPException(409, str(exc)) from exc
 
 
 def _impl_row(conn, impl_id):
@@ -1512,7 +1665,8 @@ def create_pull_request(impl_id: int):
     body = ("Implementation SEO generee par le Marketing Studio." + chr(10) + chr(10)
             + "Recommandations traitees :" + chr(10) + titles + chr(10) + chr(10)
             + "Diff relu, commit et push autorises par l'utilisateur.")
-    res = gh.create_pr(REPO, impl["branch"], "master", f"seo: implementation #{impl_id}", body)
+    repo, base = _git_target(conn, impl)
+    res = gh.create_pr(repo, impl["branch"], base, f"seo: implementation #{impl_id}", body, expected_sha=impl["commit_hash"])
     if res.get("ok"):
         conn.execute("UPDATE implementations SET pr_number=?, pr_url=? WHERE id=?", (res["number"], res["url"], impl_id))
         conn.commit()
@@ -1526,9 +1680,10 @@ def create_pull_request(impl_id: int):
 def pull_request_status(impl_id: int):
     conn = db()
     impl = _impl_row(conn, impl_id)
+    repo, base = _git_target(conn, impl)
     number = impl["pr_number"]
     if not number:
-        found = gh.find_open_pr(REPO, impl["branch"])
+        found = gh.find_open_pr(repo, impl["branch"], base=base, expected_sha=impl["commit_hash"])
         if found:
             number = found["number"]
             conn.execute("UPDATE implementations SET pr_number=?, pr_url=? WHERE id=?", (number, found["url"], impl_id))
@@ -1536,7 +1691,9 @@ def pull_request_status(impl_id: int):
     conn.close()
     if not number:
         return {"ok": True, "exists": False}
-    st = gh.pr_status(REPO, number)
+    st = gh.pr_status(repo, number)
+    if not gh.pr_matches(st, repo, impl["branch"], base, impl["commit_hash"]):
+        raise HTTPException(409, "identite PR ou commit non confirme")
     st["exists"] = True
     return st
 
@@ -1552,15 +1709,19 @@ def merge_pull_request(impl_id: int, inp: MergeInput):
         raise HTTPException(400, "confirmation explicite requise (confirm=true)")
     conn = db()
     impl = _impl_row(conn, impl_id)
+    if impl["status"] != "push_effectue":
+        conn.close()
+        raise HTTPException(409, "terminer la mission, relire, commiter et pousser avant de fusionner")
     number = impl["pr_number"]
     if not number:
         conn.close()
         raise HTTPException(400, "aucune PR creee pour cette implementation")
+    repo, base = _git_target(conn, impl)
     gate = impl_mod.check_before_publication(dict(impl))
     conn.close()
     if not gate.get("ok"):
         raise HTTPException(409, gate.get("error", "verification pre-fusion impossible"))
-    return gh.merge_pr(REPO, number)
+    return gh.merge_pr(repo, number, head=impl["branch"], base=base, expected_sha=impl["commit_hash"])
 
 
 @app.get("/api/implementations/{impl_id}/production-check")
@@ -1568,13 +1729,14 @@ def production_check(impl_id: int):
     """Verification REELLE sur le site en production — adaptee au type de correction."""
     from engine.production_check import verify_recommendation
     conn = db()
-    _impl_row(conn, impl_id)
-    recs = conn.execute("SELECT r.* FROM implementation_recs ir JOIN recommendations r ON r.id=ir.recommendation_id WHERE ir.implementation_id=?", (impl_id,)).fetchall()
+    impl = _impl_row(conn, impl_id)
+    project_id = impl["project_id"]
+    recs = conn.execute("SELECT r.* FROM implementation_recs ir JOIN recommendations r ON r.id=ir.recommendation_id WHERE ir.implementation_id=? AND r.project_id=?", (impl_id, project_id)).fetchall()
     conn.close()
     results = []
     for r in recs:
         try:
-            res = verify_recommendation(dict(r))
+            res = verify_recommendation(dict(r), project_id=project_id)
         except Exception as e:
             res = {"verified": None, "explanation": f"verification impossible : {str(e)[:100]}"}
         results.append({"rec_id": r["id"], "fix_verified": res["verified"], "explanation": res["explanation"]})
@@ -1589,6 +1751,10 @@ def list_implementations(project_id: str):
         FROM implementations i LEFT JOIN implementation_recs ir ON ir.implementation_id = i.id
         WHERE i.project_id=? GROUP BY i.id ORDER BY i.id DESC
     """, (project_id,))
+    for item in data:
+        detail = impl_mod.implementation_detail(conn, item["id"])
+        if detail:
+            item.update(detail)
     conn.close()
     return {"implementations": data, "data_nature": "real"}
 
@@ -1704,32 +1870,55 @@ class CorrectionInput(BaseModel):
     thought: str | None = None
 
 
+_implementation_retry_lock = threading.Lock()
+
+
+def _link_new_implementation_run(conn, impl_id, run_id):
+    # Nouvelle tentative : les preuves de l'ancienne execution ne valent plus.
+    for mid, evj, lj in conn.execute(
+            "SELECT id, evidence_json, links_json FROM workplan_missions WHERE mission_key=?",
+            (f"suivi-impl:{impl_id}",)).fetchall():
+        links = json.loads(lj or "{}")
+        links["run_id"] = run_id
+        conn.execute("DELETE FROM workplan_manual_steps WHERE mission_id=? AND step_id IN ('diff_verified','diff','pr_checks')", (mid,))
+        ev = json.loads(evj or "{}")
+        for key in ("devin_done","diff_verified","diff","commit","push","pr_checks","pr_merged","deploy_wait","production","_cache"):
+            ev.pop(key, None)
+        conn.execute("UPDATE workplan_missions SET evidence_json=?, links_json=?, status='en_cours' WHERE id=?",
+                     (json.dumps(ev, ensure_ascii=False), json.dumps(links), mid))
+    conn.commit()
+
+
 @app.post("/api/implementations/{impl_id}/correct")
 def correct_implementation(impl_id: int, inp: CorrectionInput):
-    """Demande de correction a Devin — meme worktree, meme branche, jamais de zero.
-    Invalide automatiquement la validation du diff dans le plan de travail :
-    toute nouvelle modification exige une nouvelle verification humaine."""
     if len(inp.feedback.strip()) < 10:
-        raise HTTPException(400, "observations requises (10 caracteres min) — soyez precis pour une correction efficace")
-    conn = db()
-    result = impl_mod.start_correction(
-        conn, manager, impl_id, inp.feedback.strip(), inp.extra_prompt, inp.model, inp.thought)
-    if result.get("ok"):
-        # invalidation de la validation du diff dans la mission de finalisation liee
-        rows = conn.execute(
-            "SELECT id, evidence_json FROM workplan_missions WHERE mission_key=?",
-            (f"suivi-impl:{impl_id}",)).fetchall()
-        for mid, evj in rows:
-            conn.execute("DELETE FROM workplan_manual_steps WHERE mission_id=? AND step_id IN ('diff_verified', 'diff')", (mid,))
-            ev = json.loads(evj or "{}")
-            for k in ("diff_verified", "diff"):
-                ev.pop(k, None)
-            conn.execute("UPDATE workplan_missions SET evidence_json=?, status='en_cours' WHERE id=?",
-                         (json.dumps(ev, ensure_ascii=False), mid))
-        conn.commit()
-    conn.close()
+        raise HTTPException(400, "observations requises (10 caracteres min)")
+    with _implementation_retry_lock:
+        conn = db()
+        try:
+            result = impl_mod.start_correction(
+                conn, manager, impl_id, inp.feedback.strip(), inp.extra_prompt, inp.model, inp.thought)
+            if result.get("ok"):
+                _link_new_implementation_run(conn, impl_id, result["run_id"])
+        finally:
+            conn.close()
     if not result.get("ok"):
         raise HTTPException(400, result.get("error", "echec correction"))
+    return result
+
+
+@app.post("/api/implementations/{impl_id}/resume")
+def resume_implementation(impl_id: int):
+    with _implementation_retry_lock:
+        conn = db()
+        try:
+            result = impl_mod.resume_implementation(conn, manager, impl_id)
+            if result.get("ok"):
+                _link_new_implementation_run(conn, impl_id, result["run_id"])
+        finally:
+            conn.close()
+    if not result.get("ok"):
+        raise HTTPException(409, result.get("error", "reprise impossible"))
     return result
 
 
@@ -1959,10 +2148,50 @@ def start_mission(inp: StartMissionInput):
             "note": "mission lancee — suivre via /api/devin/missions/{run_id}"}
 
 
+_guided_launch_lock = threading.Lock()
+
+
+@app.post("/api/projects/{project_id}/workplan/missions/{mission_id}/launch")
+def launch_guided_analysis(project_id: str, mission_id: int):
+    """Lancement explicite d'une analyse proposée, lié à sa mission et à son projet."""
+    with _guided_launch_lock:
+        conn = db()
+        try:
+            m = conn.execute("SELECT * FROM workplan_missions WHERE id=? AND project_id=?", (mission_id, project_id)).fetchone()
+            if not m or m["status"] in ("terminee", "ignoree", "echouee"):
+                raise HTTPException(409, "Mission indisponible")
+            links = json.loads(m["links_json"] or "{}")
+            kind = links.get("devin_mission_type")
+            if kind not in ("analyse_concurrentielle", "decouverte_mots_cles", "opportunites", "analyse_impact"):
+                raise HTTPException(400, "Cette mission ne possède pas d'analyse Devin guidée")
+            previous = links.get("run_id")
+            if previous:
+                saved = conn.execute("SELECT status FROM devin_runs WHERE run_id=? AND project_id=?", (previous, project_id)).fetchone()
+                if saved and saved[0] not in ("failed", "error", "cancelled", "interrupted"):
+                    return {"run_id": previous, "status": saved[0], "reused": True}
+            # Ne pas emprunter une autre analyse, ni en démarrer une seconde en parallèle.
+            if any(r.project_id == project_id and r.mission_type == kind
+                   and r.status in ("starting", "running", "awaiting_permission")
+                   for r in list(manager.runs.values())):
+                raise HTTPException(409, "Une analyse du même type est déjà en cours dans Devin")
+            try:
+                run = manager.start(project_id, kind, MISSION_TYPES[kind]["default_mode"], None, None, None)
+            except ValueError as exc:
+                raise HTTPException(400, str(exc)) from exc
+            links["run_id"] = run.run_id
+            conn.execute("UPDATE workplan_missions SET links_json=?, status='en_cours', updated_at=? WHERE id=? AND project_id=?",
+                         (json.dumps(links, ensure_ascii=False), datetime.now(timezone.utc).isoformat(), mission_id, project_id))
+            conn.commit()
+            return {"run_id": run.run_id, "status": run.status}
+        finally:
+            conn.close()
+
+
 @app.get("/api/devin/missions")
 def list_devin_missions(project_id: str | None = None):
     active = [r.to_dict(events_since=max(0, len(r.events) - 3))
-              for r in manager.runs.values() if r.status in ("starting", "running", "awaiting_permission")]
+              for r in list(manager.runs.values()) if r.status in ("starting", "running", "awaiting_permission")
+              and (project_id is None or r.project_id == project_id)]
     return {"active": active, "history": manager.history(project_id)}
 
 
@@ -1995,13 +2224,15 @@ def list_devin_runs(project_id: str):
 
 
 @app.get("/api/devin/missions/{run_id}")
-def get_devin_mission(run_id: str, events_since: int = 0):
+def get_devin_mission(run_id: str, project_id: str, events_since: int = 0):
     run = manager.get(run_id)
     if run:
+        if run.project_id != project_id:
+            raise HTTPException(404, "mission inconnue pour ce projet")
         return run.to_dict(events_since=events_since)
     conn = db()
     conn.row_factory = sqlite3.Row
-    row = conn.execute("SELECT * FROM devin_runs WHERE run_id=?", (run_id,)).fetchone()
+    row = conn.execute("SELECT * FROM devin_runs WHERE run_id=? AND project_id=?", (run_id, project_id)).fetchone()
     conn.close()
     if not row:
         raise HTTPException(404, "mission inconnue")
@@ -2015,8 +2246,9 @@ def get_devin_mission(run_id: str, events_since: int = 0):
 
 
 @app.post("/api/devin/missions/{run_id}/cancel")
-def cancel_mission(run_id: str):
-    if manager.cancel(run_id):
+def cancel_mission(run_id: str, project_id: str):
+    run = manager.get(run_id)
+    if run and run.project_id == project_id and manager.cancel(run_id):
         return {"ok": True, "note": "annulation demandee — stopReason cancelled attendu"}
     raise HTTPException(404, "mission introuvable ou deja terminee")
 
@@ -2026,8 +2258,9 @@ class PermissionAnswer(BaseModel):
 
 
 @app.post("/api/devin/missions/{run_id}/permission")
-def answer_permission(run_id: str, inp: PermissionAnswer):
-    if manager.answer_permission(run_id, inp.option_id):
+def answer_permission(run_id: str, inp: PermissionAnswer, project_id: str):
+    run = manager.get(run_id)
+    if run and run.project_id == project_id and manager.answer_permission(run_id, inp.option_id):
         return {"ok": True}
     raise HTTPException(404, "aucune permission en attente pour cette mission")
 

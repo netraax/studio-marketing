@@ -128,7 +128,7 @@ function PrPanel({ impl, onRefresh }) {
   async function doMerge() {
     setBusy('merge')
     const r = await post(`/api/implementations/${impl.id}/pr/merge`, { confirm: true }).catch(e => ({ error: e.message }))
-    if (r.ok) { setMsg({ ok: true, text: 'fusion effectuée dans master — le déploiement démarre, ce n’est PAS encore en ligne' }); setConfirmMerge(false); refreshStatus(); onRefresh() }
+    if (r.ok) { setMsg({ ok: true, text: 'fusion effectuée dans la branche principale — le déploiement démarre, ce n’est PAS encore en ligne' }); setConfirmMerge(false); refreshStatus(); onRefresh() }
     else setMsg({ ok: false, text: 'échec fusion : ' + (r.error || '?') })
     setBusy('')
   }
@@ -158,7 +158,7 @@ function PrPanel({ impl, onRefresh }) {
         <div className="pr-status">
           <div className="pr-line">
             <span className={`badge ${merged ? 'completed' : pr.state === 'open' ? 'running' : 'cancelled'}`}>
-              PR #{pr.number} — {merged ? 'fusionnée dans master' : pr.state}
+              PR #{pr.number} — {merged ? 'fusionnée dans la branche principale' : pr.state}
             </span>
             {pr.mergeable === false && !merged && <span className="badge error">conflits détectés</span>}
             {pr.mergeable === true && !merged && <span className="badge completed">aucun conflit</span>}
@@ -185,13 +185,13 @@ function PrPanel({ impl, onRefresh }) {
           {!merged && pr.state === 'open' && (
             <div className="pr-merge-zone">
               {!confirmMerge ? (
-                <button className="ko" onClick={() => setConfirmMerge(true)}>autoriser la fusion dans master</button>
+                <button className="ko" onClick={() => setConfirmMerge(true)}>autoriser la fusion dans la branche principale</button>
               ) : (
                 <div className="pr-confirm">
-                  <strong>fusion réelle et irréversible dans master.</strong>
+                  <strong>fusion réelle et irréversible dans la branche principale.</strong>
                   <span className="small dim">le déploiement démarrera ensuite — la correction ne sera en ligne qu'après vérification.</span>
                   <div className="actions">
-                    <button className="ko" disabled={busy} onClick={doMerge}>{busy === 'merge' ? 'fusion…' : 'oui, fusionner dans master'}</button>
+                    <button className="ko" disabled={busy} onClick={doMerge}>{busy === 'merge' ? 'fusion…' : 'oui, fusionner dans la branche principale'}</button>
                     <button className="link" onClick={() => setConfirmMerge(false)}>annuler</button>
                   </div>
                 </div>
@@ -337,6 +337,17 @@ function ImplementationCard({ impl, onRefresh, caps }) {
     setShowDiff(true)
   }
 
+  async function resume() {
+    if (busy) return
+    setBusy(true); setMsg(null)
+    try {
+      const r = await post(`/api/implementations/${impl.id}/resume`, {})
+      setMsg(`Mission relancée (${r.run_id}) dans la même copie de travail. Suivez-la dans Pilotage Devin.`)
+      setDiff(null); setShowDiff(false); onRefresh()
+    } catch (e) { setMsg(`Reprise impossible : ${e.detail || e.message}`) }
+    finally { setBusy(false) }
+  }
+
   const st = impl.status
   const correctable = ['modifications_pretes', 'en_cours', 'commit_effectue', 'correction_echouee'].includes(st)
   const inMission = ['en_cours', 'correction_en_cours'].includes(st)
@@ -350,10 +361,13 @@ function ImplementationCard({ impl, onRefresh, caps }) {
       </div>
       <p className="small dim">
         créée le {(impl.created_at || '').slice(0, 16).replace('T', ' ')} · recommandations : {impl.rec_ids || '—'}
-        {impl.base_sha && <> · base <span title={impl.base_sha}>{impl.base_sha.slice(0, 8)}</span></>}
+        {(impl.base_commit || impl.base_sha) && <> · base <span title={impl.base_commit || impl.base_sha}>{(impl.base_commit || impl.base_sha).slice(0, 8)}</span></>}
         {impl.commit_hash && <> · commit {impl.commit_hash.slice(0, 8)}</>}
         {impl.pr_url && <> · <a href={impl.pr_url} target="_blank" rel="noreferrer" className="pr-link">{impl.pr_url}</a></>}
       </p>
+      {["bloquee", "correction_echouee"].includes(st) && (
+        <p className="warn-text">La tentative précédente a échoué ou a été interrompue. Les modifications sur disque sont conservées. Reprenez la mission pour vérifier et terminer le travail restant.</p>
+      )}
       {st === 'correction_en_cours' && (
         <p className="correction-banner">🔧 Devin corrige son travail en ce moment — les opérations git sont bloquées pendant la correction.
           Vous devrez relire le nouveau diff ensuite.</p>
@@ -373,6 +387,9 @@ function ImplementationCard({ impl, onRefresh, caps }) {
       {!inMission && st !== 'production_confirmee' && <DiffSummary impl={impl} />}
 
       <div className="actions">
+        {["bloquee", "correction_echouee"].includes(st) && impl.worktree_path && (
+          <button className="ok" disabled={busy} onClick={resume}>Reprendre la mission</button>
+        )}
         <button disabled={busy} onClick={loadDiff}>{showDiff ? 'masquer le diff' : 'voir le diff git'}</button>
 
         {correctable && !inMission && st !== 'commit_effectue' && (
