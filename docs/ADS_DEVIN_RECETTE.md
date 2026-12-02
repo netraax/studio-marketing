@@ -136,3 +136,17 @@ Critère final : créer → diffuser sous contrôle propriétaire → mesurer �
 - Vérifier que le plan pointe vers la nouvelle tentative et invalide les preuves de l'ancien diff/commit. Tester une reprise réussie puis la relecture humaine.
 - Limites : nouvelle session ACP contextualisée, pas de restauration de la mémoire interne de l'ancienne session. Les missions libres sans mise en œuvre liée ne sont pas relancées automatiquement. Les anciens journaux peuvent être incomplets ; les nouveaux sont sauvegardés périodiquement.
 - Tests Windows/intégration à exécuter par Devin avant validation de la PR.
+
+
+## Recette complémentaire — navigation et plan marketing
+
+Les changements de cette section sont sur la branche de travail, non fusionnés. Aucun test de bout en bout Windows n'a été exécuté depuis GitHub.
+
+1. Reconstruire le frontend avec les scripts habituels du dépôt, démarrer le backend local et vérifier que l'ouverture du Studio affiche Aujourd'hui.
+2. Vérifier les cinq espaces (Aujourd'hui, SEO, Publicité, Articles, Devin), leurs sous-pages, l'aide et les paramètres. Les douze routes précédentes restent disponibles. Tester les liens contextuels des missions, le focus sur les cartes et le retour au plan.
+3. Sur une mission guidée avec action utilisateur, vérifier le point d'exclamation orange sur le groupe et la sous-page cible ; une mission Devin en cours affiche un point bleu, une permission en attente affiche un point orange dans Devin. Vérifier le changement d'état et l'absence de fuite entre projets.
+4. Tester Aujourd'hui avec plusieurs missions, en attente, terminées et reportées. Vérifier que les données et preuves existantes sont conservées.
+5. Cliquer sur Actualiser mon plan marketing : un cycle SEO en mode plan et une collecte Ads en lecture seule sont demandés. Vérifier que l'API remonte les erreurs Ads même si le HTTP est 200 ; aucun message de réussite si status != completed. Un double clic / deux demandes concurrentes de cycle pour le même projet ne doivent pas lancer deux sessions. Ne pas activer ni créer de campagne.
+6. Suivre le run ouvert via le bouton de suivi : conversation, traces de réflexion transmises, autorisations, erreurs, historique et détails techniques doivent rester accessibles. Vérifier également les réglages avancés (modèle, permissions, niveau de réflexion) et les liens vers Validations pour reprendre un travail interrompu.
+7. Vérifier que le plan se recalcule après la persistance des recommandations du cycle, que les missions existantes ne sont pas dupliquées et que le cycle utilise --no-fixture. Vérifier sur un historique réel que les actions déjà publiées sans recul suffisant restent en attente de mesure ; ne pas conclure à un impact sans preuve.
+8. Vérifier que la collecte Ads n'est pas présentée comme une analyse automatique de chaque campagne : les recommandations Ads peuvent encore être lancées depuis leur écran dédié. Le suivi des validations hors mission active et l'unification complète des deux vues historiques Devin restent des points à évaluer en recette.
