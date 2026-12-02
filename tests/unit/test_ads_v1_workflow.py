@@ -174,3 +174,51 @@ def test_creation_reservation_is_persistent_and_one_shot(conn):
     assert item["remote_status"] == "created_paused"
     assert item["remote_resource_name"] == "customers/123/campaigns/456"
     assert not reserve_remote_creation(conn, "alpha", cid, "123", digest, 1, 3000)
+
+
+def test_campaign_analysis_keeps_independent_scoped_recommendations(conn):
+    from engine.ads.insights import analyze_account_performance, persist_analysis_recommendations
+    conn.execute("INSERT INTO projects(project_id,name,site_url,created_at) VALUES (?,?,?,?)",
+                 ("alpha", "Alpha", "https://example.com", "t"))
+    conn.commit()
+    def assessment(cid, clicks, conversions):
+        return analyze_account_performance({
+            "filters": {"campaign_id": cid}, "customer": {"customer_id": "123"},
+            "period": {"start": "2026-04-01", "end": "2026-04-07"},
+            "row_count": 1, "summary": {"clicks": clicks, "conversions": conversions,
+                                         "impressions": 100, "cost_micros": 5000000},
+        })
+    a = assessment("A", 10, 0)
+    b = assessment("B", 10, 0)
+    assert a["scope"]["campaign_id"] == "A"
+    assert any(r["type"] == "measurement" for r in a["recommendations"])
+    assert 1 <= len(a["recommendations"]) <= 3
+    first = persist_analysis_recommendations(conn, "alpha", a)
+    other = persist_analysis_recommendations(conn, "alpha", b)
+    repeated = persist_analysis_recommendations(conn, "alpha", a)
+    assert first["recommendations"][0]["id"] != other["recommendations"][0]["id"]
+    assert first["recommendations"][0]["id"] == repeated["recommendations"][0]["id"]
+    assert assessment("C", 10, 2)["strengths"]
+
+
+def test_no_delivery_analysis_does_not_claim_results():
+    from engine.ads.insights import analyze_account_performance
+    result = analyze_account_performance({"row_count": 0, "summary": {"clicks": 0}})
+    assert result["summary"] is None
+    assert result["strengths"] == []
+    assert result["recommendations"][0]["type"] == "monitoring"
+
+
+def test_keyword_market_selection_does_not_mix_bids(conn):
+    conn.execute("INSERT INTO projects(project_id,name,site_url,created_at) VALUES (?,?,?,?)",
+                 ("alpha", "Alpha", "https://example.com", "t"))
+    conn.commit()
+    for market, bid in [("2250", 300000), ("2056", 900000)]:
+        persist_keyword_metrics(conn, "alpha", [{
+            "keyword": "logiciel gestion vinted", "avg_monthly_searches": 100,
+            "low_top_of_page_bid_micros": bid, "high_top_of_page_bid_micros": bid * 2,
+        }], language_id="1002", location_id=market)
+    fr = keyword_research_rows(conn, "alpha", language_id="1002", location_id="2250")
+    be = keyword_research_rows(conn, "alpha", language_id="1002", location_id="2056")
+    assert fr["rows"][0]["planner"]["low_top_of_page_bid_micros"] == 300000
+    assert be["rows"][0]["planner"]["low_top_of_page_bid_micros"] == 900000
