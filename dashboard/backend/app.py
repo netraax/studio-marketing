@@ -869,32 +869,38 @@ def ads_add_conversion_fact(project_id: str, inp: AdsConversionFactInput):
 
 
 @app.get("/api/projects/{project_id}/ads/analysis")
-def ads_analysis(project_id: str, days: int = 30):
+def ads_analysis(project_id: str, days: int = 30, campaign_id: str | None = None,
+                         start: str | None = None, end: str | None = None):
     from engine.ads.insights import analyze_account_performance
     from engine.ads.performance import load_performance, _period
     from engine.ads.profitability import profitability_summary
     _ads_project_config(project_id)
     conn = db()
     try:
-        overview = load_performance(conn, project_id, days=days)
-        start, end = _period(days, None, None)
-        profit = profitability_summary(conn, project_id, start=start, end=end)
+        overview = load_performance(conn, project_id, days=days, start=start, end=end,
+                                    campaign_id=campaign_id)
+        start, end = _period(days, start, end)
+        # Account-level revenue cannot be attributed to a selected campaign.
+        profit = None if campaign_id else profitability_summary(conn, project_id, start=start, end=end)
         return analyze_account_performance(overview, profit)
     finally:
         conn.close()
 
 
 @app.post("/api/projects/{project_id}/ads/analysis/recommendations")
-def ads_analysis_recommendations(project_id: str, days: int = 30):
+def ads_analysis_recommendations(project_id: str, days: int = 30, campaign_id: str | None = None,
+                         start: str | None = None, end: str | None = None):
     from engine.ads.insights import analyze_account_performance, persist_analysis_recommendations
     from engine.ads.performance import load_performance, _period
     from engine.ads.profitability import profitability_summary
     _ads_project_config(project_id)
     conn = db()
     try:
-        overview = load_performance(conn, project_id, days=days)
-        start, end = _period(days, None, None)
-        profit = profitability_summary(conn, project_id, start=start, end=end)
+        overview = load_performance(conn, project_id, days=days, start=start, end=end,
+                                    campaign_id=campaign_id)
+        start, end = _period(days, start, end)
+        # Account-level revenue cannot be attributed to a selected campaign.
+        profit = None if campaign_id else profitability_summary(conn, project_id, start=start, end=end)
         analysis = analyze_account_performance(overview, profit)
         return persist_analysis_recommendations(conn, project_id, analysis)
     finally:
