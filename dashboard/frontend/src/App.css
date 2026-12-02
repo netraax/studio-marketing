@@ -531,3 +531,26 @@ td .delta { margin-left: 0; font-size: 11px; padding: 1px 7px; }
 .studio-nav-indicator.running { color: #81b5ff; background: #203652; }
 .wp-header-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .wp-refresh-note { margin: 8px 0 12px; }
+
+/* identité branche projet/dépôt — visibilité multisite */
+.branch-identity { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.bi-chip { font-size: 11px; padding: 2px 8px; border-radius: 10px; font-family: monospace; white-space: nowrap; }
+.bi-project { background: rgba(163, 113, 247, .18); color: #c9a7f7; border: 1px solid rgba(163, 113, 247, .45); }
+.bi-repo { background: rgba(88, 166, 255, .12); color: #79b8ff; border: 1px solid rgba(88, 166, 255, .35); }
+.bi-branch { background: rgba(63, 185, 80, .12); color: #56d364; border: 1px solid rgba(63, 185, 80, .4); }
+.bi-base { background: rgba(210, 153, 34, .15); color: #e3b341; border: 1px solid rgba(210, 153, 34, .45); }
+.bi-arrow { color: var(--dim, #888); font-size: 12px; }
+.pr-panel .branch-identity { display: flex; margin-bottom: 8px; }
+
+/* animation de fusion dans la branche principale */
+.merge-anim { margin: 8px 0 12px; padding: 12px 14px; border: 1px solid rgba(63, 185, 80, .35); border-radius: 8px; background: rgba(63, 185, 80, .05); }
+.merge-svg { width: 100%; max-width: 640px; height: 60px; display: block; }
+.merge-line { fill: none; stroke-width: 2.5; }
+.merge-main-line { stroke: #e3b341; opacity: .85; }
+.merge-seo-line { stroke: #56d364; opacity: .9; }
+.merge-dot-main { fill: #e3b341; }
+.merge-dot-seo { fill: #56d364; }
+.merge-node { fill: none; stroke: #56d364; stroke-width: 3; animation: merge-pulse 1.6s ease-in-out infinite; }
+@keyframes merge-pulse { 0%, 100% { r: 7; opacity: 1; } 50% { r: 12; opacity: .35; } }
+.merge-labels { display: flex; align-items: center; gap: 8px; margin-top: 6px; flex-wrap: wrap; }
+.merge-done-text { font-size: 12px; color: #56d364; font-weight: 600; }

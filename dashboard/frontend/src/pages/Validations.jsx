@@ -91,6 +91,45 @@ function RecCard({ r, selected, onSelect, onAction, implActive, missionFocused }
 
 /* panneau Pull Request visuel — remplace les alertes : statut, controles, conflits,
    fusion avec confirmation en ligne, verification production typee */
+function BranchIdentity({ impl }) {
+  const repo = impl.target_repo || ''
+  const base = impl.base_branch || '—'
+  return (
+    <div className="branch-identity" title="projet · dépôt · branche de travail → branche principale">
+      <span className="bi-chip bi-project">{impl.project_id}</span>
+      {repo && <span className="bi-chip bi-repo">{repo}</span>}
+      <span className="bi-chip bi-branch">{impl.branch}</span>
+      <span className="bi-arrow">→</span>
+      <span className="bi-chip bi-base">{base}</span>
+    </div>
+  )
+}
+
+function MergeAnimation({ impl }) {
+  const base = impl.base_branch || 'main'
+  const seo = impl.branch || 'seo'
+  return (
+    <div className="merge-anim" role="img" aria-label={`fusion de ${seo} dans ${base}`}>
+      <svg viewBox="0 0 640 120" className="merge-svg">
+        <path d="M20 40 H620" className="merge-line merge-main-line" />
+        <path d="M20 95 H300 C360 95 360 40 420 40 H620" className="merge-line merge-seo-line" />
+        <circle r="7" className="merge-dot merge-dot-main">
+          <animateMotion dur="2.6s" repeatCount="indefinite" path="M20 40 H620" />
+        </circle>
+        <circle r="6" className="merge-dot merge-dot-seo">
+          <animateMotion dur="2.6s" repeatCount="indefinite" path="M20 95 H300 C360 95 360 40 420 40 H620" />
+        </circle>
+        <circle cx="420" cy="40" r="9" className="merge-node" />
+      </svg>
+      <div className="merge-labels">
+        <span className="bi-chip bi-branch">{seo}</span>
+        <span className="merge-done-text">fusionnée dans</span>
+        <span className="bi-chip bi-base">{base}</span>
+      </div>
+    </div>
+  )
+}
+
 function PrPanel({ impl, onRefresh }) {
   const [pr, setPr] = useState(null)
   const [prod, setProd] = useState(null)
@@ -136,6 +175,8 @@ function PrPanel({ impl, onRefresh }) {
   const merged = pr && pr.merged
   return (
     <div className="pr-panel">
+      <BranchIdentity impl={impl} />
+      {merged && <MergeAnimation impl={impl} />}
       {msg && <p className={msg.ok ? 'pr-msg ok' : 'pr-msg ko'}>{msg.text}</p>}
 
       <div className="pr-actions">
@@ -369,7 +410,7 @@ function ImplementationCard({ impl, onRefresh, caps }) {
       <div className="rec-head">
         <span className={`badge ${LC_COLORS[st] || 'running'}`}>{st.replace(/_/g, ' ')}</span>
         <strong>implémentation #{impl.id}</strong>
-        <span className="mono small dim">{impl.branch}</span>
+        <BranchIdentity impl={impl} />
       </div>
       <p className="small dim">
         créée le {(impl.created_at || '').slice(0, 16).replace('T', ' ')} · recommandations : {impl.rec_ids || '—'}
