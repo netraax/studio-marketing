@@ -213,6 +213,8 @@ export default function PlanTravail({ project }) {
   const [ignoreReason, setIgnoreReason] = useState('')
   const [msg, setMsg] = useState(null)
   const [customBudget, setCustomBudget] = useState('')
+  const [refreshing, setRefreshing] = useState(false)
+  const [refreshInfo, setRefreshInfo] = useState(null)
 
   const load = () => {
     if (!project) return
@@ -220,6 +222,45 @@ export default function PlanTravail({ project }) {
     get(`/api/projects/${project}/workplan/state`).then(setWpState).catch(() => {})
   }
   useEffect(load, [project])
+  useEffect(() => {
+    if (!project) return
+    const t = setInterval(load, 10000)
+    return () => clearInterval(t)
+  }, [project])
+
+  async function refreshMarketing() {
+    if (refreshing) return
+    setRefreshing(true)
+    setRefreshInfo({ seo: 'Vérification…', ads: 'Synchronisation…', runId: null })
+    const seo = async () => {
+      try {
+        const d = await get(`/api/devin/missions?project_id=${encodeURIComponent(project)}`)
+        const active = (d.active || []).find(r => r.project_id === project && r.mission_type === 'cycle_complet')
+        if (active) {
+          setRefreshInfo(p => ({ ...p, seo: 'Cycle SEO déjà en cours', runId: active.run_id }))
+          return
+        }
+        const caps = await get('/api/devin/capabilities')
+        if (!caps.cli_found) throw new Error('CLI Devin non détecté')
+        const r = await post('/api/devin/missions', { project_id: project, mission_type: 'cycle_complet', mode: 'plan' })
+        setRefreshInfo(p => ({ ...p, seo: 'Cycle SEO lancé — résultats en attente', runId: r.run_id }))
+      } catch (e) {
+        setRefreshInfo(p => ({ ...p, seo: 'Cycle SEO non confirmé : ' + e.message }))
+      }
+    }
+    const ads = async () => {
+      try {
+        await post(`/api/projects/${project}/ads/sync`, {})
+        setRefreshInfo(p => ({ ...p, ads: 'Synchronisation Google Ads terminée' }))
+      } catch (e) {
+        setRefreshInfo(p => ({ ...p, ads: 'Google Ads non actualisé : ' + e.message }))
+      }
+    }
+    await Promise.all([seo(), ads()])
+    load()
+    refreshBanner()
+    setRefreshing(false)
+  }
   if (!plan || !wpState) return <p>chargement du plan…</p>
 
   async function onIgnore(m) { setIgnoreFor(m) }
@@ -269,19 +310,27 @@ export default function PlanTravail({ project }) {
     <div className="wp-page">
       <div className="wp-header">
         <div>
-          <h2>Mon plan de travail</h2>
+          <h2>Aujourd'hui — mon plan de travail</h2>
           <p className="wp-date-line">
             {plan.weekday} {plan.date} — thème du jour : <strong className="wp-theme">{plan.theme}</strong>
           </p>
         </div>
-        {nextMission && (
-          <button className="wp-start" onClick={startDay}>
-            ▶ Commencer ma journée
-          </button>
-        )}
+        <div className="wp-header-actions">
+          {nextMission && (
+            <button className="wp-start" onClick={startDay}>▶ Commencer ma journée</button>
+          )}
+          <button className={nextMission ? 'wp-mini-btn' : 'wp-start'} disabled={refreshing}
+            onClick={refreshMarketing}>{refreshing ? 'Actualisation…' : 'Actualiser mon plan marketing'}</button>
+        </div>
       </div>
 
       {msg && <p className="flash">{msg}</p>}
+      <p className="small dim wp-refresh-note">Le plan se recalcule à partir des recommandations et des preuves enregistrées. L'actualisation lance le cycle SEO en mode analyse et synchronise Google Ads en lecture seule ; aucune publication ni dépense.</p>
+      {refreshInfo && <div className="flash" role="status">
+        <div>{refreshInfo.seo}</div><div>{refreshInfo.ads}</div>
+        {refreshInfo.runId && <button className="link" onClick={() => navTo('pilotage', { type: 'devin_run', ids: [refreshInfo.runId] })}>Suivre Devin en direct →</button>}
+        <p className="small dim">Les nouvelles missions apparaissent lorsque les résultats sont enregistrés. Les missions en attente de mesure sont conservées.</p>
+      </div>}
 
       <div className="wp-budget-bar">
         <span className="small dim">mon temps disponible aujourd'hui :</span>
@@ -309,7 +358,7 @@ export default function PlanTravail({ project }) {
         <div className="wp-empty">
           <h3>aucune action nécessaire aujourd'hui</h3>
           <p className="dim">Le moteur n'a détecté aucune action pertinente — pas de tâches artificielles pour remplir la journée.
-          Vous pouvez attendre sereinement, ou consulter la <button className="link" onClick={() => navTo('overview')}>Vue d'ensemble</button> par curiosité.</p>
+          Vous pouvez attendre de nouvelles données, actualiser votre plan marketing ci-dessus ou consulter les <button className="link" onClick={() => navTo('overview')}>résultats</button>.</p>
         </div>
       ) : (
         <>
