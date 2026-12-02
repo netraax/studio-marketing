@@ -167,10 +167,7 @@ export default function Pilotage({ project, focus }) {
   }
 
   if (!types || !caps) return <p>chargement…</p>
-  if (!caps.cli_found) return <div>
-    <h2>Pilotage Devin</h2>
-    <p>⚠ CLI Devin non détecté — l'intégration ne peut pas démarrer honnêtement.</p>
-  </div>
+
 
   const active = (missions?.active || []).filter(r => r.project_id === project)
   const history = (missions?.history || []).filter(r => !active.some(a => a.run_id === r.run_id))
@@ -183,7 +180,8 @@ export default function Pilotage({ project, focus }) {
       <p className="note">Missions réelles exécutées par Devin via ACP (protocole vérifié).
         {types.mode_warning}</p>
 
-      {!liveRun && (
+      {!caps.cli_found && <p className="warn-text">CLI Devin non détecté : lancement indisponible. Les conversations enregistrées restent consultables.</p>}
+      {!liveRun && caps.cli_found && (
         <div className="launch-panel">
           <h3>Nouvelle mission — {project}</h3>
           <div className="form-grid">
