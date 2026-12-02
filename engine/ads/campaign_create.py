@@ -17,7 +17,7 @@ MATCH_TYPES = {"exact": "EXACT", "phrase": "PHRASE"}
 def creation_precheck(conn, config: dict, campaign_id: str) -> dict:
     head = read_draft(conn, config, campaign_id)
     if not head:
-        return {"ok": False, "reason": "brouillon introuvable", "stage": "draft"}
+        return {"ok": False, "reasons": ["brouillon introuvable"], "stage": "draft"}
     draft = head["draft"]
     reasons = []
     if head["status"] != "reviewed_local":
@@ -33,11 +33,17 @@ def creation_precheck(conn, config: dict, campaign_id: str) -> dict:
 
 
 def _mutate(service, method, customer_id, operations, validate_only):
+    # Never retry a mutation without its safety flags. A TypeError is a
+    # contract failure, not permission to perform a different operation.
+    if type(validate_only) is not bool:
+        raise ValueError("validate_only doit être un booléen explicite")
     fn = getattr(service, method)
-    try:
-        return fn(customer_id=customer_id, operations=operations, partial_failure=False, validate_only=validate_only)
-    except TypeError:
-        return fn(customer_id=customer_id, operations=operations)
+    return fn(request={
+        "customer_id": customer_id,
+        "operations": operations,
+        "partial_failure": False,
+        "validate_only": validate_only,
+    })
 
 
 def create_search_campaign(conn, config: dict, campaign_id: str, *, validate_only: bool = True) -> dict:
