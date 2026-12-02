@@ -150,3 +150,21 @@ Les changements de cette section sont sur la branche de travail, non fusionnés.
 6. Suivre le run ouvert via le bouton de suivi : conversation, traces de réflexion transmises, autorisations, erreurs, historique et détails techniques doivent rester accessibles. Vérifier également les réglages avancés (modèle, permissions, niveau de réflexion) et les liens vers Validations pour reprendre un travail interrompu.
 7. Vérifier que le plan se recalcule après la persistance des recommandations du cycle, que les missions existantes ne sont pas dupliquées et que le cycle utilise --no-fixture. Vérifier sur un historique réel que les actions déjà publiées sans recul suffisant restent en attente de mesure ; ne pas conclure à un impact sans preuve.
 8. Vérifier que la collecte Ads n'est pas présentée comme une analyse automatique de chaque campagne : les recommandations Ads peuvent encore être lancées depuis leur écran dédié. Le suivi des validations hors mission active et l'unification complète des deux vues historiques Devin restent des points à évaluer en recette.
+
+
+## Recette complémentaire — guide marketing intelligent et collecte GSC directe
+
+### Comportement attendu
+- Depuis Aujourd'hui → Résultats, le bouton Actualiser Google Search Console appelle le connecteur réel en lecture seule, sans Devin. Collecte journalière sur 90 jours et requête/page sur 28 jours ; dates retournées par Google, révisions des valeurs sans doublon, états partiels/erreurs explicites. Les séries jour/requête et jour/page historiques ne sont pas encore rafraîchies par ce bouton.
+- Les règles du plan utilisent uniquement les données GSC et Ads réelles enregistrées. Les seuils sont des heuristiques à évaluer sur Vintalyze, pas des standards universels : données GSC âgées de plus de 7 jours, baisse de clics d'au moins 30 % sur deux fenêtres complètes de 14 jours avec au moins 20 clics antérieurs, moins de 500 impressions requête/page pour suggérer une exploration, positions 4–20 avec au moins 20 impressions pour les opportunités, délai de 28 jours avant analyse d'impact, et au moins 20 clics avec dépense et zéro conversion rapportée sur une fenêtre Ads J-30 à J-7.
+- Une analyse ciblée SEO au plus à chaque génération, en complément du cycle existant, avec temporisation et historique. La mission Ads renvoie vers l'analyse réelle du module Publicité, sans conclure à une perte ou déclencher une mutation.
+- Dans le parcours guidé, le type Devin est présélectionné. Le lancement explicite lie le run à la mission, puis le suivi et la relecture humaine restent nécessaires. Un arrêt de run ne prouve pas la qualité d'un rapport. Les recommandations produites par Devin doivent toujours passer les validations existantes.
+
+### Vérifications locales à effectuer
+1. Exécuter `.venv/Scripts/python.exe -m pytest tests/unit/test_guided_marketing.py` puis la suite de tests existante ; reconstruire le frontend.
+2. Tester le bouton GSC sans credentials, avec réponse Google en erreur JSON, avec données réelles, puis une seconde collecte de même fenêtre ; vérifier les dates, l'absence de doublons et les valeurs mises à jour. Vérifier que les graphiques ne répètent pas une date.
+3. Tester les seuils sur une copie de la base de Vintalyze et vérifier que les fixtures ne déclenchent aucune analyse business. Vérifier la priorité, l'absence de missions répétées et la non-génération de tâches artificielles.
+4. Tester la navigation guidée vers Devin, la présélection exacte, le lancement unique, l'identifiant lié, l'état en cours / permission / bloqué, la reprise sous forme de nouveau run et la relecture humaine. Vérifier la production de livrables et l'enregistrement des recommandations si le skill le prévoit.
+5. Tester la découverte de mots-clés avec/sans accès Keyword Planner ; la mission doit indiquer les limites. Vérifier que les résultats d'impact ne sont pas présentés comme causaux.
+6. Contrôler que les actions publicitaires sont seulement analytiques et qu'aucune campagne n'est créée/activée.
+7. Vérifier les permissions du mode plan et du mode accept-edits local existant pour le recalcul d'opportunités. Aucun lancement réel, test Windows ou validation de résultat GSC n'a été effectué depuis cette intervention GitHub.
