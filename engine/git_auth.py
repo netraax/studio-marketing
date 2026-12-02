@@ -47,6 +47,11 @@ def run_isolated(args: list[str], input_text: str | None = None, timeout: int = 
     try:
         kw = {"stdout": out, "stderr": err, "timeout": timeout,
               "cwd": cwd, "env": env}
+        # sous Windows, empecher l'allocation d'une console au processus enfant —
+        # sinon chaque operation git fait clignoter une fenetre noire puisque
+        # le backend tourne sous pythonw (sans console propre)
+        if hasattr(subprocess, "CREATE_NO_WINDOW"):
+            kw["creationflags"] = subprocess.CREATE_NO_WINDOW
         if input_text is not None:
             kw["input"] = input_text.encode("utf-8")
         else:

@@ -46,9 +46,12 @@ def run_adapter_script(script: str, args: list[str], timeout: int = 120) -> dict
     cmd = [_python(), str(SCRIPTS / script)] + args
     for attempt in range(1, MAX_RETRIES + 1):
         try:
+            kw = {}
+            if hasattr(subprocess, "CREATE_NO_WINDOW"):
+                kw["creationflags"] = subprocess.CREATE_NO_WINDOW
             proc = subprocess.run(
                 cmd, capture_output=True, text=True, timeout=timeout,
-                encoding="utf-8", errors="replace", cwd=str(ROOT),
+                encoding="utf-8", errors="replace", cwd=str(ROOT), **kw,
             )
         except subprocess.TimeoutExpired:
             return {"ok": False, "error": f"timeout apres {timeout}s", "stdout": "", "stderr": ""}

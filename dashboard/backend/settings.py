@@ -40,9 +40,12 @@ def save_config(project_id: str, cfg: dict) -> None:
 def _git(source: Path, args: list[str], timeout: int = 20) -> dict:
     """Execute git dans le projet source. Ne leve jamais d'exception."""
     try:
+        kw = {}
+        if hasattr(subprocess, "CREATE_NO_WINDOW"):
+            kw["creationflags"] = subprocess.CREATE_NO_WINDOW
         proc = subprocess.run(
             ["git"] + args, capture_output=True, text=True, timeout=timeout,
-            cwd=str(source), encoding="utf-8", errors="replace",
+            cwd=str(source), encoding="utf-8", errors="replace", **kw,
         )
         return {"ok": proc.returncode == 0, "stdout": (proc.stdout or "").strip(),
                 "stderr": (proc.stderr or "").strip()}
