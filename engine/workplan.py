@@ -718,6 +718,10 @@ def reconcile(conn: sqlite3.Connection, project_id: str) -> None:
                 r = conn.execute("SELECT status FROM implementations WHERE id=?", (impl_id,)).fetchone()
                 if r and r[0] in ("bloquee", "correction_echouee"):
                     blocked = True
+                if r and r[0] == "correction_en_cours" and _has_table(conn, "implementation_revisions"):
+                    revision_run = conn.execute("SELECT d.status FROM implementation_revisions v JOIN devin_runs d ON d.run_id=v.run_id WHERE v.implementation_id=? ORDER BY v.id DESC LIMIT 1", (impl_id,)).fetchone()
+                    if revision_run and revision_run[0] in BLOCKED_RUN_STATES:
+                        blocked = True
             rid = links.get("run_id")
             if rid:
                 r = conn.execute("SELECT status FROM devin_runs WHERE run_id=?", (rid,)).fetchone()

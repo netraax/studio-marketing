@@ -30,6 +30,11 @@ def ensure_revision_table(conn: sqlite3.Connection) -> None:
         created_at TEXT NOT NULL,
         completed_at TEXT,
         note TEXT)""")
+    columns = {r[1] for r in conn.execute("PRAGMA table_info(implementation_revisions)")}
+    if "extra_prompt" not in columns:
+        conn.execute("ALTER TABLE implementation_revisions ADD COLUMN extra_prompt TEXT")
+    if "resume_initial" not in columns:
+        conn.execute("ALTER TABLE implementation_revisions ADD COLUMN resume_initial INTEGER NOT NULL DEFAULT 0")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_revisions_impl ON implementation_revisions(implementation_id)")
     conn.commit()
 
@@ -130,8 +135,8 @@ def start_correction(conn: sqlite3.Connection, manager, impl_id: int,
 
     now = datetime.now(timezone.utc).isoformat()
     cur = conn.execute(
-        "INSERT INTO implementation_revisions (implementation_id, feedback, run_id, status, created_at) VALUES (?,?,?,?,?)",
-        (impl_id, feedback, run.run_id, "en_cours", now))
+        "INSERT INTO implementation_revisions (implementation_id, feedback, run_id, status, created_at, extra_prompt, resume_initial) VALUES (?,?,?,?,?,?,?)",
+        (impl_id, feedback, run.run_id, "en_cours", now, extra_prompt, int(resume_initial)))
     rev_id = cur.lastrowid
     # l'implementation repasse en correction — toute approbation de diff precedente est invalidee
     conn.execute("UPDATE implementations SET status='correction_en_cours' WHERE id=?", (impl_id,))
@@ -147,10 +152,8 @@ def resume_implementation(conn, manager, impl_id: int, model=None, thought=None)
     impl = implementation_detail(conn, impl_id)
     if not impl or impl["status"] not in ("bloquee", "correction_echouee"):
         return {"ok": False, "error": "aucune mise en oeuvre interrompue ou echouee a reprendre"}
-    if impl.get("pr_number") and impl.get("status") == "production_confirmee":
-        return {"ok": False, "error": "implementation deja publiee"}
     ensure_revision_table(conn)
-    rev = conn.execute("SELECT feedback, run_id FROM implementation_revisions WHERE implementation_id=? ORDER BY id DESC LIMIT 1", (impl_id,)).fetchone()
+    rev = conn.execute("SELECT feedback, run_id, extra_prompt, resume_initial FROM implementation_revisions WHERE implementation_id=? ORDER BY id DESC LIMIT 1", (impl_id,)).fetchone()
     is_revision = impl["status"] == "correction_echouee"
     previous = rev["run_id"] if is_revision and rev else impl.get("run_id")
     row = conn.execute("SELECT status, mode FROM devin_runs WHERE run_id=?", (previous,)).fetchone()
@@ -159,9 +162,11 @@ def resume_implementation(conn, manager, impl_id: int, model=None, thought=None)
     if is_revision and not rev:
         return {"ok": False, "error": "consigne de correction introuvable"}
     feedback = rev["feedback"] if is_revision else "Reprendre la mise en oeuvre initiale interrompue, sans recommencer."
-    return start_correction(conn, manager, impl_id, feedback,
-        "Reprise apres interruption : inspecte le diff et les fichiers existants avant de poursuivre. Ne reinitialise rien. Verifie puis termine seulement le travail restant.",
-        model, thought, resume_initial=not is_revision)
+    original_extra = (rev["extra_prompt"] or "") if is_revision else ""
+    resume_note = "Reprise apres interruption : inspecte le diff et les fichiers existants avant de poursuivre. Ne reinitialise rien. Verifie puis termine seulement le travail restant."
+    extra = original_extra if resume_note in original_extra else (original_extra + "\n" + resume_note).strip()
+    return start_correction(conn, manager, impl_id, feedback, extra,
+        model, thought, resume_initial=not is_revision or bool(rev["resume_initial"]))
 
 
 
@@ -351,18 +356,17 @@ def git_operation(conn: sqlite3.Connection, impl_id: int, operation: str,
                   message: str | None = None) -> dict:
     """Operations Git DETERMINISTES — executees uniquement sur autorisation explicite
     de l'utilisateur via l'interface. Jamais dans la copie personnelle."""
-    impl = conn.execute("SELECT * FROM implementations WHERE id=?", (impl_id,)).fetchone()
+    impl = implementation_detail(conn, impl_id)
     if not impl:
         return {"ok": False, "error": "implementation inconnue"}
-    impl = dict(impl)
     wt = impl.get("worktree_path")
     if not wt:
         return {"ok": False, "error": "pas de worktree"}
     now = datetime.now(timezone.utc).isoformat()
 
     # blocage : aucune operation git tant qu'une mission ou correction est en cours
-    if impl["status"] in ("correction_en_cours", "en_cours"):
-        return {"ok": False, "error": "une mission Devin est en cours sur ce worktree — operations git impossibles pendant ce temps"}
+    if impl["status"] in ("correction_en_cours", "en_cours", "bloquee", "correction_echouee"):
+        return {"ok": False, "error": "mission en cours ou interrompue — terminer et relire avant toute operation git"}
 
     if operation == "commit":
         st = worktree_status(wt)

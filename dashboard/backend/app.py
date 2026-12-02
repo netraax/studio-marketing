@@ -1635,6 +1635,9 @@ def merge_pull_request(impl_id: int, inp: MergeInput):
         raise HTTPException(400, "confirmation explicite requise (confirm=true)")
     conn = db()
     impl = _impl_row(conn, impl_id)
+    if impl["status"] != "push_effectue":
+        conn.close()
+        raise HTTPException(409, "terminer la mission, relire, commiter et pousser avant de fusionner")
     number = impl["pr_number"]
     if not number:
         conn.close()
