@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { get, post } from '../api'
+import { navTo } from '../App'
 
 const ENGINE_STEP_LABELS = {
   init: 'initialisation', gsc_collect: 'collecte GSC', audit: 'audit technique',
@@ -20,12 +21,11 @@ function DevinRunCard({ run, onOpen }) {
     <tr className="run-row" onClick={() => onOpen(run)}>
       <td>
         <strong>{run.label}</strong>
-        {run.implementation && <span className="badge running impl-badge">impl #{run.implementation.id}</span>}
-        <div className="small dim mono">{run.run_id.slice(0, 12)} · {run.mode}</div>
+        <div className="small dim">{run.implementation ? 'Travail associé disponible' : ''}</div>
       </td>
       <td>{run.started_at?.slice(0, 16).replace('T', ' ')}</td>
       <td>{dur}</td>
-      <td className="small">{run.tokens_input ? `${(run.tokens_input / 1000).toFixed(0)}k in / ${(run.tokens_output / 1000).toFixed(0)}k out` : '—'}</td>
+      <td><button className="link" onClick={e => { e.stopPropagation(); onOpen(run) }}>Détails</button></td>
       <td><span className={`badge ${run.status}`}>{statusLabel(run.status)}</span></td>
     </tr>
   )
@@ -40,7 +40,13 @@ export default function Missions({ project }) {
   useEffect(() => {
     if (!project) return
     get(`/api/projects/${project}/missions`).then(setEngine).catch(() => setEngine(null))
-    get(`/api/projects/${project}/devin-runs`).then(d => setRuns(d.runs || [])).catch(() => {})
+    let stopped = false
+    const refresh = () => get(`/api/projects/${project}/devin-runs`).then(d => { if (!stopped) setRuns(d.runs || []) }).catch(() => {})
+    setRuns([])
+    setRunDetail(null)
+    refresh()
+    const timer = setInterval(refresh, 5000)
+    return () => { stopped = true; clearInterval(timer) }
   }, [project])
   if (!engine) return <p>chargement…</p>
 
@@ -51,21 +57,39 @@ export default function Missions({ project }) {
 
   return (
     <div className="missions-page">
-      <h2>Missions</h2>
+      <h2>Devin — suivi des missions</h2>
+      <div className="actions">
+        <button className="ok" onClick={() => navTo('validations')}>Travaux à valider / reprendre</button>
+        <button className="link" onClick={() => navTo('pilotage')}>Lancer une mission</button>
+      </div>
       <p className="note">Missions Devin (agent IA) et cycles moteur (scripts déterministes). Les statuts reflètent l'état réel — une étape bloquée n'est jamais masquée.</p>
 
       <h3>Missions Devin</h3>
-      {runs.length === 0 ? <p className="dim small">aucune mission Devin enregistrée</p> : (
-        <table>
-          <thead><tr><th>Mission</th><th>Début</th><th>Durée</th><th>Tokens</th><th>Statut</th></tr></thead>
-          <tbody>{runs.map(r => <DevinRunCard key={r.run_id} run={r} onOpen={openRun} />)}</tbody>
-        </table>
-      )}
+      {[
+        ['En cours', ['starting', 'running', 'queued']],
+        ['Votre intervention est attendue', ['awaiting_permission']],
+        ['Interrompues / à vérifier', ['interrupted', 'failed', 'error', 'cancelled', 'blocked', 'partial']],
+        ['Terminées', ['completed', 'done']],
+      ].concat([['Autres états', runs.filter(r => !['starting','running','queued','awaiting_permission','interrupted','failed','error','cancelled','blocked','partial','completed','done'].includes(r.status)).map(r => r.status)]])
+        .map(([title, states]) => {
+          const entries = runs.filter(r => states.includes(r.status))
+          return <section key={title}>
+            <h3>{title} ({entries.length})</h3>
+            {entries.length ? <table>
+              <thead><tr><th>Mission</th><th>Début</th><th>Durée</th><th></th><th>Statut</th></tr></thead>
+              <tbody>{entries.map(r => <DevinRunCard key={r.run_id} run={r} onOpen={openRun} />)}</tbody>
+            </table> : <p className="small dim">Aucune mission.</p>}
+          </section>
+        })}
 
       {runDetail && (
         <div className="drawer">
           <h3>{runDetail.label || runDetail.mission_type} — détail</h3>
-          <p className="small dim mono">{runDetail.run_id} · session {runDetail.session_id || '—'}</p>
+          <button className="ok" onClick={() => navTo('pilotage', { type: 'devin_run', ids: [runDetail.run_id] })}>Conversation et suivi détaillé →</button>
+          <details><summary className="small dim">Informations techniques</summary>
+            <p className="small dim mono">{runDetail.run_id} · session {runDetail.session_id || '—'}</p>
+            <p className="small dim">Tokens : {runDetail.usage?.totalTokens ?? runDetail.usage?.total_tokens ?? '—'}</p>
+          </details>
           {runDetail.error && <p className="warn-text small">erreur : {runDetail.error}</p>}
           {runDetail.status === "interrupted" && <p className="warn-text">Mission interrompue par un redémarrage. Le journal montre les dernières traces enregistrées, pas une garantie de réussite. Pour une mise en œuvre liée, ouvrez Validations et cliquez sur Reprendre la mission.</p>}
           <h4 className="drawer-sub">journal des événements</h4>
@@ -85,7 +109,7 @@ export default function Missions({ project }) {
                 await post(`/api/devin/missions/${runDetail.run_id}/cancel`, {})
                 openRun(runDetail)
               }}>annuler la mission</button>
-              <a className="button-link" href="/pilotage" onClick={e => { e.preventDefault(); window.dispatchEvent(new CustomEvent('nav', { detail: 'pilotage' })) }}>suivre dans Pilotage →</a>
+              <a className="button-link" href="/pilotage" onClick={e => { e.preventDefault(); navTo('pilotage', { type: 'devin_run', ids: [runDetail.run_id] }) }}>suivre dans Pilotage →</a>
             </div>
           )}
           <button onClick={() => setRunDetail(null)}>fermer</button>
