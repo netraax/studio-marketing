@@ -50,6 +50,13 @@ def _fetch(url: str, timeout: int = 15) -> tuple[int, str]:
 def _target_path(rec: dict, base_url: str) -> str | None:
     """Only explicit same-origin target; no guessed homepage."""
     raw = rec.get("page_url")
+    if not isinstance(raw, str) or not raw.strip():
+        # replie deterministe : le detail des recommandations porte souvent un
+        # marqueur explicite "Page : <url>" — ce n'est pas une deduction, c'est
+        # la cible declaree par la recommandation elle-meme
+        m = re.search(r"page\s*:\s*(https?://\S+|/\S*)", (rec.get("detail") or ""), re.I)
+        if m:
+            raw = m.group(1).rstrip(".,;")
     if not isinstance(raw, str) or raw.startswith("//"):
         return None
     if not raw.startswith("/") and not raw.startswith("https://"):

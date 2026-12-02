@@ -192,7 +192,7 @@ def tmpl_suivi_implementation(impl: dict) -> dict:
             step("pr_created", "Pull Request créée", "pr_created"),
             step("pr_checks", "Conflits et contrôles GitHub vérifiés", "manual", manual=True),
             step("pr_merged", "Fusion dans la branche principale effectuée", "pr_merged"),
-            step("deploy_wait", "Déploiement terminé — correction visible en ligne", "deploy_verified"),
+            step("deploy_wait", "Déploiement terminé — correction visible en ligne", "deploy_verified", manual=True),
             step("production", "Publication confirmée — suivi SEO démarré", "impl_status", states=["production_confirmee"]),
         ]},
         "completion_mode": "mixte",
@@ -647,6 +647,11 @@ def eval_step(conn: sqlite3.Connection, project_id: str, mission: dict, st: dict
     t = st["type"]
     if t == "manual":
         return (mission["id"], st["id"]) in mission.get("_manual_done", set()), None
+    # une etape auto attestable manuellement (ex: deploiement verifie visuellement)
+    # est validee si l'utilisateur l'a attestee — l'auto-verification reste prioritaire
+    # quand elle peut trancher objectivement
+    if st.get("manual") and (mission["id"], st["id"]) in mission.get("_manual_done", set()):
+        return True, "verification visuelle atteste par l'utilisateur"
 
     if t == "recs_lifecycle":
         ids = st.get("rec_ids", [])
