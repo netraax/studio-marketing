@@ -203,7 +203,8 @@ def record_remote_creation(conn, project_id, campaign_id, resource_name):
             raise RuntimeError("Réservation de création absente; rapprochement manuel requis")
 
 
-def create_search_campaign(conn, config: dict, campaign_id: str, *, validate_only: bool = True) -> dict:
+def create_search_campaign(conn, config: dict, campaign_id: str, *, validate_only: bool = True,
+                           expected_version: int | None = None, expected_digest: str | None = None) -> dict:
     """Crée une campagne PAUSED. Avec validate_only=True, aucune ressource n'est créée."""
     if type(validate_only) is not bool:
         raise ValueError("validate_only doit être un booléen explicite")
@@ -214,6 +215,13 @@ def create_search_campaign(conn, config: dict, campaign_id: str, *, validate_onl
                               validate_only=validate_only, error="; ".join(check["reasons"]))
         return {"status": "blocked", "reasons": check["reasons"], "operation_id": op_id}
     head = check["campaign"]
+    if ((expected_version is not None and head.get("version") != expected_version)
+            or (expected_digest is not None and head["digest"] != expected_digest)):
+        reason = "Le brouillon a changé depuis la confirmation; relisez la version actuelle."
+        op_id = log_operation(conn, config["project_id"], local_campaign_id=campaign_id,
+                              operation="create_search_campaign", status="blocked",
+                              validate_only=validate_only, error=reason)
+        return {"status": "blocked", "reasons": [reason], "operation_id": op_id}
     draft = head["draft"]
     reserved = False
     try:
