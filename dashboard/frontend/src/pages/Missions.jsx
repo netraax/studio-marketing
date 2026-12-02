@@ -51,7 +51,7 @@ export default function Missions({ project }) {
   if (!engine) return <p>chargement…</p>
 
   async function openRun(run) {
-    const d = await get(`/api/devin/missions/${run.run_id}`).catch(() => null)
+    const d = await get(`/api/devin/missions/${run.run_id}?project_id=${encodeURIComponent(project)}`).catch(() => null)
     setRunDetail(d)
   }
 
@@ -106,7 +106,7 @@ export default function Missions({ project }) {
           {['running', 'awaiting_permission'].includes(runDetail.status) && (
             <div className="actions">
               <button className="ko" onClick={async () => {
-                await post(`/api/devin/missions/${runDetail.run_id}/cancel`, {})
+                await post(`/api/devin/missions/${runDetail.run_id}/cancel?project_id=${encodeURIComponent(project)}`, {})
                 openRun(runDetail)
               }}>annuler la mission</button>
               <a className="button-link" href="/pilotage" onClick={e => { e.preventDefault(); navTo('pilotage', { type: 'devin_run', ids: [runDetail.run_id] }) }}>suivre dans Pilotage →</a>

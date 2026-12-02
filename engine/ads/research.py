@@ -132,7 +132,12 @@ def refresh_keyword_research(conn: sqlite3.Connection, config: dict, *, seeds: l
     settings = config.get("keyword_discovery") or {}
     language_id, location_id = _market_ids(settings.get("language_id", ""), settings.get("location_id", ""))
     chosen = seeds if seeds is not None else settings.get("seeds")
-    result = keyword_planner.generate_keyword_ideas(chosen, language_id, location_id, limit=limit)
+    from engine.ads.google_api import resolve_customer_id
+    try:
+        account = resolve_customer_id(config)
+    except (RuntimeError, ValueError) as exc:
+        return {"status": "blocked", "reason": str(exc), "created": 0, "updated": 0, "observations": 0, "keywords": 0}
+    result = keyword_planner.generate_keyword_ideas(chosen, language_id, location_id, limit=limit, customer_id=account)
     if result.get("status") != "completed":
         return {"status": result.get("status", "error"), "reason": result.get("reason"), "created": 0,
                 "updated": 0, "observations": 0, "keywords": 0}

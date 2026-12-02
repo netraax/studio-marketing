@@ -92,7 +92,7 @@ def list_accessible_customers() -> list[str]:
 
 def configured_customer_id(project_config: dict | None = None) -> str:
     settings = (project_config or {}).get("google_ads") or {}
-    configured = settings.get("customer_id") or os.environ.get("MARKETING_STUDIO_ADS_CUSTOMER_ID")
+    configured = settings.get("customer_id")
     return normalize_customer_id(configured) if configured else ""
 
 
@@ -100,12 +100,7 @@ def resolve_customer_id(project_config: dict | None = None) -> str:
     configured = configured_customer_id(project_config)
     if configured:
         return configured
-    customers = list_accessible_customers()
-    if len(customers) == 1:
-        return customers[0]
-    if not customers:
-        raise RuntimeError("le service account n'a accès à aucun compte Google Ads")
-    raise RuntimeError("plusieurs comptes Google Ads accessibles: configurer google_ads.customer_id dans le projet")
+    raise GoogleAdsConfigurationError("Compte Google Ads non configure explicitement pour ce projet")
 
 
 def public_error(exc: Exception) -> str:
@@ -133,7 +128,7 @@ def test_connection(project_config: dict | None = None) -> dict:
         }
         try:
             result["selected_customer_id"] = resolve_customer_id(project_config)
-            result["selection"] = "configured_or_single_account"
+            result["selection"] = "explicit_project_account"
         except (RuntimeError, ValueError) as exc:
             result["selection"] = "manual_configuration_required"
             result["selection_reason"] = str(exc)

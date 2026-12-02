@@ -235,7 +235,7 @@ export default function PlanTravail({ project }) {
     let timer
     async function check() {
       try {
-        const d = await get(`/api/devin/missions/${runId}`)
+        const d = await get(`/api/devin/missions/${runId}?project_id=${encodeURIComponent(project)}`)
         if (stopped) return
         const labels = { starting: 'Cycle SEO en démarrage', running: 'Devin analyse le SEO', awaiting_permission: 'Devin attend votre autorisation', completed: 'Cycle SEO terminé — actualisation du plan demandée', failed: 'Cycle SEO échoué', cancelled: 'Cycle SEO annulé', interrupted: 'Cycle SEO interrompu' }
         const status = labels[d.status] || ('État du cycle : ' + d.status)

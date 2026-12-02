@@ -2194,13 +2194,15 @@ def list_devin_runs(project_id: str):
 
 
 @app.get("/api/devin/missions/{run_id}")
-def get_devin_mission(run_id: str, events_since: int = 0):
+def get_devin_mission(run_id: str, project_id: str, events_since: int = 0):
     run = manager.get(run_id)
     if run:
+        if run.project_id != project_id:
+            raise HTTPException(404, "mission inconnue pour ce projet")
         return run.to_dict(events_since=events_since)
     conn = db()
     conn.row_factory = sqlite3.Row
-    row = conn.execute("SELECT * FROM devin_runs WHERE run_id=?", (run_id,)).fetchone()
+    row = conn.execute("SELECT * FROM devin_runs WHERE run_id=? AND project_id=?", (run_id, project_id)).fetchone()
     conn.close()
     if not row:
         raise HTTPException(404, "mission inconnue")
@@ -2214,8 +2216,9 @@ def get_devin_mission(run_id: str, events_since: int = 0):
 
 
 @app.post("/api/devin/missions/{run_id}/cancel")
-def cancel_mission(run_id: str):
-    if manager.cancel(run_id):
+def cancel_mission(run_id: str, project_id: str):
+    run = manager.get(run_id)
+    if run and run.project_id == project_id and manager.cancel(run_id):
         return {"ok": True, "note": "annulation demandee — stopReason cancelled attendu"}
     raise HTTPException(404, "mission introuvable ou deja terminee")
 
@@ -2225,8 +2228,9 @@ class PermissionAnswer(BaseModel):
 
 
 @app.post("/api/devin/missions/{run_id}/permission")
-def answer_permission(run_id: str, inp: PermissionAnswer):
-    if manager.answer_permission(run_id, inp.option_id):
+def answer_permission(run_id: str, inp: PermissionAnswer, project_id: str):
+    run = manager.get(run_id)
+    if run and run.project_id == project_id and manager.answer_permission(run_id, inp.option_id):
         return {"ok": True}
     raise HTTPException(404, "aucune permission en attente pour cette mission")
 

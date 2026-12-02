@@ -21,16 +21,17 @@ def test_resolve_customer_id_prefers_project_configuration(monkeypatch):
     assert google_api.resolve_customer_id({"google_ads": {"customer_id": "2222222222"}}) == "2222222222"
 
 
-def test_resolve_customer_id_auto_selects_single_account(monkeypatch):
+def test_resolve_customer_id_does_not_auto_select_single_account(monkeypatch):
     monkeypatch.delenv("MARKETING_STUDIO_ADS_CUSTOMER_ID", raising=False)
     monkeypatch.setattr(google_api, "list_accessible_customers", lambda: ["1234567890"])
-    assert google_api.resolve_customer_id() == "1234567890"
+    with pytest.raises(RuntimeError, match="non configure"):
+        google_api.resolve_customer_id()
 
 
 def test_resolve_customer_id_requires_choice_when_multiple_accounts(monkeypatch):
     monkeypatch.delenv("MARKETING_STUDIO_ADS_CUSTOMER_ID", raising=False)
     monkeypatch.setattr(google_api, "list_accessible_customers", lambda: ["1234567890", "2234567890"])
-    with pytest.raises(RuntimeError, match="plusieurs comptes"):
+    with pytest.raises(RuntimeError, match="non configure"):
         google_api.resolve_customer_id()
 
 
@@ -88,3 +89,9 @@ def test_overview_is_blocked_without_local_configuration(monkeypatch):
     monkeypatch.setattr(google_api, "authentication_status", lambda: {"available": False, "reason": "configuration absente"})
     result = google_api.overview()
     assert result == {"status": "blocked", "reason": "configuration absente", "authentication": {"available": False, "reason": "configuration absente"}}
+
+
+def test_global_env_never_selects_account_for_unconfigured_project(monkeypatch):
+    monkeypatch.setenv("MARKETING_STUDIO_ADS_CUSTOMER_ID", "1234567890")
+    with pytest.raises(RuntimeError, match="non configure"):
+        google_api.resolve_customer_id({"project_id": "third"})

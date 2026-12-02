@@ -183,6 +183,10 @@ class MissionManager:
 
     def start(self, project_id: str, mission_type: str, mode: str | None,
               model: str | None, thought: str | None, custom_prompt: str | None) -> DevinMissionRun:
+        from dashboard.backend.settings import load_config
+        cfg = load_config(project_id)
+        if not cfg or cfg.get("project_id") != project_id:
+            raise ValueError("projet inconnu")
         spec = MISSION_TYPES.get(mission_type)
         if not spec:
             raise ValueError(f"type de mission inconnu: {mission_type}")
@@ -192,7 +196,14 @@ class MissionManager:
             prompt_text = custom_prompt.strip()
         else:
             prompt_text = spec["prompt"].replace("{project}", project_id)
+        # Explicit project context also applies to custom missions. This is guidance, not OS isolation.
+        scope = {"project_id": project_id, "site_url": cfg.get("site_url"),
+                 "gsc_property": cfg.get("gsc_property"), "source": {k: (cfg.get("source") or {}).get(k) for k in ("github_repo", "main_branch", "frontend_dir")}}
+        prompt_text = ("CONTEXTE PROJET IMPERATIF : " + json.dumps(scope, ensure_ascii=False) + "\n"
+                       + "Ne lis ni ne modifie les donnees des autres projets. Utilise uniquement les ressources de ce projet. Aucun acces aux secrets Ads, aucune mutation publicitaire, aucun push ni fusion.\n\n" + prompt_text)
         chosen_mode = mode or spec["default_mode"]
+        if chosen_mode not in ("plan", "ask", "accept-edits", "smart"):
+            raise ValueError("mode Devin non autorise")
         run = DevinMissionRun(
             run_id=uuid.uuid4().hex[:12], project_id=project_id, mission_type=mission_type,
             prompt_text=prompt_text, mode=chosen_mode, model=model, thought=thought)

@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { get, post } from '../api'
 
-function MissionLive({ runId, onClose }) {
+function MissionLive({ project, runId, onClose }) {
   const [data, setData] = useState(null)
   const cursor = useRef(0)
   const feedRef = useRef(null)
@@ -11,7 +11,7 @@ function MissionLive({ runId, onClose }) {
     async function poll() {
       while (!stop) {
         try {
-          const d = await get(`/api/devin/missions/${runId}?events_since=${cursor.current}`)
+          const d = await get(`/api/devin/missions/${runId}?project_id=${encodeURIComponent(project)}&events_since=${cursor.current}`)
           cursor.current = d.event_count
           setData(prev => {
             if (!prev) return d
@@ -59,7 +59,7 @@ function MissionLive({ runId, onClose }) {
     : 0
 
   async function answerPermission(optionId) {
-    await post(`/api/devin/missions/${runId}/permission`, { option_id: optionId })
+    await post(`/api/devin/missions/${runId}/permission?project_id=${encodeURIComponent(project)}`, { option_id: optionId })
   }
 
   return (
@@ -70,7 +70,7 @@ function MissionLive({ runId, onClose }) {
         <span className="dim">{duration}s · mode {data.mode}</span>
         {toolCount > 0 && <span className="dim small">· {toolCount} commandes exécutées</span>}
         {['running', 'starting'].includes(data.status) &&
-          <button className="ko" onClick={() => post(`/api/devin/missions/${runId}/cancel`, {})}>annuler</button>}
+          <button className="ko" onClick={() => post(`/api/devin/missions/${runId}/cancel?project_id=${encodeURIComponent(project)}`, {})}>annuler</button>}
         <button className="link" onClick={onClose}>fermer</button>
       </div>
 
@@ -231,7 +231,7 @@ export default function Pilotage({ project, focus }) {
         </div>
       )}
 
-      {liveRun && <MissionLive key={liveRun} runId={liveRun} onClose={() => { setLiveRun(null); loadMissions(); window.dispatchEvent(new CustomEvent('workplan-changed')) }} />}
+      {liveRun && <MissionLive key={liveRun} project={project} runId={liveRun} onClose={() => { setLiveRun(null); loadMissions(); window.dispatchEvent(new CustomEvent('workplan-changed')) }} />}
 
       {active.filter(a => a.run_id !== liveRun).length > 0 && <>
         <h3>Missions actives</h3>

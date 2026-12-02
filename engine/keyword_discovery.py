@@ -44,6 +44,13 @@ def discovery_status(config: dict) -> dict:
     for key in ("language_id", "location_id"):
         if not re.fullmatch(r"[0-9]{1,10}", str(settings.get(key, ""))):
             return {"available": False, "reason": f"configurer {key} pour le marché ciblé"}
+    from engine.ads.google_api import configured_customer_id, normalize_customer_id
+    try:
+        account = normalize_customer_id(settings.get("customer_id")) or configured_customer_id(config)
+    except ValueError:
+        return {"available": False, "reason": "compte Keyword Planner invalide"}
+    if not account:
+        return {"available": False, "reason": "compte Keyword Planner explicite requis"}
     return keyword_planner.configuration_status()
 
 
@@ -133,8 +140,12 @@ def run_discovery(project_id: str) -> dict:
     if not status["available"]:
         return {"status": "blocked", "reason": status["reason"], "created": 0}
     s = config["keyword_discovery"]
+    from engine.ads.google_api import configured_customer_id, normalize_customer_id
+    account = normalize_customer_id(s.get("customer_id")) or configured_customer_id(config)
+    if not account:
+        return {"status": "blocked", "reason": "compte Keyword Planner explicite requis", "created": 0}
     result = keyword_planner.generate_keyword_ideas(
-        s["seeds"], str(s["language_id"]), str(s["location_id"]))
+        s["seeds"], str(s["language_id"]), str(s["location_id"]), customer_id=account)
     if result["status"] != "completed":
         return {"status": result["status"], "reason": result["reason"], "created": 0}
     conn = get_connection()
