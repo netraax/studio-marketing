@@ -106,7 +106,8 @@ def pr_status(repo: str, number: int) -> dict:
             if sig not in known:
                 out["checks"].append({"name": app_name, "status": cs.get("status"),
                                       "conclusion": cs.get("conclusion"), "details_url": None,
-                                      "updated_at": cs.get("updated_at")})
+                                      "updated_at": cs.get("updated_at"),
+                                      "runs_count": cs.get("latest_check_runs_count")})
                 known.add(sig)
 
     # synthese des controles : success | pending | failure | none
@@ -127,7 +128,12 @@ def pr_status(repo: str, number: int) -> dict:
             age = (now - _dt.fromisoformat(ts.replace("Z", "+00:00"))).total_seconds()
         except ValueError:
             return True
-        return age > 900
+        if age > 900:
+            return True
+        # preuve deterministe de dormance : une integration active cree son check-run
+        # en quelques secondes. Zero run apres 3 minutes en file = l'app ne traitera
+        # jamais ce check (integrations installees mais inactives sur le repo)
+        return c.get("runs_count") == 0 and age > 180
 
     for c in out["checks"]:
         if _dormant(c):
