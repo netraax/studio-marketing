@@ -91,7 +91,7 @@ def pr_status(repo: str, number: int) -> dict:
     if st2 == 200 and isinstance(checks, dict):
         runs = checks.get("check_runs", [])
         out["checks"] = [{"name": c["name"], "status": c["status"], "conclusion": c.get("conclusion"),
-                          "details_url": c.get("details_url")} for c in runs[:10]]
+                          "details_url": c.get("details_url"), "updated_at": c.get("updated_at")} for c in runs[:10]]
     else:
         out["checks"] = []
 
@@ -105,13 +105,34 @@ def pr_status(repo: str, number: int) -> dict:
             sig = (app_name, cs.get("status"))
             if sig not in known:
                 out["checks"].append({"name": app_name, "status": cs.get("status"),
-                                      "conclusion": cs.get("conclusion"), "details_url": None})
+                                      "conclusion": cs.get("conclusion"), "details_url": None,
+                                      "updated_at": cs.get("updated_at")})
                 known.add(sig)
 
     # synthese des controles : success | pending | failure | none
     # les integrations en file "queued" qui ne demarrent jamais (Netlify/Cursor dormants
-    # observes sur ce repo) ne doivent pas bloquer — seuls les controles actifs ou termines comptent
-    active = out["checks"]
+    # observes sur certains repos) ne doivent pas bloquer : un check sans activite depuis
+    # plus de 15 minutes est considere dormant et exclu de la synthese — il reste visible
+    # dans la liste pour transparence
+    from datetime import datetime as _dt, timezone as _tz
+    now = _dt.now(_tz.utc)
+
+    def _dormant(c):
+        if c.get("status") not in ("queued", "waiting"):
+            return False
+        ts = c.get("updated_at")
+        if not ts:
+            return True
+        try:
+            age = (now - _dt.fromisoformat(ts.replace("Z", "+00:00"))).total_seconds()
+        except ValueError:
+            return True
+        return age > 900
+
+    for c in out["checks"]:
+        if _dormant(c):
+            c["dormant"] = True
+    active = [c for c in out["checks"] if not c.get("dormant")]
     conclusions = [c.get("conclusion") for c in active]
     statuses = [c.get("status") for c in active]
     if st2 != 200 or st2b != 200:

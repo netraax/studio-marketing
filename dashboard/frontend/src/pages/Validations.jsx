@@ -224,8 +224,8 @@ function PrPanel({ impl, onRefresh }) {
           {!merged && pr.checks && pr.checks.length > 0 && (
             <div className="pr-checks">
               {pr.checks.map((c, i) => (
-                <span key={i} className={`wp-tag ${c.conclusion === 'success' ? 'manual' : c.conclusion === 'failure' ? 'error-tag' : 'auto'}`}>
-                  {c.name} : {c.conclusion || c.status}
+                <span key={i} className={`wp-tag ${c.dormant ? 'dormant-tag' : c.conclusion === 'success' ? 'manual' : c.conclusion === 'failure' ? 'error-tag' : 'auto'}`} title={c.dormant ? 'intégration inactive — exclue du blocage de fusion' : ''}>
+                  {c.name} : {c.dormant ? 'inactif — ignoré' : (c.conclusion || c.status)}
                 </span>
               ))}
               {pr.checks_state === 'failure' && <span className="wp-tag error-tag">⛔ la fusion sera bloquée — un contrôle a échoué</span>}
