@@ -122,9 +122,7 @@ function MergeAnimation({ impl }) {
         <circle cx="420" cy="40" r="9" className="merge-node" />
       </svg>
       <div className="merge-labels">
-        <span className="bi-chip bi-branch">{seo}</span>
-        <span className="merge-done-text">fusionnée dans</span>
-        <span className="bi-chip bi-base">{base}</span>
+        <span className="merge-done-text">✓ {seo} fusionnée dans {base}</span>
       </div>
     </div>
   )
@@ -175,7 +173,6 @@ function PrPanel({ impl, onRefresh }) {
   const merged = pr && pr.merged
   return (
     <div className="pr-panel">
-      <BranchIdentity impl={impl} />
       {merged && <MergeAnimation impl={impl} />}
       {msg && <p className={msg.ok ? 'pr-msg ok' : 'pr-msg ko'}>{msg.text}</p>}
 
@@ -185,7 +182,7 @@ function PrPanel({ impl, onRefresh }) {
             {busy === 'create' ? 'création…' : 'créer la pull request'}
           </button>
         )}
-        {(impl.pr_number || (pr && pr.exists)) && (
+        {!merged && (impl.pr_number || (pr && pr.exists)) && (
           <button className="wp-mini-btn" disabled={busy} onClick={refreshStatus}>
             {busy === 'status' ? 'vérification…' : 'actualiser le statut PR'}
           </button>
@@ -205,7 +202,7 @@ function PrPanel({ impl, onRefresh }) {
             {pr.mergeable === true && !merged && <span className="badge completed">aucun conflit</span>}
             <a href={pr.url} target="_blank" rel="noreferrer" className="link small">voir sur GitHub</a>
           </div>
-          {pr.checks && pr.checks.length > 0 && (
+          {!merged && pr.checks && pr.checks.length > 0 && (
             <div className="pr-checks">
               {pr.checks.map((c, i) => (
                 <span key={i} className={`wp-tag ${c.conclusion === 'success' ? 'manual' : c.conclusion === 'failure' ? 'error-tag' : 'auto'}`}>
@@ -216,7 +213,7 @@ function PrPanel({ impl, onRefresh }) {
               {pr.checks_state === 'pending' && <span className="wp-tag auto">⏳ build en cours — la fusion sera bloquée jusqu'à la fin</span>}
             </div>
           )}
-          {pr.preview_url && (
+          {!merged && pr.preview_url && (
             <div className="pr-preview">
               <span className="small">preview du build : </span>
               <a href={pr.preview_url} target="_blank" rel="noreferrer" className="link small">{pr.preview_url}</a>
