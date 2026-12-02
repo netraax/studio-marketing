@@ -253,16 +253,25 @@ export default function Overview({ project }) {
     } else {
       chartSeries = enriched
     }
-    if (studioStart && chartSeries.length) {
-      const last = chartSeries[chartSeries.length - 1].date
-      if (studioStart > last) {
-        let d = last
-        const padded = [...chartSeries]
-        while (d < studioStart) {
-          d = addDays(d, 1)
-          padded.push({ date: d, clicks: null, impressions: null })
+    // l'axe s'etend jusqu'au marqueur le plus recent (debut studio OU deploiement)
+    // meme sans donnees GSC sur ces jours — sinon les losanges de deploiement
+    // restent invisibles en attendant le retard de 2-3 jours de la Search Console
+    if (chartSeries.length) {
+      const maxDeploy = acts?.actions?.length
+        ? acts.actions.map(a => a.deployed_at).sort().reverse()[0]
+        : null
+      const padTarget = [studioStart, maxDeploy].filter(Boolean).sort().reverse()[0]
+      if (padTarget) {
+        const last = chartSeries[chartSeries.length - 1].date
+        if (padTarget > last) {
+          let d = last
+          const padded = [...chartSeries]
+          while (d < padTarget) {
+            d = addDays(d, 1)
+            padded.push({ date: d, clicks: null, impressions: null })
+          }
+          chartSeries = padded
         }
-        chartSeries = padded
       }
     }
   }
