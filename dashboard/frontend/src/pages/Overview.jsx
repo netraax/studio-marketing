@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { get, post } from '../api'
 import {
-  LineChart, Line, XAxis, YAxis, Tooltip, Legend, ResponsiveContainer, ReferenceLine,
+  LineChart, Line, XAxis, YAxis, Tooltip, Legend, ResponsiveContainer, ReferenceLine, ReferenceDot,
 } from 'recharts'
 
 // Delta colore : vert si amelioration, rouge si regression, neutre si nul/inconnu.
@@ -57,30 +57,24 @@ function actionVerdict(action) {
 
 const VERDICT_COLORS = { positif: '#C2F785', neutre: '#E3B341', negatif: '#F77', mesure: '#5A6274' }
 
-// Marqueur de mise en production : losange colore selon le verdict mesure,
-// infobulle native au survol. Plusieurs actions le meme jour se decalent verticalement.
-function DeployDot(props) {
-  const { cx, cy, payload, deploys } = props
-  if (!deploys || !payload) return null
-  const sameDay = deploys.filter(d => d.deployed_at === payload.date)
-  if (!sameDay.length) return null
+// losange flottant rendu par ReferenceDot — positionne par recharts meme sans
+// donnees sur la date, contrairement aux dots de la ligne qui exigent une valeur
+function VerdictDiamond(props) {
+  const { cx, cy, dep, offsetIndex = 0 } = props
+  if (cx === undefined || cy === undefined) return null
+  const v = actionVerdict(dep)
+  const color = VERDICT_COLORS[v.state]
+  const y = cy + offsetIndex * 10
   return (
-    <g>
-      {sameDay.map((dep, i) => {
-        const v = actionVerdict(dep)
-        const color = VERDICT_COLORS[v.state]
-        const off = i * 8 - (sameDay.length - 1) * 4
-        return (
-          <polygon key={dep.recommendation_id}
-            points={`${cx},${cy - 8 + off} ${cx + 6},${cy + off} ${cx},${cy + 8 + off} ${cx - 6},${cy + off}`}
-            fill={v.state === 'mesure' ? 'none' : color} stroke={color} strokeWidth={1.8}
-            style={{ cursor: 'pointer' }}
-          >
-            <title>{`${dep.deployed_at} — ${dep.title}\n${v.state === 'mesure' ? 'mesure en cours' + (v.progress ? ` (${v.progress} vers J+7)` : '') : `verdict ${v.label} clics`}\nportée : ${dep.scope_type}`}</title>
-          </polygon>
-        )
-      })}
-    </g>
+    <polygon
+      points={`${cx},${y - 7} ${cx + 6},${y} ${cx},${y + 7} ${cx - 6},${y}`}
+      fill={v.state === 'mesure' ? 'rgba(12,14,20,.85)' : color} stroke={color} strokeWidth={1.8}
+      style={{ cursor: 'pointer' }}
+    >
+      <title>{`${dep.deployed_at} — ${dep.title}
+${v.state === 'mesure' ? 'mesure en cours' + (v.progress ? ` (${v.progress} vers J+7)` : '') : `verdict ${v.label} clics`}
+portée : ${dep.scope_type}`}</title>
+    </polygon>
   )
 }
 
@@ -363,7 +357,7 @@ export default function Overview({ project }) {
               />
               <Legend />
               <Line yAxisId="l" type="monotone" dataKey="clicks" stroke="#C2F785" name="clics"
-                dot={publishedCount ? <DeployDot deploys={acts.actions} /> : false}
+                dot={false}
                 activeDot={{ r: 4 }} strokeWidth={trend ? 1 : 2} strokeOpacity={trend ? 0.45 : 1} connectNulls={false} />
               <Line yAxisId="r" type="monotone" dataKey="impressions" stroke="#8E7BCD" name="impressions"
                 dot={false} strokeWidth={1.5} strokeOpacity={trend ? 0.4 : 1} connectNulls={false} />
@@ -379,6 +373,19 @@ export default function Overview({ project }) {
                 <ReferenceLine key={a.recommendation_id} x={a.deployed_at} yAxisId="l"
                   stroke="#C2F785" strokeDasharray="3 4" strokeOpacity={0.45} />
               ))}
+              {(() => {
+                const maxClicks = Math.max(1, ...chartSeries.map(r => r.clicks || 0))
+                const topY = maxClicks * 1.06
+                const byDay = {}
+                ;(acts?.actions || []).forEach(a => { (byDay[a.deployed_at] = byDay[a.deployed_at] || []).push(a) })
+                return (acts?.actions || []).map(a => {
+                  const idx = byDay[a.deployed_at].indexOf(a)
+                  return (
+                    <ReferenceDot key={'dep' + a.recommendation_id} x={a.deployed_at} y={topY} yAxisId="l"
+                      shape={<VerdictDiamond dep={a} offsetIndex={idx} />} />
+                  )
+                })
+              })()}
               {studioStart && chartSeries.some(r => r.date >= studioStart) && (
                 <ReferenceLine x={studioStart} yAxisId="l" stroke="#A391FF" strokeWidth={2}
                   label={{ value: 'début studio', fill: '#A391FF', fontSize: 11, position: 'insideTopRight' }} />
