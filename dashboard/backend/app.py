@@ -1211,14 +1211,17 @@ def refresh_gsc(project_id: str):
     try:
         conn = db()
         try:
-            project = conn.execute("SELECT gsc_property, site_url FROM projects WHERE project_id=?", (project_id,)).fetchone()
+            from engine.project_context import resolve_project, UnknownProjectError, ProjectConfigError
+            try:
+                ctx = resolve_project(conn, project_id)
+                ctx.require("gsc")
+            except UnknownProjectError as exc:
+                raise HTTPException(404, str(exc)) from exc
+            except ProjectConfigError as exc:
+                raise HTTPException(400, str(exc)) from exc
         finally:
             conn.close()
-        if not project:
-            raise HTTPException(404, "Projet inconnu")
-        prop = project["gsc_property"] or project["site_url"]
-        if not prop:
-            raise HTTPException(400, "Propriété Search Console non configurée")
+        prop = ctx.gsc_property or ctx.site_url
         results = {}
         # Quatre jeux de dimensions : date pour la vue d'ensemble, query,page pour
         # opportunites/cannibalisation, date,query et date,page pour les ecrans

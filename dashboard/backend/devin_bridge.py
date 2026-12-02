@@ -183,10 +183,16 @@ class MissionManager:
 
     def start(self, project_id: str, mission_type: str, mode: str | None,
               model: str | None, thought: str | None, custom_prompt: str | None) -> DevinMissionRun:
-        from dashboard.backend.settings import load_config
-        cfg = load_config(project_id)
-        if not cfg or cfg.get("project_id") != project_id:
-            raise ValueError("projet inconnu")
+        # Resolution unique : coherence DB/config exigee avant toute mission.
+        # Une divergence d'identite est un refus, jamais un arbitrage silencieux.
+        from engine.project_context import resolve_project
+        conn = sqlite3.connect(str(DB_PATH))
+        conn.row_factory = sqlite3.Row
+        try:
+            ctx = resolve_project(conn, project_id)
+        finally:
+            conn.close()
+        cfg = ctx.raw_config
         spec = MISSION_TYPES.get(mission_type)
         if not spec:
             raise ValueError(f"type de mission inconnu: {mission_type}")
@@ -198,7 +204,10 @@ class MissionManager:
             prompt_text = spec["prompt"].replace("{project}", project_id)
         # Explicit project context also applies to custom missions. This is guidance, not OS isolation.
         scope = {"project_id": project_id, "site_url": cfg.get("site_url"),
-                 "gsc_property": cfg.get("gsc_property"), "source": {k: (cfg.get("source") or {}).get(k) for k in ("github_repo", "main_branch", "frontend_dir")}}
+                 "gsc_property": cfg.get("gsc_property"),
+                 "hosts": sorted(ctx.hosts), "language": ctx.language, "languages": list(ctx.languages),
+                 "capabilities": {k: v["available"] for k, v in ctx.capabilities.items()},
+                 "source": {k: (cfg.get("source") or {}).get(k) for k in ("github_repo", "main_branch", "frontend_dir")}}
         prompt_text = ("CONTEXTE PROJET IMPERATIF : " + json.dumps(scope, ensure_ascii=False) + "\n"
                        + "Ne lis ni ne modifie les donnees des autres projets. Utilise uniquement les ressources de ce projet. Aucun acces aux secrets Ads, aucune mutation publicitaire, aucun push ni fusion.\n\n" + prompt_text)
         chosen_mode = mode or spec["default_mode"]

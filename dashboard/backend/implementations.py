@@ -239,9 +239,13 @@ def start_implementation(conn: sqlite3.Connection, manager, project_id: str,
                          rec_ids: list[int], mode: str = "accept-edits",
                          model: str | None = None, thought: str | None = None) -> dict:
     """Cree l'implementation + worktree isole + lance la mission Devin contextualisee."""
-    cfg = proj_settings.load_config(project_id)
-    if not cfg or not (cfg.get("source") or {}).get("local_path"):
-        return {"ok": False, "error": "projet source non configure — voir Parametres"}
+    from engine.project_context import resolve_project
+    try:
+        ctx = resolve_project(conn, project_id)
+        ctx.require("git")
+    except ValueError as exc:
+        return {"ok": False, "error": str(exc)}
+    cfg = ctx.raw_config
     try:
         target_repo, base, repo = config_target(project_id)
     except ValueError as exc:
