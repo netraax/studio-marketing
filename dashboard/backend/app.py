@@ -2082,6 +2082,45 @@ def start_mission(inp: StartMissionInput):
             "note": "mission lancee — suivre via /api/devin/missions/{run_id}"}
 
 
+_guided_launch_lock = threading.Lock()
+
+
+@app.post("/api/projects/{project_id}/workplan/missions/{mission_id}/launch")
+def launch_guided_analysis(project_id: str, mission_id: int):
+    """Lancement explicite d'une analyse proposée, lié à sa mission et à son projet."""
+    with _guided_launch_lock:
+        conn = db()
+        try:
+            m = conn.execute("SELECT * FROM workplan_missions WHERE id=? AND project_id=?", (mission_id, project_id)).fetchone()
+            if not m or m["status"] in ("terminee", "ignoree", "echouee"):
+                raise HTTPException(409, "Mission indisponible")
+            links = json.loads(m["links_json"] or "{}")
+            kind = links.get("devin_mission_type")
+            if kind not in ("analyse_concurrentielle", "decouverte_mots_cles", "opportunites", "analyse_impact"):
+                raise HTTPException(400, "Cette mission ne possède pas d'analyse Devin guidée")
+            previous = links.get("run_id")
+            if previous:
+                saved = conn.execute("SELECT status FROM devin_runs WHERE run_id=? AND project_id=?", (previous, project_id)).fetchone()
+                if saved and saved[0] not in ("failed", "error", "cancelled", "interrupted"):
+                    return {"run_id": previous, "status": saved[0], "reused": True}
+            # Ne pas emprunter une autre analyse, ni en démarrer une seconde en parallèle.
+            if any(r.project_id == project_id and r.mission_type == kind
+                   and r.status in ("starting", "running", "awaiting_permission")
+                   for r in list(manager.runs.values())):
+                raise HTTPException(409, "Une analyse du même type est déjà en cours dans Devin")
+            try:
+                run = manager.start(project_id, kind, "plan", None, None, None)
+            except ValueError as exc:
+                raise HTTPException(400, str(exc)) from exc
+            links["run_id"] = run.run_id
+            conn.execute("UPDATE workplan_missions SET links_json=?, status='en_cours', updated_at=? WHERE id=? AND project_id=?",
+                         (json.dumps(links, ensure_ascii=False), datetime.now(timezone.utc).isoformat(), mission_id, project_id))
+            conn.commit()
+            return {"run_id": run.run_id, "status": run.status}
+        finally:
+            conn.close()
+
+
 @app.get("/api/devin/missions")
 def list_devin_missions(project_id: str | None = None):
     active = [r.to_dict(events_since=max(0, len(r.events) - 3))
