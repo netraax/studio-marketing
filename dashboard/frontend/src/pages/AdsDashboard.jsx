@@ -56,6 +56,9 @@ export default function AdsDashboard({ project, projectName, siteUrl }) {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [resumeDraft, setResumeDraft] = useState(null)
+  const [creationDraft, setCreationDraft] = useState(null)
+  const [ownerToken, setOwnerToken] = useState('')
+  useEffect(() => { setCreationDraft(null); setOwnerToken('') }, [project])
 
   const encoded = encodeURIComponent(project || '')
   const loadPerformance = useCallback(async () => {
@@ -98,6 +101,9 @@ export default function AdsDashboard({ project, projectName, siteUrl }) {
     try {
       const result = await action()
       if (result?.status === 'blocked') setNotice(`Bloqué : ${(result.reasons || [result.reason || result.error]).filter(Boolean).join(' · ')}`)
+      else if (result?.status === 'creation_uncertain') setError('Résultat distant incertain : vérifiez Google Ads avant tout nouvel envoi.')
+      else if (result?.status === 'created_paused') setNotice('Campagne créée en pause sur Google Ads. Aucune activation effectuée.')
+      else if (result?.status === 'validate_only_ok') setNotice('Validation Google Ads réussie, aucune ressource créée.')
       else if (result?.status === 'error') setError(result.error || result.reason || 'opération en erreur')
       else setNotice('Opération terminée — données réelles persistées.')
       if (after) await after(result)
@@ -129,6 +135,25 @@ export default function AdsDashboard({ project, projectName, siteUrl }) {
     }), 'review', loadDrafts)
   }
 
+  function submitCreation(event) {
+    event.preventDefault()
+    const d = creationDraft
+    if (!d || !ownerToken || busy || !drafts?.policy?.write_enabled) return
+    const token = ownerToken
+    setOwnerToken('')
+    setCreationDraft(null)
+    run(() => post(`/api/projects/${encoded}/ads/drafts/${encodeURIComponent(d.campaign_id)}/create`, {
+      validate_only: false, confirm_creation: true,
+      version: d.version, digest: d.digest, owner_token: token,
+    }), 'create', loadDrafts)
+  }
+
+  function simulate(d) {
+    run(() => post(`/api/projects/${encoded}/ads/drafts/${encodeURIComponent(d.campaign_id)}/create`, {
+      validate_only: true, version: d.version, digest: d.digest,
+    }), 'simulate', loadDrafts)
+  }
+
   const summary = overview?.summary
   const customer = overview?.customer || {}
   const currency = customer.currency_code || 'EUR'
@@ -136,7 +161,7 @@ export default function AdsDashboard({ project, projectName, siteUrl }) {
 
   return <div>
     <h2>Publicité Google Ads</h2>
-    <p className="note">Connexion conservée en lecture seule. Les brouillons sont persistés localement; aucune campagne réelle, activation ou dépense n’est déclenchée sans autorisation d’écriture explicite.</p>
+    <p className="note">Les brouillons restent locaux. La création distante exige une autorisation d’écriture et une confirmation du propriétaire ; aucune activation automatique.</p>
     <div style={{ display: 'flex', gap: '.5rem', flexWrap: 'wrap', marginBottom: '1rem' }}>
       {tabs.map(([key, label]) => <button key={key} className={tab === key ? 'active' : ''} onClick={() => setTab(key)}>{label}</button>)}
     </div>
@@ -211,9 +236,13 @@ export default function AdsDashboard({ project, projectName, siteUrl }) {
         {drafts.drafts.map(d => <tr key={d.campaign_id}>
           <td>{d.campaign_name}<br /><span className="small dim">{d.campaign_id}</span></td>
           <td>{d.version}</td><td>{moneyMinor(d.daily_budget_minor)}</td><td>{d.ad_group_count}</td><td>{d.keyword_count}</td>
-          <td>{d.status}</td>
+          <td>{d.status}{d.remote_status && <><br /><span className="small">{d.remote_status === 'created_paused' ? 'Créée sur Google Ads (en pause)' : 'Tentative enregistrée : vérifier Google Ads'}</span></>}</td>
           <td style={{ whiteSpace: 'nowrap' }}>
             <button onClick={() => { setResumeDraft(d); setTab('assistant') }}>Reprendre</button>{' '}
+            {d.status === 'reviewed_local' && d.draft?.schema_version === 2 && !d.remote_status && <>
+              <button disabled={!!busy || !drafts?.policy?.write_enabled} onClick={() => simulate(d)}>Vérifier avec Google</button>{' '}
+              <button disabled={!!busy || !drafts?.policy?.write_enabled} onClick={() => { setOwnerToken(''); setCreationDraft(d) }}>Créer sur Google Ads (en pause)</button>{' '}
+            </>}
             {d.status === 'pending_local_review' && <>
               <button onClick={() => review(d, 'reviewed_local')}>Valider localement</button>{' '}
               <button onClick={() => review(d, 'revision_requested')}>Révision</button>{' '}
@@ -222,6 +251,14 @@ export default function AdsDashboard({ project, projectName, siteUrl }) {
           </td>
         </tr>)}
       </tbody></table> : <p className="note">Aucun brouillon persisté. Utilisez l’assistant pour préparer une campagne Search.</p>}
+      {creationDraft && <form className="card" onSubmit={submitCreation} autoComplete="off">
+        <h3>Confirmer la création sur Google Ads</h3>
+        <p>{creationDraft.campaign_name} · version {creationDraft.version} · {moneyMinor(creationDraft.daily_budget_minor)} / jour</p>
+        <p>Dates : {creationDraft.draft?.start_date} → {creationDraft.draft?.end_date || 'sans date de fin'}. La campagne et ses annonces resteront en pause.</p>
+        <label>Code propriétaire <input type="password" value={ownerToken} onChange={e => setOwnerToken(e.target.value)} autoComplete="off" required minLength={32} maxLength={256} /></label>{' '}
+        <button type="submit" disabled={!!busy || ownerToken.length < 32}>Confirmer la création en pause</button>{' '}
+        <button type="button" onClick={() => { setOwnerToken(''); setCreationDraft(null) }}>Annuler</button>
+      </form>}
     </>}
 
     {tab === 'profitability' && profitability && <>
