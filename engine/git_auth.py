@@ -55,14 +55,14 @@ def run_isolated(args: list[str], input_text: str | None = None, timeout: int = 
             proc = subprocess.run(args, **kw)
             rc = proc.returncode
         except subprocess.TimeoutExpired:
-            return {"ok": False, "stdout": "", "stderr": f"timeout {timeout}s"}
+            return {"ok": False, "stdout": "", "stderr": f"timeout {timeout}s", "returncode": None}
         except OSError as exc:
-            return {"ok": False, "stdout": "", "stderr": str(exc)}
+            return {"ok": False, "stdout": "", "stderr": str(exc), "returncode": None}
         out.seek(0)
         err.seek(0)
         stdout = out.read().decode("utf-8", "replace").strip()
         stderr = err.read().decode("utf-8", "replace").strip()
-        return {"ok": rc == 0, "stdout": stdout, "stderr": stderr}
+        return {"ok": rc == 0, "stdout": stdout, "stderr": stderr, "returncode": rc}
     finally:
         out.close()
         err.close()

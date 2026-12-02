@@ -52,30 +52,183 @@ def create_seo_worktree(repo_path: str, impl_id: int, title: str,
     if wt_dir.exists():
         return {"ok": False, "error": f"le worktree existe deja: {wt_dir}"}
 
-    # rafraichir la reference distante — lecture seule, aucune ecriture sur le working tree
-    git(repo, ["fetch", "origin", base_branch], timeout=120)
+    # rafraichir TOUTES les references distantes avant creation. Un echec est
+    # bloquant : continuer sur une reference locale ou stale recreerait exactement
+    # le probleme d'implementation partie d'un ancien master.
+    fetch = git(repo, ["fetch", "origin"], timeout=120)
+    if not fetch["ok"]:
+        return {"ok": False,
+                "error": "git fetch origin impossible — creation annulee pour eviter une base obsolete: "
+                         + (fetch["stderr"] or fetch["stdout"] or "erreur inconnue")[:300]}
 
-    base = f"origin/{base_branch}"
-    check = git(repo, ["rev-parse", "--verify", base])
+    base_ref = f"origin/{base_branch}"
+    check = git(repo, ["rev-parse", "--verify", base_ref])
     if not check["ok"]:
-        base = base_branch  # repli sur la branche locale si pas de distante
-        check = git(repo, ["rev-parse", "--verify", base])
-        if not check["ok"]:
-            return {"ok": False, "error": f"branche de base introuvable: {base_branch}"}
+        return {"ok": False,
+                "error": f"reference distante introuvable apres fetch: {base_ref}. Creation annulee — pas de repli sur une branche locale potentiellement obsolete."}
+    base_sha = check["stdout"].strip()
 
-    res = git(repo, ["worktree", "add", str(wt_dir), "-b", branch, base], timeout=120)
+    # base immutable : le SHA exact est utilise plutot que la ref mobile origin/master
+    res = git(repo, ["worktree", "add", str(wt_dir), "-b", branch, base_sha], timeout=120)
     if not res["ok"]:
         return {"ok": False, "error": f"echec worktree add: {res['stderr'][:300]}"}
+
+    head = git(wt_dir, ["rev-parse", "HEAD"])
+    if not head["ok"] or head["stdout"].strip() != base_sha:
+        return {"ok": False,
+                "error": f"worktree cree mais son HEAD ne correspond pas au SHA de depart attendu ({base_sha[:12]}) — verification humaine requise"}
 
     # verifier que .seo-worktrees est ignore — sinon le signaler honnetement
     ign = git(repo, ["check-ignore", ".seo-worktrees"])
     ignored = ign["ok"]
 
     return {
-        "ok": True, "worktree_path": str(wt_dir), "branch": branch, "base": base,
+        "ok": True, "worktree_path": str(wt_dir), "branch": branch,
+        "base": base_ref, "base_sha": base_sha,
         "gitignore_covered": ignored,
         "note": None if ignored else ".seo-worktrees n'est pas dans .gitignore — invisible dans le working tree personnel uniquement si ignore",
     }
+
+
+def _parse_merge_tree_name_only(stdout: str) -> tuple[list[str], str]:
+    """Parse `git merge-tree --write-tree --name-only` : ligne 1 = arbre resultant,
+    lignes suivantes avant la ligne vide = fichiers en conflit, puis messages."""
+    lines = (stdout or "").splitlines()
+    files: list[str] = []
+    messages: list[str] = []
+    in_messages = False
+    for line in lines[1:]:
+        if not line.strip():
+            in_messages = True
+            continue
+        if in_messages:
+            messages.append(line)
+        else:
+            files.append(line.strip())
+    return files, "\n".join(messages)
+
+
+def publication_precheck(wt_path: str, base_branch: str = "master",
+                         base_sha: str | None = None) -> dict:
+    """Verification non destructive avant publication (push/PR/fusion).
+
+    - fetch origin systematique pour eviter toute decision sur une ref stale
+    - compare le SHA actuel de origin/<base_branch> au SHA de depart enregistre
+    - si master a evolue, simule la fusion HEAD + origin/<base_branch> avec
+      merge-tree : aucune ref ni aucun fichier du worktree n'est modifie
+    - retourne les fichiers en conflit pour qu'une correction puisse integrer
+      master sans ecraser les corrections precedentes.
+    """
+    wt = Path(wt_path)
+    if not wt.exists():
+        return {"ok": False, "error": "worktree introuvable"}
+
+    fetch = git(wt, ["fetch", "origin"], timeout=120)
+    if not fetch["ok"]:
+        return {"ok": False,
+                "error": "git fetch origin impossible avant publication — verification de fraicheur non faite: "
+                         + (fetch["stderr"] or fetch["stdout"] or "erreur inconnue")[:300]}
+
+    remote_ref = f"origin/{base_branch}"
+    current = git(wt, ["rev-parse", "--verify", remote_ref])
+    if not current["ok"]:
+        return {"ok": False, "error": f"reference distante introuvable apres fetch: {remote_ref}"}
+    current_sha = current["stdout"].strip()
+
+    if not base_sha:
+        mb = git(wt, ["merge-base", "HEAD", remote_ref])
+        if mb["ok"] and mb["stdout"].strip():
+            base_sha = mb["stdout"].strip()
+    if not base_sha:
+        return {"ok": False,
+                "error": "SHA de depart absent et merge-base introuvable — publication bloquee pour eviter une fusion non verifiee"}
+
+    result = {
+        "ok": True, "base_branch": base_branch, "base_sha": base_sha,
+        "current_sha": current_sha, "evolved": current_sha != base_sha,
+        "conflicts": [], "overlapping_files": [], "merge_messages": "",
+    }
+    if not result["evolved"]:
+        return result
+
+    ours = git(wt, ["diff", "--name-only", base_sha, "HEAD"])
+    theirs = git(wt, ["diff", "--name-only", base_sha, remote_ref])
+    if ours["ok"] and theirs["ok"]:
+        ours_files = {l.strip() for l in ours["stdout"].splitlines() if l.strip()}
+        theirs_files = {l.strip() for l in theirs["stdout"].splitlines() if l.strip()}
+        result["overlapping_files"] = sorted(ours_files & theirs_files)
+
+    mt = git(wt, ["merge-tree", "--write-tree", "--name-only", "--merge-base", base_sha,
+                  "HEAD", remote_ref], timeout=60)
+    files, messages = _parse_merge_tree_name_only(mt["stdout"])
+    result["merge_messages"] = messages
+    if mt["ok"]:
+        return result
+    if files or "CONFLICT" in mt["stdout"]:
+        result["conflicts"] = files or result["overlapping_files"]
+        return result
+
+    return {"ok": False,
+            "error": "simulation de fusion impossible — publication bloquee par prudence: "
+                     + (mt["stderr"] or mt["stdout"] or "erreur inconnue")[:300]}
+
+
+def sync_worktree_base(wt_path: str, base_branch: str = "master") -> dict:
+    """Replace la branche seo sur le dernier origin/<base_branch> SANS toucher
+    aux fichiers du worktree. Operation reservee au stade avant premier commit :
+    si la branche contient deja des commits propres, elle est refusee pour ne
+    rien ecraser. Les corrections non commitees sont conservees telles quelles."""
+    wt = Path(wt_path)
+    if not wt.exists():
+        return {"ok": False, "error": "worktree introuvable"}
+
+    fetch = git(wt, ["fetch", "origin"], timeout=120)
+    if not fetch["ok"]:
+        return {"ok": False,
+                "error": "git fetch origin impossible avant resynchronisation: "
+                         + (fetch["stderr"] or fetch["stdout"] or "erreur inconnue")[:300]}
+
+    remote_ref = f"origin/{base_branch}"
+    current = git(wt, ["rev-parse", "--verify", remote_ref])
+    if not current["ok"]:
+        return {"ok": False, "error": f"reference distante introuvable apres fetch: {remote_ref}"}
+    current_sha = current["stdout"].strip()
+    head = git(wt, ["rev-parse", "HEAD"])
+    if not head["ok"]:
+        return {"ok": False, "error": "HEAD du worktree illisible"}
+    previous_sha = head["stdout"].strip()
+
+    if previous_sha == current_sha:
+        return {"ok": True, "changed": False, "base_sha": current_sha,
+                "previous_base_sha": previous_sha,
+                "note": "la branche est deja sur le dernier " + remote_ref}
+
+    # Garde-fou anti-perte : n'autoriser le deplacement que si HEAD est deja
+    # un ancêtre du master distant (aucun commit propre a la branche seo).
+    ancestor = git(wt, ["merge-base", "--is-ancestor", "HEAD", remote_ref])
+    if ancestor.get("returncode") != 0:
+        return {"ok": False,
+                "error": "resynchronisation automatique refusee — la branche contient des commits propres. "
+                         "Aucune correction n'a ete touchee ; une integration manuelle ou une correction ciblee est requise."}
+
+    staged = git(wt, ["diff", "--cached", "--quiet"])
+    if staged.get("returncode") == 1:
+        return {"ok": False,
+                "error": "des modifications sont deja indexees — resynchronisation refusee pour ne pas melanger index et worktree"}
+    if staged.get("returncode") not in (0, 1):
+        return {"ok": False,
+                "error": "verification de l'index impossible — resynchronisation annulee: "
+                         + (staged["stderr"] or "erreur inconnue")[:200]}
+
+    # --mixed deplace la branche et l'index, mais ne reecrit aucun fichier :
+    # les corrections non commitees restent presentes dans le worktree.
+    res = git(wt, ["reset", "--mixed", current_sha], timeout=60)
+    if not res["ok"]:
+        return {"ok": False, "error": "echec resynchronisation: " + (res["stderr"] or "erreur inconnue")[:300]}
+    return {"ok": True, "changed": True, "base_sha": current_sha,
+            "previous_base_sha": previous_sha,
+            "note": "branche resynchronisee sur le dernier " + remote_ref +
+                    " — les fichiers modifies n'ont pas ete reecrits"}
 
 
 def worktree_status(wt_path: str) -> dict:

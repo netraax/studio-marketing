@@ -109,7 +109,11 @@ function PrPanel({ impl, onRefresh }) {
   async function createPr() {
     setBusy('create'); setMsg(null)
     const r = await post(`/api/implementations/${impl.id}/pr/create`, {}).catch(e => ({ error: e.message }))
-    if (r.ok) { setMsg({ ok: true, text: `pull request #${r.number} créée — elle propose vos modifications, rien n'est fusionné` }); refreshStatus(); onRefresh() }
+    if (r.ok) {
+      let text = `pull request #${r.number} créée — elle propose vos modifications, rien n'est fusionné`
+      if (r.warning) text += ' — attention : ' + r.warning
+      setMsg({ ok: true, text }); refreshStatus(); onRefresh()
+    }
     else setMsg({ ok: false, text: 'échec création : ' + (r.error || 'erreur inconnue') })
     setBusy('')
   }
@@ -346,6 +350,7 @@ function ImplementationCard({ impl, onRefresh, caps }) {
       </div>
       <p className="small dim">
         créée le {(impl.created_at || '').slice(0, 16).replace('T', ' ')} · recommandations : {impl.rec_ids || '—'}
+        {impl.base_sha && <> · base <span title={impl.base_sha}>{impl.base_sha.slice(0, 8)}</span></>}
         {impl.commit_hash && <> · commit {impl.commit_hash.slice(0, 8)}</>}
         {impl.pr_url && <> · <a href={impl.pr_url} target="_blank" rel="noreferrer" className="pr-link">{impl.pr_url}</a></>}
       </p>

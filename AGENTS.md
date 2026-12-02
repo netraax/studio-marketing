@@ -26,9 +26,18 @@
 - Les documents de suivi dans `docs/` (PROJECT_STATUS.md, etc.) sont actualisés après chaque étape significative.
 - Windows : utiliser `python` (pas `python3`) ; privilégier des scripts compatibles Windows.
 
-## Demarrage automatique Windows
+## Lancement Windows
 
-La cle de registre HKCU\Software\Microsoft\Windows\CurrentVersion\Run\MarketingStudio
-lance scripts/studio_launcher.py via pythonw.exe au login Windows : demarre
-uvicorn en tache de fond si absent, attend le port 8765, ouvre le dashboard.
-Log serveur : storage/uvicorn.log. Pour desactiver : reg delete la cle.
+Mode actuel choisi par le propriétaire : **lancement manuel**. Le raccourci Bureau
+`Marketing Studio.lnk` invoque `scripts/studio_launcher.py` via pythonw.exe : il démarre
+uvicorn en tâche de fond si absent, attend le port 8765 puis ouvre le dashboard.
+Log serveur : `storage/uvicorn.log`.
+
+Le lancement automatique à l'ouverture de Windows est désactivé : la valeur
+`HKCU\Software\Microsoft\Windows\CurrentVersion\Run\MarketingStudio` a été supprimée
+le 2026-12-02 à la demande du propriétaire. Ne la recréer que sur demande explicite.
+
+Raccourcis Bureau : `Marketing Studio.lnk` lance le serveur si nécessaire puis ouvre le
+navigateur ; `Arrêter Marketing Studio.lnk` invoque `scripts/studio_stop.py` et arrête
+uniquement les processus uvicorn du studio sur le port 8765. Les icônes sont
+`scripts/marketing-studio.ico` et `scripts/marketing-studio-stop.ico`.

@@ -243,6 +243,7 @@ MIGRATIONS = {
         branch TEXT,
         worktree_path TEXT,
         base_branch TEXT,
+        base_sha TEXT,
         created_at TEXT NOT NULL,
         status TEXT NOT NULL DEFAULT 'en_cours',  -- meme vocabulaire que le lifecycle
         diff_stat TEXT,
@@ -614,6 +615,7 @@ def ensure_columns(conn):
     """Ajouts de colonnes idempotents — contrairement aux migrations scriptees."""
     _ensure_column(conn, "implementations", "pr_number", "INTEGER")
     _ensure_column(conn, "implementations", "pr_url", "TEXT")
+    _ensure_column(conn, "implementations", "base_sha", "TEXT")
 
 
 

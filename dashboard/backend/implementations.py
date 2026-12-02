@@ -15,7 +15,8 @@ from datetime import datetime, timezone
 
 from engine.db import set_lifecycle
 from engine.worktrees import (
-    create_seo_worktree, worktree_status, worktree_diff, git,
+    create_seo_worktree, worktree_status, worktree_diff, git, publication_precheck,
+    sync_worktree_base,
 )
 from dashboard.backend import settings as proj_settings
 
@@ -137,7 +138,7 @@ def start_correction(conn: sqlite3.Connection, manager, impl_id: int,
 
 
 def build_implementation_prompt(project_id: str, recs: list[dict], worktree_path: str,
-                                branch: str, base_branch: str) -> str:
+                                branch: str, base_branch: str, base_sha: str | None = None) -> str:
     """Prompt complet et contextualise — l'utilisateur n'a rien a rediger."""
     cfg = proj_settings.load_config(project_id) or {}
     biz = cfg.get("business") or {}
@@ -155,7 +156,7 @@ OBJECTIFS BUSINESS DU PROJET : {objectives or 'croissance organique du trafic qu
 
 ENVIRONNEMENT DE TRAVAIL — REGLES STRICTES :
 1. Tu travailles EXCLUSIVEMENT dans le worktree isole : {worktree_path}
-   (branche {branch}, basee sur {base_branch}). N'ecris AUCUN fichier en dehors.
+   (branche {branch}, basee sur {base_branch} au SHA exact {base_sha or 'non enregistre'}). N'ecris AUCUN fichier en dehors.
 2. NE TOUCHE JAMAIS a la copie personnelle du developpeur (elle contient du travail non commite).
 3. INTERDIT de commit, push, ou toute operation git d'ecriture — ces operations seront
    effectuees par le backend apres validation humaine. Tu prepares, l'humain decide.
@@ -240,22 +241,24 @@ def start_implementation(conn: sqlite3.Connection, manager, project_id: str,
         conn.commit()
         return {"ok": False, "error": wt["error"], "implementation_id": impl_id}
 
-    conn.execute("UPDATE implementations SET branch=?, worktree_path=?, status='en_cours' WHERE id=?",
-                 (wt["branch"], wt["worktree_path"], impl_id))
+    conn.execute("UPDATE implementations SET branch=?, worktree_path=?, base_sha=?, status='en_cours' WHERE id=?",
+                 (wt["branch"], wt["worktree_path"], wt.get("base_sha"), impl_id))
     conn.commit()
 
-    prompt = build_implementation_prompt(project_id, recs, wt["worktree_path"], wt["branch"], base)
+    prompt = build_implementation_prompt(project_id, recs, wt["worktree_path"], wt["branch"], base, wt.get("base_sha"))
     run = manager.start(project_id, "custom", mode, model, thought, prompt)
     conn.execute("UPDATE implementations SET run_id=? WHERE id=?", (run.run_id, impl_id))
     conn.commit()
 
     for r in recs:
         set_lifecycle(conn, r["id"], "en_cours", "implementation",
-                      evidence=f"implementation #{impl_id} — branche {wt['branch']} (worktree isole, "
-                               "copie personnelle preservee)", actor="devin")
+                      evidence=f"implementation #{impl_id} — branche {wt['branch']} "
+                               f"basee sur {base} @ {(wt.get('base_sha') or '')[:12]} "
+                               "(worktree isole, copie personnelle preservee)", actor="devin")
     return {
         "ok": True, "implementation_id": impl_id, "run_id": run.run_id,
         "branch": wt["branch"], "worktree_path": wt["worktree_path"],
+        "base_sha": wt.get("base_sha"),
         "recommendations": rec_ids,
         "note": "mission lancee dans le worktree isole — la copie personnelle n'est pas touchee",
     }
@@ -318,6 +321,40 @@ def implementation_diff(conn: sqlite3.Connection, impl_id: int) -> dict:
     return worktree_diff(impl["worktree_path"])
 
 
+def check_before_publication(impl: dict) -> dict:
+    """Garde-fou commun push/PR/fusion : master est re-fetché puis comparé au
+    SHA de depart. Les conflits bloquent sans toucher au worktree — les corrections
+    precedentes sont conservees et pourront etre reprises dans le meme worktree."""
+    pre = publication_precheck(
+        impl["worktree_path"], impl.get("base_branch") or "master", impl.get("base_sha"))
+    if not pre.get("ok"):
+        return pre
+    if not pre.get("evolved"):
+        return {"ok": True, "precheck": pre}
+
+    base_short = (pre.get("base_sha") or "")[:8]
+    current_short = (pre.get("current_sha") or "")[:8]
+    if pre.get("conflicts"):
+        files = ", ".join(pre["conflicts"][:8])
+        more = "…" if len(pre["conflicts"]) > 8 else ""
+        return {
+            "ok": False, "precheck": pre,
+            "error": (
+                f"{pre['base_branch']} a evolue depuis le SHA de depart {base_short} "
+                f"(actuel {current_short}). Conflit(s) de fusion detecte(s) dans : {files}{more}. "
+                "Publication bloquee — aucune correction n'a ete perdue ni ecrasee. "
+                "Demandez une correction a Devin en citant ces fichiers, puis relisez le nouveau diff."
+            ),
+        }
+    return {
+        "ok": True, "precheck": pre,
+        "warning": (
+            f"{pre['base_branch']} a evolue depuis le SHA de depart {base_short} "
+            f"(actuel {current_short}), mais la simulation de fusion ne detecte aucun conflit."
+        ),
+    }
+
+
 def git_operation(conn: sqlite3.Connection, impl_id: int, operation: str,
                   message: str | None = None) -> dict:
     """Operations Git DETERMINISTES — executees uniquement sur autorisation explicite
@@ -355,6 +392,9 @@ def git_operation(conn: sqlite3.Connection, impl_id: int, operation: str,
     if operation == "push":
         if not impl.get("commit_hash"):
             return {"ok": False, "error": "aucun commit — commitez d'abord"}
+        gate = check_before_publication(impl)
+        if not gate.get("ok"):
+            return gate
         res = git(wt, ["push", "-u", "origin", impl["branch"]], timeout=120)
         if not res["ok"]:
             return {"ok": False, "error": res["stderr"][:500]}
@@ -364,9 +404,15 @@ def git_operation(conn: sqlite3.Connection, impl_id: int, operation: str,
                         f"branche {impl['branch']} poussee sur origin — AUCUN deploiement n'est "
                         "declenche par une branche seo/* sur la plupart des configurations, "
                         "mais la fusion dans la branche principale en declenchera un")
-        return {"ok": True, "note": "branche seo poussee — la fusion en production reste une decision separee"}
+        note = "branche seo poussee — la fusion en production reste une decision separee"
+        if gate.get("warning"):
+            note += ". Verification pre-publication : " + gate["warning"]
+        return {"ok": True, "note": note}
 
     if operation == "create-pr":
+        gate = check_before_publication(impl)
+        if not gate.get("ok"):
+            return gate
         gh = git(wt, ["--version"])  # git present ; verifier gh separement
         import shutil
         if not shutil.which("gh"):
@@ -390,8 +436,10 @@ def git_operation(conn: sqlite3.Connection, impl_id: int, operation: str,
         url = (proc.stdout or "").strip()
         conn.execute("UPDATE implementations SET pr_url=? WHERE id=?", (url, impl_id))
         conn.commit()
-        return {"ok": True, "pr_url": url,
-                "note": "PR creee — NE la fusionnez que si vous acceptez le deploiement qui suivra"}
+        note = "PR creee — NE la fusionnez que si vous acceptez le deploiement qui suivra"
+        if gate.get("warning"):
+            note += ". Verification pre-publication : " + gate["warning"]
+        return {"ok": True, "pr_url": url, "note": note}
 
     return {"ok": False, "error": f"operation inconnue: {operation}"}
 
