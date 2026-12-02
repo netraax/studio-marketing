@@ -38,7 +38,7 @@ def slugify(text: str, maxlen: int = 30) -> str:
 
 
 def create_seo_worktree(repo_path: str, impl_id: int, title: str,
-                        base_branch: str = "master") -> dict:
+                        base_branch: str) -> dict:
     """Cree un worktree isole + branche seo dediee. Ne touche JAMAIS le working
     tree personnel — git worktree add opere en dehors."""
     repo = Path(repo_path)
@@ -107,7 +107,7 @@ def _parse_merge_tree_name_only(stdout: str) -> tuple[list[str], str]:
     return files, "\n".join(messages)
 
 
-def publication_precheck(wt_path: str, base_branch: str = "master",
+def publication_precheck(wt_path: str, base_branch: str,
                          base_sha: str | None = None) -> dict:
     """Verification non destructive avant publication (push/PR/fusion).
 
@@ -172,7 +172,7 @@ def publication_precheck(wt_path: str, base_branch: str = "master",
                      + (mt["stderr"] or mt["stdout"] or "erreur inconnue")[:300]}
 
 
-def sync_worktree_base(wt_path: str, base_branch: str = "master") -> dict:
+def sync_worktree_base(wt_path: str, base_branch: str) -> dict:
     """Replace la branche seo sur le dernier origin/<base_branch> SANS toucher
     aux fichiers du worktree. Operation reservee au stade avant premier commit :
     si la branche contient deja des commits propres, elle est refusee pour ne

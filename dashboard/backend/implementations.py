@@ -380,41 +380,6 @@ def implementation_diff(conn: sqlite3.Connection, impl_id: int) -> dict:
     return worktree_diff(impl["worktree_path"], base_commit=impl["base_commit"])
 
 
-def check_before_publication(impl: dict) -> dict:
-    """Garde-fou commun push/PR/fusion : master est re-fetché puis comparé au
-    SHA de depart. Les conflits bloquent sans toucher au worktree — les corrections
-    precedentes sont conservees et pourront etre reprises dans le meme worktree."""
-    pre = publication_precheck(
-        impl["worktree_path"], impl.get("base_branch") or "master",
-        impl.get("base_commit") or impl.get("base_sha"))
-    if not pre.get("ok"):
-        return pre
-    if not pre.get("evolved"):
-        return {"ok": True, "precheck": pre}
-
-    base_short = (pre.get("base_sha") or "")[:8]
-    current_short = (pre.get("current_sha") or "")[:8]
-    if pre.get("conflicts"):
-        files = ", ".join(pre["conflicts"][:8])
-        more = "…" if len(pre["conflicts"]) > 8 else ""
-        return {
-            "ok": False, "precheck": pre,
-            "error": (
-                f"{pre['base_branch']} a evolue depuis le SHA de depart {base_short} "
-                f"(actuel {current_short}). Conflit(s) de fusion detecte(s) dans : {files}{more}. "
-                "Publication bloquee — aucune correction n'a ete perdue ni ecrasee. "
-                "Demandez une correction a Devin en citant ces fichiers, puis relisez le nouveau diff."
-            ),
-        }
-    return {
-        "ok": True, "precheck": pre,
-        "warning": (
-            f"{pre['base_branch']} a evolue depuis le SHA de depart {base_short} "
-            f"(actuel {current_short}), mais la simulation de fusion ne detecte aucun conflit."
-        ),
-    }
-
-
 def revalidate_target(conn: sqlite3.Connection, impl_id: int) -> dict:
     """Retro-attestation d'une implementation ancienne sans instantane Git.
 
@@ -555,16 +520,53 @@ def confirm_production(conn: sqlite3.Connection, impl_id: int, deployed_at: str 
 
 
 def check_before_publication(impl: dict) -> dict:
-    """Check exact target and reviewed commit; never infer a valid publication."""
+    """Garde-fou commun push/PR/fusion — DEUX verifications complementaires exigees :
+
+    1. identite stricte : cible attestee, worktree exact, arbre propre,
+       HEAD identique au commit que l'utilisateur a autorise
+    2. evolution de la base : re-fetch systematique, simulation de fusion sans
+       toucher au worktree — les conflits bloquent, l'evolution propre avertit
+
+    Aucune ne doit etre affaiblie ni court-circuitee : une publication valide
+    les passe toutes. Pas de repli sur une branche en dur."""
     try:
         repo, base = verify_worktree(impl, git)
-        wt = impl["worktree_path"]
-        status = git(wt, ["status", "--porcelain"])
-        head = git(wt, ["rev-parse", "HEAD"])
-        if not status.get("ok") or status.get("stdout") or not head.get("ok"):
-            raise ValueError("worktree sale ou verification impossible")
-        if not impl.get("commit_hash") or head.get("stdout", "").strip() != impl["commit_hash"]:
-            raise ValueError("HEAD ne correspond pas au commit autorise")
-        return {"ok": True, "repo": repo, "base": base}
     except ValueError as exc:
         return {"ok": False, "error": str(exc)}
+    wt = impl["worktree_path"]
+    status = git(wt, ["status", "--porcelain"])
+    head = git(wt, ["rev-parse", "HEAD"])
+    if not status.get("ok") or status.get("stdout") or not head.get("ok"):
+        return {"ok": False, "error": "worktree sale ou verification impossible"}
+    if not impl.get("commit_hash") or head.get("stdout", "").strip() != impl["commit_hash"]:
+        return {"ok": False, "error": "HEAD ne correspond pas au commit autorise"}
+    if not impl.get("base_branch"):
+        return {"ok": False, "error": "branche de base non attestee — revalidation de la cible requise"}
+
+    pre = publication_precheck(wt, impl["base_branch"],
+                               impl.get("base_commit") or impl.get("base_sha"))
+    if not pre.get("ok"):
+        return pre
+    out = {"ok": True, "repo": repo, "base": base, "precheck": pre}
+    if not pre.get("evolved"):
+        return out
+
+    base_short = (pre.get("base_sha") or "")[:8]
+    current_short = (pre.get("current_sha") or "")[:8]
+    if pre.get("conflicts"):
+        files = ", ".join(pre["conflicts"][:8])
+        more = "…" if len(pre["conflicts"]) > 8 else ""
+        return {
+            "ok": False, "precheck": pre,
+            "error": (
+                f"{pre['base_branch']} a evolue depuis le SHA de depart {base_short} "
+                f"(actuel {current_short}). Conflit(s) de fusion detecte(s) dans : {files}{more}. "
+                "Publication bloquee — aucune correction n'a ete perdue ni ecrasee. "
+                "Demandez une correction a Devin en citant ces fichiers, puis relisez le nouveau diff."
+            ),
+        }
+    out["warning"] = (
+        f"{pre['base_branch']} a evolue depuis le SHA de depart {base_short} "
+        f"(actuel {current_short}), mais la simulation de fusion ne detecte aucun conflit."
+    )
+    return out

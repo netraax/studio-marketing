@@ -137,3 +137,18 @@ def test_revalidation_refuse_un_worktree_absent(workspace):
     # le chemin ne correspond pas au pattern impl-<id> attendu — refus net
     res = revalidate_target(conn, 7)
     assert not res["ok"]
+
+
+def test_publication_sans_repli_master_sur_branche_absente(monkeypatch):
+    """Si la branche n'est pas attestee, la verification evolution ne doit JAMAIS
+    etre appelee avec master en repli — le piege multisite d'origine."""
+    import dashboard.backend.implementations as impl_mod
+    monkeypatch.setattr(impl_mod, "verify_worktree", lambda impl, git: ("owner/repo", "master"))
+    monkeypatch.setattr(impl_mod, "git", lambda wt, args, **kw: {"ok": True, "stdout": "a" * 40 if "rev-parse" in args else "", "stderr": ""})
+    calls = []
+    monkeypatch.setattr(impl_mod, "publication_precheck", lambda *a, **kw: calls.append(a) or {"ok": True})
+    res = impl_mod.check_before_publication(
+        {"project_id": "p", "worktree_path": ".", "base_branch": None, "commit_hash": "a" * 40})
+    assert not res["ok"]
+    assert "branche de base" in res["error"]
+    assert calls == []  # publication_precheck jamais appele avec un repli master
