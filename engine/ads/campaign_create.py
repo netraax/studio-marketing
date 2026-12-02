@@ -142,7 +142,7 @@ def build_search_operations(client, customer_id: str, draft: dict):
     return operations, group_indexes
 
 
-def reserve_remote_creation(conn, project_id, campaign_id, customer_id, digest):
+def reserve_remote_creation(conn, project_id, campaign_id, customer_id, digest, version, budget_minor):
     """Persist a one-shot reservation before the remote write.
 
     A crash or uncertain network result leaves the reservation in place.
@@ -153,7 +153,7 @@ def reserve_remote_creation(conn, project_id, campaign_id, customer_id, digest):
     with conn:
         conn.execute("BEGIN IMMEDIATE")
         head = conn.execute(
-            """SELECT v.digest, e.decision
+            """SELECT v.digest, e.decision, v.version
                FROM ads_campaign_versions v
                LEFT JOIN ads_review_events e ON e.project_id=v.project_id
                  AND e.campaign_id=v.campaign_id AND e.version=v.version
@@ -162,13 +162,20 @@ def reserve_remote_creation(conn, project_id, campaign_id, customer_id, digest):
                ORDER BY v.version DESC LIMIT 1""",
             (project_id, campaign_id),
         ).fetchone()
-        if not head or head[0] != digest or head[1] != "reviewed_local":
+        if not head or head[0] != digest or head[1] != "reviewed_local" or head[2] != version:
             return False
         policy = conn.execute(
             "SELECT write_enabled FROM ads_write_policy WHERE project_id=?",
             (project_id,),
         ).fetchone()
         if not policy or policy[0] != 1:
+            return False
+        limit = conn.execute(
+            """SELECT a.ceiling_minor FROM ads_project_policy a JOIN projects p
+               ON p.project_id=a.project_id WHERE a.project_id=? AND a.enabled=1 AND p.active=1""",
+            (project_id,),
+        ).fetchone()
+        if not limit or type(budget_minor) is not int or not 0 < budget_minor <= limit[0]:
             return False
         prior = conn.execute(
             """SELECT 1 FROM ads_operations WHERE project_id=? AND local_campaign_id=?
@@ -244,7 +251,7 @@ def create_search_campaign(conn, config: dict, campaign_id: str, *, validate_onl
             response = {"customer_id": customer_id, "status": "validate_only_ok"}
         else:
             reserved = reserve_remote_creation(conn, config["project_id"], campaign_id,
-                                               customer_id, head["digest"])
+                                               customer_id, head["digest"], head["version"], draft["daily_budget_minor"])
             if not reserved:
                 reason = "Création déjà tentée, brouillon modifié ou autorisation révoquée; vérifier avant tout nouvel envoi."
                 op_id = log_operation(conn, config["project_id"], local_campaign_id=campaign_id,
