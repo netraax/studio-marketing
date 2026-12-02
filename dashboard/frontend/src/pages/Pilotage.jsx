@@ -143,8 +143,15 @@ export default function Pilotage({ project, focus }) {
     return () => clearInterval(iv)
   }, [project])
 
+  const guided = focus?.type === 'devin_guided' ? focus : null
   useEffect(() => {
     if (focus?.type === 'devin_run' && focus.ids?.[0]) setLiveRun(focus.ids[0])
+    if (focus?.type === 'devin_guided' && focus.mission_type) {
+      setLiveRun(null)
+      setForm({ mission_type: focus.mission_type, mode: '', model: '', thought_level: '', custom_prompt: '' })
+      setAdvanced(false)
+      setError(null)
+    }
   }, [focus])
   async function launch() {
     if (launching) return
@@ -159,7 +166,10 @@ export default function Pilotage({ project, focus }) {
         thought_level: form.thought_level || null,
         custom_prompt: form.mission_type === 'custom' ? form.custom_prompt : null,
       }
-      const r = await post('/api/devin/missions', body)
+      const r = guided?.workplan_mission_id
+        ? await post(`/api/projects/${encodeURIComponent(project)}/workplan/missions/${guided.workplan_mission_id}/launch`, {})
+        : await post('/api/devin/missions', body)
+      window.dispatchEvent(new CustomEvent('workplan-changed'))
       setLiveRun(r.run_id)
       loadMissions()
     } catch (e) { setError(e.message) }
@@ -183,16 +193,17 @@ export default function Pilotage({ project, focus }) {
       {!caps.cli_found && <p className="warn-text">CLI Devin non détecté : lancement indisponible. Les conversations enregistrées restent consultables.</p>}
       {!liveRun && caps.cli_found && (
         <div className="launch-panel">
-          <h3>Nouvelle mission — {project}</h3>
+          <h3>{guided ? "Analyse proposée par votre plan de travail" : "Nouvelle mission"} — {project}</h3>
+          {guided && <p className="note">Le type d’analyse est présélectionné par le guide. Vérifiez-le puis lancez Devin ; aucune publication automatique.</p>}
           <div className="form-grid">
             <label>Type de mission
-              <select value={form.mission_type} onChange={e => setForm({ ...form, mission_type: e.target.value })}>
+              <select disabled={!!guided} value={form.mission_type} onChange={e => setForm({ ...form, mission_type: e.target.value })}>
                 {types.types.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}
               </select>
             </label>
           </div>
-          <button className="link" onClick={() => setAdvanced(v => !v)}>{advanced ? 'Masquer les réglages avancés' : 'Réglages avancés (modèle, permissions, réflexion)'}</button>
-          {advanced && <div className="form-grid">
+          {!guided?.workplan_mission_id && <button className="link" onClick={() => setAdvanced(v => !v)}>{advanced ? 'Masquer les réglages avancés' : 'Réglages avancés (modèle, permissions, réflexion)'}</button>}
+          {advanced && !guided?.workplan_mission_id && <div className="form-grid">
             <label>Mode de permission
               <select value={form.mode} onChange={e => setForm({ ...form, mode: e.target.value })}>
                 <option value="">défaut ({types.types.find(t => t.id === form.mission_type)?.default_mode})</option>
@@ -220,7 +231,7 @@ export default function Pilotage({ project, focus }) {
         </div>
       )}
 
-      {liveRun && <MissionLive key={liveRun} runId={liveRun} onClose={() => { setLiveRun(null); loadMissions() }} />}
+      {liveRun && <MissionLive key={liveRun} runId={liveRun} onClose={() => { setLiveRun(null); loadMissions(); window.dispatchEvent(new CustomEvent('workplan-changed')) }} />}
 
       {active.filter(a => a.run_id !== liveRun).length > 0 && <>
         <h3>Missions actives</h3>
