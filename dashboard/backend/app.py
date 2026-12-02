@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+from typing import Literal
 from datetime import datetime, timezone, date as dt_date, timedelta
 from pathlib import Path
 
@@ -792,6 +793,31 @@ def ads_create_remote_campaign(project_id: str, campaign_id: str, inp: AdsCreate
         if result.get("status") == "blocked":
             return result
         return result
+    finally:
+        conn.close()
+
+
+class AdsStatusInput(BaseModel):
+    action: Literal["enable", "pause"]
+    version: int
+    digest: str
+    confirm: bool = False
+    owner_token: SecretStr | None = None
+
+
+@app.post("/api/projects/{project_id}/ads/drafts/{campaign_id}/status")
+def ads_change_remote_status(project_id: str, campaign_id: str, inp: AdsStatusInput):
+    from dashboard.backend.ads_owner import verify_owner_token
+    from engine.ads.campaign_status import change_campaign_status
+    if not inp.confirm:
+        raise HTTPException(400, "Confirmation explicite requise")
+    if not verify_owner_token(inp.owner_token.get_secret_value() if inp.owner_token else ""):
+        raise HTTPException(403, "Autorisation propriétaire absente ou invalide")
+    config = _ads_project_config(project_id)
+    conn = db()
+    try:
+        return change_campaign_status(conn, config, campaign_id, action=inp.action,
+                                      version=inp.version, digest=inp.digest)
     finally:
         conn.close()
 
