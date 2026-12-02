@@ -18,11 +18,10 @@ détaille chaque étape. Mémoire permanente : SQLite + `reports/` + `docs/`.
 2. Exécuter le moteur (il gère init + gsc_collect + audit + opportunities + persistance) :
 
 ```
-PYTHONIOENCODING=utf-8 .venv/Scripts/python.exe engine/missions.py run <project_id> --fixture
+PYTHONIOENCODING=utf-8 .venv/Scripts/python.exe engine/missions.py run <project_id> --no-fixture
 ```
 
-(`--no-fixture` pour interdire les fixtures. Sans credentials Google, le mode fixture
-est MARQUÉ — jamais présenté comme réel.)
+(Le cycle du Studio utilise toujours `--no-fixture`. `--fixture` est réservé à un test explicitement demandé, jamais à une actualisation réelle.)
 3. Lire les enveloppes produites dans `reports/<project_id>/<date>/step_*.json`.
 
 ## Étape B/C/D — Analyse (le moteur a collecté ; toi tu juges)
@@ -86,6 +85,8 @@ Si des missions précédentes existent (`engine/missions.py status <project_id>`
 - comparer les stats avant/après UNIQUEMENT sur des périodes comparables et complètes
 - NE PAS attribuer automatiquement une évolution à une action SEO par simple succession
 - tenir compte du recul disponible ; les mesures sans recul restent « en attente »
+- avant de reproposer une action, vérifier son historique, les preuves de publication et les mesures existantes ; une action déjà publiée n'est pas à refaire sans signal nouveau et justification documentée.
+- ne pas fabriquer une mission pour remplir la journée ; si les données sont insuffisantes, conserver le suivi en attente.
 
 ## Restrictions absolues
 
