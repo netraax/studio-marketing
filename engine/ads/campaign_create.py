@@ -26,6 +26,9 @@ def creation_precheck(conn, config: dict, campaign_id: str) -> dict:
         reasons.append("seuls les brouillons Search schema_version=2 sont créables")
     if draft.get("measurement_status") == "missing":
         reasons.append("mesure des conversions à définir avant création réelle")
+    if draft.get("bidding_strategy") == "manual_cpc" and any(
+            not group.get("cpc_bid_micros") for group in draft.get("ad_groups", [])):
+        reasons.append("enchère CPC manuelle explicite requise pour chaque groupe")
     write = write_policy_status(conn, config["project_id"])
     if not write["write_enabled"]:
         reasons.append(write.get("reason") or "écriture Google Ads non autorisée")
