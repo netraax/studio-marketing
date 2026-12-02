@@ -53,17 +53,17 @@ def create_seo_worktree(repo_path: str, impl_id: int, title: str,
         return {"ok": False, "error": f"le worktree existe deja: {wt_dir}"}
 
     # rafraichir la reference distante — lecture seule, aucune ecriture sur le working tree
-    git(repo, ["fetch", "origin", base_branch], timeout=120)
+    fetched = git(repo, ["fetch", "origin", base_branch], timeout=120)
+    if not fetched["ok"]:
+        return {"ok": False, "error": "actualisation de la branche distante impossible"}
 
-    base = f"origin/{base_branch}"
-    check = git(repo, ["rev-parse", "--verify", base])
+    base = f"refs/remotes/origin/{base_branch}"
+    check = git(repo, ["rev-parse", "--verify", base + "^{commit}"])
     if not check["ok"]:
-        base = base_branch  # repli sur la branche locale si pas de distante
-        check = git(repo, ["rev-parse", "--verify", base])
-        if not check["ok"]:
-            return {"ok": False, "error": f"branche de base introuvable: {base_branch}"}
+        return {"ok": False, "error": f"branche de base distante introuvable: {base_branch}"}
+    base_commit = check["stdout"].strip()
 
-    res = git(repo, ["worktree", "add", str(wt_dir), "-b", branch, base], timeout=120)
+    res = git(repo, ["worktree", "add", str(wt_dir), "-b", branch, base_commit], timeout=120)
     if not res["ok"]:
         return {"ok": False, "error": f"echec worktree add: {res['stderr'][:300]}"}
 
@@ -72,7 +72,7 @@ def create_seo_worktree(repo_path: str, impl_id: int, title: str,
     ignored = ign["ok"]
 
     return {
-        "ok": True, "worktree_path": str(wt_dir), "branch": branch, "base": base,
+        "ok": True, "worktree_path": str(wt_dir), "branch": branch, "base": base, "base_commit": base_commit,
         "gitignore_covered": ignored,
         "note": None if ignored else ".seo-worktrees n'est pas dans .gitignore — invisible dans le working tree personnel uniquement si ignore",
     }
@@ -95,14 +95,18 @@ def worktree_status(wt_path: str) -> dict:
     }
 
 
-def worktree_diff(wt_path: str, max_chars: int = 30000) -> dict:
+def worktree_diff(wt_path: str, max_chars: int = 30000, *, base_commit: str | None = None) -> dict:
     """Diff des modifications — non commitees d'abord ; si tout est deja commite,
     diff de la branche entiere vs master (le contenu reel de l'implementation).
     Sans ce repli, impossible de relire les modifications apres le commit."""
     wt = Path(wt_path)
     if not wt.exists():
         return {"ok": False, "error": "worktree introuvable"}
-    d = git(wt, ["diff", "HEAD"], timeout=30)
+    if not base_commit or not re.fullmatch(r"[0-9a-f]{40,64}", base_commit):
+        return {"ok": False, "error": "commit de base non atteste — diff complet indisponible"}
+    d = git(wt, ["diff", base_commit, "--"], timeout=30)
+    if not d["ok"]:
+        return {"ok": False, "error": "diff impossible"}
     text = d["stdout"] or ""
     # les fichiers nouvellement crees (non suivis) ne sont pas dans git diff —
     # sans eux, un sitemap.xml fraichement genere serait invisible a la relecture
@@ -121,13 +125,7 @@ def worktree_diff(wt_path: str, max_chars: int = 30000) -> dict:
                 text += header + body
         except (OSError, UnicodeDecodeError):
             pass
-    source = "non_commite"
-    if not text.strip():
-        # tout est commite — montrer le diff de la branche vs master
-        d2 = git(wt, ["diff", "master...HEAD"], timeout=30)
-        if d2["ok"] and (d2["stdout"] or "").strip():
-            text = d2["stdout"]
-            source = "branche_vs_master"
+    source = "branche_vs_commit_base"
     return {"ok": True, "diff": text[:max_chars], "truncated": len(text) > max_chars, "source": source}
 
 

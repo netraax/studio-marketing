@@ -124,7 +124,7 @@ function PrPanel({ impl, onRefresh }) {
   async function doMerge() {
     setBusy('merge')
     const r = await post(`/api/implementations/${impl.id}/pr/merge`, { confirm: true }).catch(e => ({ error: e.message }))
-    if (r.ok) { setMsg({ ok: true, text: 'fusion effectuée dans master — le déploiement démarre, ce n’est PAS encore en ligne' }); setConfirmMerge(false); refreshStatus(); onRefresh() }
+    if (r.ok) { setMsg({ ok: true, text: 'fusion effectuée dans la branche principale — le déploiement démarre, ce n’est PAS encore en ligne' }); setConfirmMerge(false); refreshStatus(); onRefresh() }
     else setMsg({ ok: false, text: 'échec fusion : ' + (r.error || '?') })
     setBusy('')
   }
@@ -154,7 +154,7 @@ function PrPanel({ impl, onRefresh }) {
         <div className="pr-status">
           <div className="pr-line">
             <span className={`badge ${merged ? 'completed' : pr.state === 'open' ? 'running' : 'cancelled'}`}>
-              PR #{pr.number} — {merged ? 'fusionnée dans master' : pr.state}
+              PR #{pr.number} — {merged ? 'fusionnée dans la branche principale' : pr.state}
             </span>
             {pr.mergeable === false && !merged && <span className="badge error">conflits détectés</span>}
             {pr.mergeable === true && !merged && <span className="badge completed">aucun conflit</span>}
@@ -181,13 +181,13 @@ function PrPanel({ impl, onRefresh }) {
           {!merged && pr.state === 'open' && (
             <div className="pr-merge-zone">
               {!confirmMerge ? (
-                <button className="ko" onClick={() => setConfirmMerge(true)}>autoriser la fusion dans master</button>
+                <button className="ko" onClick={() => setConfirmMerge(true)}>autoriser la fusion dans la branche principale</button>
               ) : (
                 <div className="pr-confirm">
-                  <strong>fusion réelle et irréversible dans master.</strong>
+                  <strong>fusion réelle et irréversible dans la branche principale.</strong>
                   <span className="small dim">le déploiement démarrera ensuite — la correction ne sera en ligne qu'après vérification.</span>
                   <div className="actions">
-                    <button className="ko" disabled={busy} onClick={doMerge}>{busy === 'merge' ? 'fusion…' : 'oui, fusionner dans master'}</button>
+                    <button className="ko" disabled={busy} onClick={doMerge}>{busy === 'merge' ? 'fusion…' : 'oui, fusionner dans la branche principale'}</button>
                     <button className="link" onClick={() => setConfirmMerge(false)}>annuler</button>
                   </div>
                 </div>

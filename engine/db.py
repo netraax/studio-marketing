@@ -614,6 +614,9 @@ def ensure_columns(conn):
     """Ajouts de colonnes idempotents — contrairement aux migrations scriptees."""
     _ensure_column(conn, "implementations", "pr_number", "INTEGER")
     _ensure_column(conn, "implementations", "pr_url", "TEXT")
+    _ensure_column(conn, "implementations", "target_repo", "TEXT")
+    _ensure_column(conn, "implementations", "target_local_path", "TEXT")
+    _ensure_column(conn, "implementations", "base_commit", "TEXT")
 
 
 

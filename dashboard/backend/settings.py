@@ -6,6 +6,8 @@ Multi-projets par construction : chaque projet a son clients/<id>/config.json.
 from __future__ import annotations
 
 import json
+import re
+from engine.project_target import normalize_repo
 import subprocess
 from pathlib import Path
 
@@ -14,6 +16,8 @@ CLIENTS = ROOT / "clients"
 
 
 def config_path(project_id: str) -> Path:
+    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]*", project_id):
+        raise ValueError("identifiant projet invalide")
     return CLIENTS / project_id / "config.json"
 
 
@@ -75,8 +79,8 @@ def verify_source_access(project_id: str) -> dict:
     branch = _git(path, ["branch", "--show-current"])
     out["checks"]["current_branch"] = branch["stdout"] if branch["ok"] else None
 
-    main = (cfg.get("source") or {}).get("main_branch", "master")
-    exists = _git(path, ["rev-parse", "--verify", main])
+    main = (cfg.get("source") or {}).get("main_branch")
+    exists = _git(path, ["rev-parse", "--verify", f"refs/heads/{main}"]) if main else {"ok": False}
     out["checks"]["main_branch"] = main
     out["checks"]["main_branch_exists"] = exists["ok"]
 
@@ -89,11 +93,17 @@ def verify_source_access(project_id: str) -> dict:
     out["checks"]["clean"] = len(dirty) == 0
 
     configured_repo = (cfg.get("source") or {}).get("github_repo", "")
-    out["checks"]["remote_matches_config"] = bool(configured_repo) and configured_repo.rstrip(".git") in (out["checks"]["remote_url"] or "")
+    try:
+        out["checks"]["remote_matches_config"] = normalize_repo(configured_repo) == normalize_repo(out["checks"]["remote_url"])
+        push = _git(path, ["remote", "get-url", "--push", "--all", "origin"])
+        out["checks"]["push_remote_matches_config"] = bool(push["ok"] and push["stdout"] and all(normalize_repo(u) == normalize_repo(configured_repo) for u in push["stdout"].splitlines()))
+    except ValueError:
+        out["checks"]["remote_matches_config"] = False
+        out["checks"]["push_remote_matches_config"] = False
 
     out["ok"] = all([
         out["checks"]["path_exists"], out["checks"]["is_git_repo"],
-        out["checks"]["remote_url"], out["checks"]["main_branch_exists"],
+        out["checks"]["remote_matches_config"], out["checks"]["push_remote_matches_config"], out["checks"]["main_branch_exists"],
     ])
     if not out["checks"]["clean"]:
         out["warning"] = (

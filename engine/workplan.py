@@ -180,7 +180,7 @@ def tmpl_suivi_implementation(impl: dict) -> dict:
             "Vérifiez ce que Devin a modifié (diff dans Validations).",
             "Autorisez le commit puis envoyez la branche sur GitHub.",
             "Créez la Pull Request depuis le studio, vérifiez conflits et contrôles.",
-            "Autorisez la fusion dans master — votre décision, irréversible.",
+            "Autorisez la fusion dans la branche principale — votre décision, irréversible.",
             "Attendez le déploiement : la fusion n'est PAS le déploiement.",
             "Vérifiez la correction réellement visible en ligne, puis confirmez la publication.",
         ],
@@ -191,7 +191,7 @@ def tmpl_suivi_implementation(impl: dict) -> dict:
             step("push", "Branche envoyée sur GitHub", "impl_status", states=["push_effectue", "production_confirmee"]),
             step("pr_created", "Pull Request créée", "pr_created"),
             step("pr_checks", "Conflits et contrôles GitHub vérifiés", "manual", manual=True),
-            step("pr_merged", "Fusion dans master effectuée", "pr_merged"),
+            step("pr_merged", "Fusion dans la branche principale effectuée", "pr_merged"),
             step("deploy_wait", "Déploiement terminé — correction visible en ligne", "deploy_verified"),
             step("production", "Publication confirmée — suivi SEO démarré", "impl_status", states=["production_confirmee"]),
         ]},
@@ -692,34 +692,32 @@ def eval_step(conn: sqlite3.Connection, project_id: str, mission: dict, st: dict
         return ok, f"PR #{r[0]} — {r[1]}" if ok else None
 
     if t == "pr_merged":
-        # detection REELLE de la fusion sur GitHub — cache 5 min pour ne pas spammer l'API
-        cached = _cache_get(mission, "pr_merged", ttl_seconds=300)
-        if cached is not None:
-            return cached["merged"], cached.get("proof")
+        # Old cached evidence may have been collected on the wrong repository.
         links = json.loads(mission["links_json"] or "{}")
         impl_id = links.get("implementation_id")
-        r = conn.execute("SELECT pr_number, branch FROM implementations WHERE id=?", (impl_id,)).fetchone() if impl_id else None
-        merged, proof = False, None
+        row = conn.execute("SELECT * FROM implementations WHERE id=? AND project_id=?", (impl_id, project_id)).fetchone()
+        if not row:
+            return False, None
+        impl = dict(row)
         try:
             from engine import github_sync as gh
-            repo = "netraax/Vintalyze"
-            if r and r[0]:
-                st = gh.pr_status(repo, r[0])
-                if st.get("ok"):
-                    merged = bool(st.get("merged"))
-                    proof = f"PR #{r[0]} fusionnee dans master" if merged else None
-            elif r and r[1]:
-                found = gh.find_open_pr(repo, r[1])
-                if found and found.get("merged"):
-                    merged = True
-                    proof = f"PR #{found['number']} fusionnee dans master"
-                    conn.execute("UPDATE implementations SET pr_number=?, pr_url=? WHERE id=?",
-                                 (found["number"], found["url"], impl_id))
-                    conn.commit()
-        except Exception:
-            pass
-        _cache_set(mission, "pr_merged", {"merged": merged, "proof": proof})
-        return merged, proof
+            from engine.project_target import implementation_target
+            repo, base = implementation_target(impl)
+            key = f"pr_merged:{repo}:{base}:{impl.get('commit_hash')}"
+            cached = _cache_get(mission, key, ttl_seconds=300)
+            if cached is not None:
+                return cached["merged"], cached.get("proof")
+            number = impl.get("pr_number")
+            if not number:
+                found = gh.find_open_pr(repo, impl["branch"], base=base, expected_sha=impl.get("commit_hash"))
+                number = found["number"] if found else None
+            st = gh.pr_status(repo, number) if number else {}
+            merged = gh.pr_matches(st, repo, impl["branch"], base, impl.get("commit_hash")) and bool(st.get("merged"))
+            proof = f"{repo} PR #{number} fusionnee dans {base}" if merged else None
+            _cache_set(mission, key, {"merged": merged, "proof": proof})
+            return merged, proof
+        except (ValueError, KeyError):
+            return False, None
 
     if t == "deploy_verified":
         # la fusion n'est PAS le deploiement — preuve = correction visible sur le site en ligne
@@ -965,14 +963,14 @@ def step_action(mission_type: str, step_id: str, links: dict) -> dict | None:
                        "La correction est visible en ligne — confirmez la publication pour demarrer le suivi SEO (mesures J+7/14/28)",
                        "Confirmer la publication"),
         "pr_created": ("validations", focus("implementation", [impl_id] if impl_id else rec_ids),
-                       "Creez la Pull Request depuis le studio — elle propose vos modifications pour master, sans rien fusionner",
+                       "Creez la Pull Request depuis le studio — elle propose vos modifications pour la branche principale, sans rien fusionner",
                        "Creer la pull request"),
         "pr_checks": ("validations", focus("implementation", [impl_id] if impl_id else rec_ids),
                       "Verifiez l'absence de conflits et les controles GitHub avant de decider",
                       "Verifier le statut PR"),
         "pr_merged": ("validations", focus("implementation", [impl_id] if impl_id else rec_ids),
-                      "Autorisez la fusion dans master — irreversible, c'est votre seule decision manuelle critique",
-                      "Autoriser la fusion dans master"),
+                      "Autorisez la fusion dans la branche principale — irreversible, c'est votre seule decision manuelle critique",
+                      "Autoriser la fusion dans la branche principale"),
         "deploy_wait": ("validations", focus("implementation", [impl_id] if impl_id else rec_ids),
                         "La fusion n'est PAS le deploiement — le site se reconstruit (quelques minutes). Verifiez que la correction est visible en ligne",
                         "Verifier en production"),

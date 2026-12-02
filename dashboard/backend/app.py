@@ -1601,7 +1601,15 @@ def reactivate_workplan_mission(mission_id: int, project_id: str):
 # ---------- Pull Requests GitHub + verification production ----------
 from engine import github_sync as gh  # noqa: E402
 
-REPO = "netraax/Vintalyze"
+from engine.project_target import implementation_target
+
+
+def _git_target(conn, impl):
+    try:
+        return implementation_target(dict(impl))
+    except ValueError as exc:
+        conn.close()
+        raise HTTPException(409, str(exc)) from exc
 
 
 def _impl_row(conn, impl_id):
@@ -1627,7 +1635,8 @@ def create_pull_request(impl_id: int):
     body = ("Implementation SEO generee par le Marketing Studio." + chr(10) + chr(10)
             + "Recommandations traitees :" + chr(10) + titles + chr(10) + chr(10)
             + "Diff relu, commit et push autorises par l'utilisateur.")
-    res = gh.create_pr(REPO, impl["branch"], "master", f"seo: implementation #{impl_id}", body)
+    repo, base = _git_target(conn, impl)
+    res = gh.create_pr(repo, impl["branch"], base, f"seo: implementation #{impl_id}", body, expected_sha=impl["commit_hash"])
     if res.get("ok"):
         conn.execute("UPDATE implementations SET pr_number=?, pr_url=? WHERE id=?", (res["number"], res["url"], impl_id))
         conn.commit()
@@ -1641,9 +1650,10 @@ def create_pull_request(impl_id: int):
 def pull_request_status(impl_id: int):
     conn = db()
     impl = _impl_row(conn, impl_id)
+    repo, base = _git_target(conn, impl)
     number = impl["pr_number"]
     if not number:
-        found = gh.find_open_pr(REPO, impl["branch"])
+        found = gh.find_open_pr(repo, impl["branch"], base=base, expected_sha=impl["commit_hash"])
         if found:
             number = found["number"]
             conn.execute("UPDATE implementations SET pr_number=?, pr_url=? WHERE id=?", (number, found["url"], impl_id))
@@ -1651,7 +1661,9 @@ def pull_request_status(impl_id: int):
     conn.close()
     if not number:
         return {"ok": True, "exists": False}
-    st = gh.pr_status(REPO, number)
+    st = gh.pr_status(repo, number)
+    if not gh.pr_matches(st, repo, impl["branch"], base, impl["commit_hash"]):
+        raise HTTPException(409, "identite PR ou commit non confirme")
     st["exists"] = True
     return st
 
@@ -1674,11 +1686,12 @@ def merge_pull_request(impl_id: int, inp: MergeInput):
     if not number:
         conn.close()
         raise HTTPException(400, "aucune PR creee pour cette implementation")
+    repo, base = _git_target(conn, impl)
     gate = impl_mod.check_before_publication(dict(impl))
     conn.close()
     if not gate.get("ok"):
         raise HTTPException(409, gate.get("error", "verification pre-fusion impossible"))
-    return gh.merge_pr(REPO, number)
+    return gh.merge_pr(repo, number, head=impl["branch"], base=base, expected_sha=impl["commit_hash"])
 
 
 @app.get("/api/implementations/{impl_id}/production-check")
