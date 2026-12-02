@@ -35,19 +35,52 @@ function Kpi({ label, m, unit = '', precisionNote }) {
   )
 }
 
-// Marqueur de mise en production : losange lime + infobulle native au survol.
+// Verdict d'une action : mesure en cours / positif / neutre / negatif,
+// base sur l'horizon complet le plus long disponible — jamais au-dela des donnees.
+function actionVerdict(action) {
+  const hs = action.horizons || {}
+  let best = null
+  for (const h of [90, 60, 28, 14, 7]) {
+    const hz = hs[String(h)]
+    if (hz && hz.status === 'complete') { best = { h, ...hz }; break }
+  }
+  if (!best) {
+    const h7 = hs['7']
+    const progress = h7 ? `${h7.days_available}/7 j` : null
+    return { state: 'mesure', label: 'mesure en cours', progress }
+  }
+  const d = best.delta_clicks_pct !== null ? best.delta_clicks_pct : best.delta_impressions_pct
+  if (d === null || d === undefined) return { state: 'neutre', label: `J+${best.h} mesuré — indéterminé`, horizon: best.h }
+  const state = d > 5 ? 'positif' : d < -5 ? 'negatif' : 'neutre'
+  return { state, label: `J+${best.h} : ${d > 0 ? '+' : ''}${d}%`, horizon: best.h, delta: d }
+}
+
+const VERDICT_COLORS = { positif: '#C2F785', neutre: '#E3B341', negatif: '#F77', mesure: '#5A6274' }
+
+// Marqueur de mise en production : losange colore selon le verdict mesure,
+// infobulle native au survol. Plusieurs actions le meme jour se decalent verticalement.
 function DeployDot(props) {
   const { cx, cy, payload, deploys } = props
   if (!deploys || !payload) return null
-  const dep = deploys.find(d => d.deployed_at === payload.date)
-  if (!dep) return null
+  const sameDay = deploys.filter(d => d.deployed_at === payload.date)
+  if (!sameDay.length) return null
   return (
-    <polygon
-      points={`${cx},${cy - 9} ${cx + 7},${cy} ${cx},${cy + 9} ${cx - 7},${cy}`}
-      fill="#C2F785" stroke="#0C0E14" strokeWidth={1.5}
-    >
-      <title>{`${dep.deployed_at} — mise en production\n${dep.title}\n(portée : ${dep.scope_type}${dep.scope_value ? ` ${dep.scope_value}` : ''})`}</title>
-    </polygon>
+    <g>
+      {sameDay.map((dep, i) => {
+        const v = actionVerdict(dep)
+        const color = VERDICT_COLORS[v.state]
+        const off = i * 8 - (sameDay.length - 1) * 4
+        return (
+          <polygon key={dep.recommendation_id}
+            points={`${cx},${cy - 8 + off} ${cx + 6},${cy + off} ${cx},${cy + 8 + off} ${cx - 6},${cy + off}`}
+            fill={v.state === 'mesure' ? 'none' : color} stroke={color} strokeWidth={1.8}
+            style={{ cursor: 'pointer' }}
+          >
+            <title>{`${dep.deployed_at} — ${dep.title}\n${v.state === 'mesure' ? 'mesure en cours' + (v.progress ? ` (${v.progress} vers J+7)` : '') : `verdict ${v.label} clics`}\nportée : ${dep.scope_type}`}</title>
+          </polygon>
+        )
+      })}
+    </g>
   )
 }
 
@@ -346,9 +379,24 @@ export default function Overview({ project }) {
           <p className="small dim chart-legend-note">
             ligne violette verticale = début d'utilisation du studio{studioStart ? ` (${studioStart})` : ''}
             {publishedCount > 0
-              ? ' · losanges lime = mises en production (survoler pour le détail)'
+              ? ' · losanges = mises en production, colorés selon le verdict mesuré (survoler pour le détail)'
               : ' · aucune mise en production déclarée pour l\'instant'}
           </p>
+          {publishedCount > 0 && (
+            <div className="verdict-strip">
+              {(['positif', 'neutre', 'negatif', 'mesure']).map(state => {
+                const n = acts.actions.filter(a => actionVerdict(a).state === state).length
+                if (!n) return null
+                const labels = { positif: 'positive(s)', neutre: 'neutre(s)', negatif: 'en régression', mesure: 'en cours de mesure' }
+                return (
+                  <span key={state} className="verdict-chip" style={{ borderColor: VERDICT_COLORS[state], color: VERDICT_COLORS[state] }}>
+                    {n} {labels[state]}
+                  </span>
+                )
+              })}
+              <span className="small dim verdict-note">corrélation observée — pas une preuve de causalité</span>
+            </div>
+          )}
         </div>
       )}
 
