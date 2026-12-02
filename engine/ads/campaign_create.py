@@ -142,6 +142,67 @@ def build_search_operations(client, customer_id: str, draft: dict):
     return operations, group_indexes
 
 
+def reserve_remote_creation(conn, project_id, campaign_id, customer_id, digest):
+    """Persist a one-shot reservation before the remote write.
+
+    A crash or uncertain network result leaves the reservation in place.
+    Reconciliation must be explicit; never automatically resend a mutation.
+    """
+    from .drafts import now_iso
+
+    with conn:
+        conn.execute("BEGIN IMMEDIATE")
+        head = conn.execute(
+            """SELECT v.digest, e.decision
+               FROM ads_campaign_versions v
+               LEFT JOIN ads_review_events e ON e.project_id=v.project_id
+                 AND e.campaign_id=v.campaign_id AND e.version=v.version
+                 AND e.digest=v.digest
+               WHERE v.project_id=? AND v.campaign_id=?
+               ORDER BY v.version DESC LIMIT 1""",
+            (project_id, campaign_id),
+        ).fetchone()
+        if not head or head[0] != digest or head[1] != "reviewed_local":
+            return False
+        policy = conn.execute(
+            "SELECT write_enabled FROM ads_write_policy WHERE project_id=?",
+            (project_id,),
+        ).fetchone()
+        if not policy or policy[0] != 1:
+            return False
+        prior = conn.execute(
+            """SELECT 1 FROM ads_operations WHERE project_id=? AND local_campaign_id=?
+               AND operation='create_search_campaign' AND validate_only=0
+               AND status IN ('created_paused', 'error', 'creation_uncertain') LIMIT 1""",
+            (project_id, campaign_id),
+        ).fetchone()
+        if prior:
+            return False
+        cur = conn.execute(
+            """INSERT INTO ads_external_campaigns
+               (project_id, local_campaign_id, customer_id, status, created_at)
+               VALUES (?,?,?,'creation_pending',?)
+               ON CONFLICT(project_id, local_campaign_id) DO NOTHING""",
+            (project_id, campaign_id, customer_id, now_iso()),
+        )
+        return cur.rowcount == 1
+
+
+def record_remote_creation(conn, project_id, campaign_id, resource_name):
+    """Persist the confirmed Google resource before returning success."""
+    from .drafts import now_iso
+
+    with conn:
+        cur = conn.execute(
+            """UPDATE ads_external_campaigns SET resource_name=?, external_campaign_id=?,
+               status='created_paused', last_verified_at=?
+               WHERE project_id=? AND local_campaign_id=? AND status='creation_pending'""",
+            (resource_name, resource_name.rsplit("/", 1)[-1], now_iso(), project_id, campaign_id),
+        )
+        if cur.rowcount != 1:
+            raise RuntimeError("Réservation de création absente; rapprochement manuel requis")
+
+
 def create_search_campaign(conn, config: dict, campaign_id: str, *, validate_only: bool = True) -> dict:
     """Crée une campagne PAUSED. Avec validate_only=True, aucune ressource n'est créée."""
     if type(validate_only) is not bool:
@@ -154,8 +215,9 @@ def create_search_campaign(conn, config: dict, campaign_id: str, *, validate_onl
         return {"status": "blocked", "reasons": check["reasons"], "operation_id": op_id}
     head = check["campaign"]
     draft = head["draft"]
-    customer_id = resolve_customer_id(config)
+    reserved = False
     try:
+        customer_id = resolve_customer_id(config)
         client = load_client()
         if fetch_customer_info(client, customer_id).get("currency_code") != draft["currency"]:
             raise ValueError("La devise du compte Google Ads ne correspond pas au brouillon")
@@ -173,8 +235,18 @@ def create_search_campaign(conn, config: dict, campaign_id: str, *, validate_onl
         if validate_only:
             response = {"customer_id": customer_id, "status": "validate_only_ok"}
         else:
+            reserved = reserve_remote_creation(conn, config["project_id"], campaign_id,
+                                               customer_id, head["digest"])
+            if not reserved:
+                reason = "Création déjà tentée, brouillon modifié ou autorisation révoquée; vérifier avant tout nouvel envoi."
+                op_id = log_operation(conn, config["project_id"], local_campaign_id=campaign_id,
+                                      operation="create_search_campaign", status="blocked",
+                                      validate_only=False, payload_digest=head["digest"], error=reason)
+                return {"status": "blocked", "reasons": [reason], "operation_id": op_id}
             request["validate_only"] = False
             result = service.mutate(request=request, retry=None)
+            record_remote_creation(conn, config["project_id"], campaign_id,
+                                   result.mutate_operation_responses[1].campaign_result.resource_name)
             results = result.mutate_operation_responses
             response = {
                 "customer_id": customer_id,
@@ -192,7 +264,8 @@ def create_search_campaign(conn, config: dict, campaign_id: str, *, validate_onl
         return {"status": response["status"], "operation_id": op_id, "response": response}
     except Exception as exc:
         message = public_error(exc)
+        status = "creation_uncertain" if reserved else "error"
         op_id = log_operation(conn, config["project_id"], local_campaign_id=campaign_id,
-                              operation="create_search_campaign", status="error",
+                              operation="create_search_campaign", status=status,
                               validate_only=validate_only, payload_digest=head["digest"], error=message)
-        return {"status": "error", "operation_id": op_id, "error": message}
+        return {"status": status, "operation_id": op_id, "error": message}
