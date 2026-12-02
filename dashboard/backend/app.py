@@ -176,6 +176,7 @@ def _daily_series(conn: sqlite3.Connection, project_id: str) -> list[dict]:
     data = rows(conn, """
         SELECT dimension_keys AS date, clicks, impressions, ctr, position
         FROM gsc_stats WHERE project_id=? AND dimensions='date' AND data_nature='real'
+        ORDER BY collected_at, id
     """, (project_id,))
     by_date: dict = {}
     for r in data:
@@ -494,11 +495,7 @@ def seo_actions(project_id: str):
 @app.get("/api/projects/{project_id}/timeseries")
 def timeseries(project_id: str):
     conn = db()
-    daily = rows(conn, """
-        SELECT dimension_keys AS date, clicks, impressions, ctr, position
-        FROM gsc_stats WHERE project_id=? AND dimensions='date' AND data_nature='real'
-        ORDER BY dimension_keys
-    """, (project_id,))
+    daily = _daily_series(conn, project_id)
     conn.close()
     return {"project_id": project_id, "series": daily, "data_nature": "real",
             "note": "donnees GSC reelles, retard naturel ~3 jours"}
@@ -1207,7 +1204,18 @@ def refresh_gsc(project_id: str):
                     raise ValueError("Lignes Google absentes")
                 conn = db()
                 try:
-                    inserted = insert_gsc_rows(conn, project_id, datetime.now(timezone.utc).isoformat(), first, last, dimensions, data, "real")
+                    collected_at = datetime.now(timezone.utc).isoformat()
+                    inserted = insert_gsc_rows(conn, project_id, collected_at, first, last, dimensions, data, "real")
+                    # Une nouvelle réponse Google peut corriger des lignes de la même fenêtre.
+                    with conn:
+                        for row in data:
+                            keys = "|".join(row.get("keys") or []) or "_site_total"
+                            conn.execute("""
+                                UPDATE gsc_stats SET collected_at=?, clicks=?, impressions=?, ctr=?, position=?
+                                WHERE project_id=? AND start_date=? AND end_date=? AND dimensions=?
+                                  AND dimension_keys=? AND data_nature='real'
+                            """, (collected_at, row.get("clicks"), row.get("impressions"), row.get("ctr"),
+                                  row.get("position"), project_id, first, last, dimensions, keys))
                 finally:
                     conn.close()
                 results[dimensions] = {"ok": True, "rows": len(data), "inserted": inserted, "period": {"start": first, "end": last}}
@@ -2109,7 +2117,7 @@ def launch_guided_analysis(project_id: str, mission_id: int):
                    for r in list(manager.runs.values())):
                 raise HTTPException(409, "Une analyse du même type est déjà en cours dans Devin")
             try:
-                run = manager.start(project_id, kind, "plan", None, None, None)
+                run = manager.start(project_id, kind, MISSION_TYPES[kind]["default_mode"], None, None, None)
             except ValueError as exc:
                 raise HTTPException(400, str(exc)) from exc
             links["run_id"] = run.run_id
