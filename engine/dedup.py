@@ -152,12 +152,15 @@ def upsert_recommendation(conn: sqlite3.Connection, project_id: str, title: str,
     # des action_type differents selon les missions — la signature du titre est
     # la veritable cle, le type n'est qu'un indice
     rows = [dict(r) for r in conn.execute(
-        """SELECT id, title, detail, priority, lifecycle, opportunity_id, mission_id FROM recommendations
+        """SELECT id, title, detail, priority, lifecycle, opportunity_id, mission_id, action_type FROM recommendations
            WHERE project_id=?
            AND COALESCE(lifecycle, 'en_attente') NOT IN ('fusionnee', 'rejetee')""",
         (project_id,)).fetchall()]
     sig = normalize(title)
     for r in rows:
+        # Scoped Ads reviews are immutable snapshots, not fuzzy SEO duplicates.
+        if str(r.get("action_type") or "").startswith("ads_campaign_"):
+            continue
         if recouvrement(sig, normalize(r["title"])) >= SEUIL_RECOUVREMENT:
             now = datetime.now(timezone.utc).isoformat()
             new_detail = r["detail"] or ""
