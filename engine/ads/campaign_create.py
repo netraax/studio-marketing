@@ -68,6 +68,7 @@ def build_search_operations(client, customer_id: str, draft: dict):
     campaign = create("campaign_operation")
     campaign.resource_name = campaign_resource
     campaign.name = draft["campaign_name"]
+    # The parent is the serving gate; children are ready but cannot serve under PAUSED.
     campaign.status = client.enums.CampaignStatusEnum.PAUSED
     campaign.advertising_channel_type = client.enums.AdvertisingChannelTypeEnum.SEARCH
     campaign.campaign_budget = budget_resource
@@ -113,7 +114,7 @@ def build_search_operations(client, customer_id: str, draft: dict):
         adgroup.resource_name = resource
         adgroup.name = group["name"]
         adgroup.campaign = campaign_resource
-        adgroup.status = client.enums.AdGroupStatusEnum.PAUSED
+        adgroup.status = client.enums.AdGroupStatusEnum.ENABLED
         adgroup.type = client.enums.AdGroupTypeEnum.SEARCH_STANDARD
         if group.get("cpc_bid_micros"):
             adgroup.cpc_bid_micros = group["cpc_bid_micros"]
@@ -122,13 +123,13 @@ def build_search_operations(client, customer_id: str, draft: dict):
         for keyword in group["keywords"]:
             criterion = create("ad_group_criterion_operation")
             criterion.ad_group = resource
-            criterion.status = client.enums.AdGroupCriterionStatusEnum.PAUSED
+            criterion.status = client.enums.AdGroupCriterionStatusEnum.ENABLED
             criterion.keyword.text = keyword["text"]
             criterion.keyword.match_type = getattr(client.enums.KeywordMatchTypeEnum, MATCH_TYPES[keyword["match_type"]])
 
     for group, resource in zip(draft["ad_groups"], group_resources):
         group_ad = create("ad_group_ad_operation")
-        group_ad.status = client.enums.AdGroupAdStatusEnum.PAUSED
+        group_ad.status = client.enums.AdGroupAdStatusEnum.ENABLED
         group_ad.ad_group = resource
         group_ad.ad.final_urls.append(group["landing_url"])
         for text in group["headlines"]:
@@ -180,7 +181,7 @@ def reserve_remote_creation(conn, project_id, campaign_id, customer_id, digest, 
         prior = conn.execute(
             """SELECT 1 FROM ads_operations WHERE project_id=? AND local_campaign_id=?
                AND operation='create_search_campaign' AND validate_only=0
-               AND status IN ('created_paused', 'error', 'creation_uncertain') LIMIT 1""",
+               AND status IN ('created_paused', 'creation_uncertain') LIMIT 1""",
             (project_id, campaign_id),
         ).fetchone()
         if prior:
