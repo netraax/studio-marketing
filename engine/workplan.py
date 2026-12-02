@@ -90,7 +90,57 @@ def project_state(conn: sqlite3.Connection, project_id: str) -> dict:
             "SELECT DISTINCT mission_type FROM workplan_missions WHERE project_id=? AND status NOT IN ('terminee','ignoree','echouee')",
             (project_id,)).fetchall()
         active_types = {r[0] for r in rows_t}
+    # Signaux issus exclusivement des dernières fenêtres GSC réelles.
+    signals = {}
+    if _has_table(conn, "gsc_stats"):
+        daily = _rows(conn, """
+            SELECT dimension_keys AS day, clicks, impressions, collected_at
+            FROM gsc_stats WHERE project_id=? AND dimensions='date' AND data_nature='real'
+            ORDER BY collected_at, id
+        """, (project_id,))
+        by_day = {r["day"]: r for r in daily}
+        signals["gsc_latest"] = max(by_day, default=None)
+        signals["gsc_collected"] = max((r["collected_at"] for r in daily), default=None)
+        window = conn.execute("""
+            SELECT start_date, end_date FROM gsc_stats
+            WHERE project_id=? AND dimensions='query,page' AND data_nature='real'
+            ORDER BY end_date DESC, collected_at DESC, id DESC LIMIT 1
+        """, (project_id,)).fetchone()
+        if window:
+            qp = _rows(conn, """
+                SELECT dimension_keys, impressions, clicks, position FROM gsc_stats
+                WHERE project_id=? AND dimensions='query,page' AND data_nature='real'
+                  AND start_date=? AND end_date=?
+            """, (project_id, window[0], window[1]))
+            signals["query_window_end"] = window[1]
+            signals["query_rows"] = len(qp)
+            signals["query_impressions"] = sum(r["impressions"] or 0 for r in qp)
+            signals["query_clicks"] = sum(r["clicks"] or 0 for r in qp)
+            signals["near_top"] = sum(1 for r in qp if r["position"] is not None and 4 <= r["position"] <= 20 and (r["impressions"] or 0) >= 20)
+        # Comparaison de deux fenêtres de 14 jours, uniquement si toutes les dates existent.
+        if by_day:
+            try:
+                end = date.fromisoformat(max(by_day))
+                days = [(end - timedelta(days=i)).isoformat() for i in range(28)]
+                if all(d in by_day for d in days):
+                    signals["recent_clicks"] = sum(by_day[d]["clicks"] or 0 for d in days[:14])
+                    signals["previous_clicks"] = sum(by_day[d]["clicks"] or 0 for d in days[14:])
+            except ValueError:
+                pass
+    signals["ads_spend_without_conversion"] = []
+    if _has_table(conn, "ads_performance_daily") and ads_sync:
+        signals["ads_spend_without_conversion"] = _rows(conn, """
+            SELECT campaign_id, MAX(campaign_name) AS name, SUM(clicks) AS clicks,
+                   SUM(cost_micros) AS cost_micros
+            FROM ads_performance_daily
+            WHERE project_id=? AND data_nature='real' AND date>=? AND date<=?
+            GROUP BY customer_id, campaign_id
+            HAVING SUM(clicks)>=20 AND SUM(cost_micros)>0 AND SUM(conversions)=0
+            ORDER BY SUM(cost_micros) DESC LIMIT 3
+        """, (project_id, (date.today()-timedelta(days=30)).isoformat(),
+              (date.today()-timedelta(days=7)).isoformat()))
     return {
+        "signals": signals,
         "recs": recs, "impls": impls, "runs": runs,
         "versions": {v["recommendation_id"]: v["n"] for v in articles_versions},
         "hot_opportunities": opp_count, "last_engine_cycle": last_engine,
@@ -354,6 +404,108 @@ def tmpl_mesures(published: list[dict]) -> dict | None:
 # Generation du plan — deterministe, anti-doublon, jamais de remplissage artificiel
 # ---------------------------------------------------------------------------
 
+def _age_days(value) -> int | None:
+    if not value:
+        return None
+    try:
+        return (date.today() - date.fromisoformat(str(value)[:10])).days
+    except (ValueError, TypeError):
+        return None
+
+
+def _analysis_due(state, kind, interval=14):
+    if "guided_" + kind in state.get("active_mission_types", set()):
+        return False
+    for run in state.get("runs", []):
+        if run.get("mission_type") != kind:
+            continue
+        if run.get("status") in ("starting", "running", "awaiting_permission", "queued"):
+            return False
+        age = _age_days(run.get("ended_at") or run.get("started_at"))
+        if run.get("status") in ("completed", "done") and age is not None and age < interval:
+            return False
+    return True
+
+
+def tmpl_guided_analysis(kind, title, reason, priority="moyenne"):
+    return {
+        "mission_key": f"guided:{kind}:{week_key()}",
+        "mission_type": "guided_" + kind,
+        "priority": priority, "theme": "analyse ciblée",
+        "title": title, "reason": reason, "estimated_minutes": 5,
+        "links": {"devin_mission_type": kind},
+        "instructions": ["Lancez l'analyse proposée avec Devin, puis consultez le rapport et ses preuves.",
+                         "Validez la relecture seulement si le livrable répond à la mission. Aucune publication automatique."],
+        "verify": {"steps": [
+            step("guided_run", "Analyse Devin exécutée", "run_done"),
+            step("guided_review", "Rapport et preuves examinés", "manual", manual=True),
+        ]}, "completion_mode": "mixte",
+    }
+
+
+def targeted_candidates(state):
+    """Au plus une analyse SEO ciblée et un contrôle Ads, sans signal inventé."""
+    sig = state.get("signals", {})
+    active = state.get("active_mission_types", set())
+    out = []
+    # L'absence de données appelle une collecte, pas une conclusion SEO.
+    age = _age_days(sig.get("gsc_latest"))
+    collected_age = _age_days(sig.get("gsc_collected"))
+    if "gsc_latest" in sig and (age is None or age > 7) and (collected_age is None or collected_age >= 2):
+        if "guided_gsc" not in active:
+            out.append({
+                "mission_key": f"gsc-refresh:{week_key()}",
+                "mission_type": "guided_gsc", "priority": "haute", "theme": "données SEO",
+                "title": "Actualiser les statistiques Search Console",
+                "reason": "Aucune donnée journalière réelle disponible ou dernière date disponible trop ancienne.",
+                "estimated_minutes": 5, "links": {},
+                "instructions": ["Ouvrez les résultats, cliquez Actualiser Google Search Console et vérifiez le retour réel."],
+                "verify": {"steps": [step("gsc_refresh", "Collecte Search Console réussie", "gsc_fresh", days=7)]},
+                "completion_mode": "auto",
+            })
+    elif age is not None and age <= 7:
+        window_age = _age_days(sig.get("query_window_end"))
+        fresh_queries = window_age is not None and window_age <= 7
+        previous = sig.get("previous_clicks")
+        recent = sig.get("recent_clicks")
+        if previous is not None and previous >= 20 and recent is not None and recent <= 0.7 * previous and _analysis_due(state, "analyse_concurrentielle"):
+            out.append(tmpl_guided_analysis("analyse_concurrentielle", "Comprendre la baisse de visibilité",
+                f"Clics GSC : {previous:g} puis {recent:g} sur deux fenêtres complètes de 14 jours. Examiner les concurrents et les autres causes possibles.", "haute"))
+        elif fresh_queries and sig.get("query_rows", 0) > 0 and sig.get("query_impressions", 0) < 500 and _analysis_due(state, "decouverte_mots_cles", 28):
+            out.append(tmpl_guided_analysis("decouverte_mots_cles", "Explorer de nouveaux mots-clés",
+                f"Seulement {sig['query_impressions']:g} impressions observées dans les lignes requête/page de la dernière collecte. Explorer la demande sans présumer de volumes non mesurés."))
+        elif fresh_queries and sig.get("near_top", 0) >= 1 and not state.get("hot_opportunities") and _analysis_due(state, "opportunites"):
+            out.append(tmpl_guided_analysis("opportunites", "Rechercher les opportunités SEO prioritaires",
+                f"{sig['near_top']} couple(s) requête/page entre les positions 4 et 20 avec au moins 20 impressions. Recalculer les opportunités avant de proposer des modifications."))
+        # Ne pas réanalyser une publication avant d'avoir au moins 28 jours de recul.
+        elif state.get("published") and _analysis_due(state, "analyse_impact", 28):
+            latest = date.fromisoformat(sig["gsc_latest"])
+            mature = []
+            for pub in state["published"]:
+                try:
+                    if (latest - date.fromisoformat(str(pub["validated_at"])[:10])).days >= 28:
+                        mature.append(pub)
+                except (ValueError, TypeError):
+                    continue
+            if mature:
+                out.append(tmpl_guided_analysis("analyse_impact", "Évaluer les modifications SEO publiées",
+                    f"{len(mature)} publication(s) avec au moins 28 jours depuis la date de validation. Vérifier la couverture des périodes avant/après avant toute conclusion."))
+    ads = sig.get("ads_spend_without_conversion", [])
+    sync_age = _age_days(state.get("latest_ads_sync"))
+    if ads and sync_age is not None and sync_age <= 7 and "guided_ads_analysis" not in active:
+        out.append({
+            "mission_key": f"ads-analysis:{week_key()}",
+            "mission_type": "guided_ads_analysis", "priority": "haute", "theme": "analyse publicitaire",
+            "title": "Contrôler les campagnes sans conversion rapportée",
+            "reason": f"{len(ads)} campagne(s) avec au moins 20 clics, dépenses positives et aucune conversion Google rapportée entre J-30 et J-7. Vérifier attribution et délais, pas conclure à une perte.",
+            "estimated_minutes": 10, "links": {},
+            "instructions": ["Ouvrez Publicité, sélectionnez une campagne concernée et cliquez Analyser cette campagne. Vérifiez les conversions et le suivi, puis enregistrez les recommandations pertinentes."],
+            "verify": {"steps": [step("ads_analysis_review", "Analyse et recommandations relues", "manual", manual=True)]},
+            "completion_mode": "manuel",
+        })
+    return out
+
+
 def generate_candidates(state: dict) -> list[dict]:
     cands = []
     # 1. implementations en vol — toujours prioritaires, jamais recreees si terminees
@@ -422,6 +574,12 @@ def generate_candidates(state: dict) -> list[dict]:
     m = tmpl_mesures(state["published"])
     if m:
         cands.append(m)
+    # Le cycle global est prioritaire : ne pas empiler une analyse SEO ciblée en plus
+    # lorsqu'il doit être lancé, sauf collecte GSC ou contrôle publicitaire.
+    for candidate in targeted_candidates(state):
+        if due and candidate["mission_type"] not in ("guided_gsc", "guided_ads_analysis"):
+            continue
+        cands.append(candidate)
     return cands
 
 
@@ -646,6 +804,15 @@ def eval_step(conn: sqlite3.Connection, project_id: str, mission: dict, st: dict
         except (ValueError, TypeError):
             return False, None
 
+    if t == "gsc_fresh":
+        row = conn.execute("""
+            SELECT MAX(dimension_keys) FROM gsc_stats
+            WHERE project_id=? AND dimensions='date' AND data_nature='real'
+        """, (project_id,)).fetchone()
+        age = _age_days(row[0]) if row else None
+        ok = age is not None and 0 <= age <= st.get("days", 7)
+        return ok, f"dernière date GSC réelle : {row[0]}" if ok else None
+
     if t == "ads_sync_recent":
         if not _has_table(conn, "ads_sync_runs"):
             return False, None
@@ -729,6 +896,8 @@ def reconcile(conn: sqlite3.Connection, project_id: str) -> None:
                     blocked = True
             if blocked:
                 new_status = "bloquee"
+            elif rid and r and r[0] in ("starting", "running", "queued", "awaiting_permission"):
+                new_status = "attente_validation" if r[0] == "awaiting_permission" else "en_cours"
             elif done_count > 0:
                 new_status = "en_cours"
                 # attente humaine si la prochaine etape non faite est manuelle
@@ -822,7 +991,13 @@ def step_action(mission_type: str, step_id: str, links: dict) -> dict | None:
         "integration": ("validations", focus("recommendation", rec_ids),
                         "Lancez l'integration au site puis suivez la chaine habituelle",
                         "integrer au site"),
-        "cycle_done": ("pilotage", focus("devin_run", []),
+        "gsc_refresh": ("overview", None, "Actualisez les statistiques Search Console depuis les résultats", "Actualiser Search Console"),
+        "ads_analysis_review": ("ads", None, "Analysez les campagnes concernées et relisez les recommandations", "Analyser les campagnes"),
+        "guided_run": ("pilotage", {"type": "devin_guided", "ids": [], "mission_type": links.get("devin_mission_type")},
+                       "Lancez l'analyse Devin proposée, sans choisir vous-même le type de mission", "Préparer l'analyse Devin"),
+        "guided_review": ("pilotage", focus("devin_run", [run_id] if run_id else []),
+                          "Relisez le résultat réel de Devin et ses preuves", "Voir le rapport Devin"),
+        "cycle_done": ("pilotage", {"type": "devin_guided", "ids": [], "mission_type": "cycle_complet"},
                        "Lancez le cycle SEO complet — la photographie hebdomadaire de votre site",
                        "lancer le cycle"),
         "review": ("opportunities", focus("opportunity", []),
@@ -930,7 +1105,14 @@ def _enrich(conn, m: dict) -> None:
     steps = []
     for st in spec.get("steps", []):
         ev = evidence.get(st["id"])
-        act = step_action(m.get("mission_type", ""), st["id"], json.loads(m.get("links_json") or "{}"))
+        links = json.loads(m.get("links_json") or "{}")
+        act = step_action(m.get("mission_type", ""), st["id"], links)
+        if act and st["id"] == "guided_run":
+            if links.get("run_id") and m.get("status") != "bloquee":
+                act["focus"] = {"type": "devin_run", "ids": [links["run_id"]]}
+                act["cta"] = "Suivre Devin"
+            else:
+                act["focus"]["workplan_mission_id"] = m["id"]
         steps.append({
             "id": st["id"], "label": st["label"],
             "manual": bool(st.get("manual")),
