@@ -228,6 +228,35 @@ export default function PlanTravail({ project }) {
     return () => clearInterval(t)
   }, [project])
 
+  useEffect(() => {
+    const runId = refreshInfo?.runId
+    if (!runId) return
+    let stopped = false
+    let timer
+    async function check() {
+      try {
+        const d = await get(`/api/devin/missions/${runId}`)
+        if (stopped) return
+        const labels = { starting: 'Cycle SEO en démarrage', running: 'Devin analyse le SEO', awaiting_permission: 'Devin attend votre autorisation', completed: 'Cycle SEO terminé — actualisation du plan demandée', failed: 'Cycle SEO échoué', cancelled: 'Cycle SEO annulé', interrupted: 'Cycle SEO interrompu' }
+        const status = labels[d.status] || ('État du cycle : ' + d.status)
+        setRefreshInfo(p => p?.runId === runId ? { ...p, seo: status + (d.error ? ' : ' + d.error : '') } : p)
+        if (['starting', 'running', 'awaiting_permission'].includes(d.status)) {
+          timer = setTimeout(check, 5000)
+        } else {
+          load()
+          refreshBanner()
+        }
+      } catch (e) {
+        if (!stopped) {
+          setRefreshInfo(p => p?.runId === runId ? { ...p, seo: 'Suivi temporairement indisponible : ' + e.message } : p)
+          timer = setTimeout(check, 5000)
+        }
+      }
+    }
+    check()
+    return () => { stopped = true; clearTimeout(timer) }
+  }, [project, refreshInfo?.runId])
+
   async function refreshMarketing() {
     if (refreshing) return
     setRefreshing(true)
