@@ -160,8 +160,14 @@ def merge_pr(repo: str, number: int, *, head: str, base: str, expected_sha: str)
         return {"ok": False, "blocked": True, "error": "identite PR ou commit non confirme"}
     if st.get("ok"):
         state = st.get("checks_state")
-        if state != "success" or st.get("mergeable") is not True or st.get("state") != "open":
-            return {"ok": False, "blocked": True, "error": "controles, etat ou absence de conflits non confirmes"}
+        if st.get("state") != "open":
+            return {"ok": False, "blocked": True, "error": "la PR n'est plus ouverte (etat : " + str(st.get("state")) + ")"}
+        if st.get("mergeable") is None:
+            return {"ok": False, "blocked": True, "error": "GitHub n'a pas encore calcule la fusionnabilite — actualisez le statut dans quelques secondes"}
+        if st.get("mergeable") is not True:
+            return {"ok": False, "blocked": True, "error": "conflits avec " + base + " — la branche seo doit etre mise a jour : reprenez la mission pour fusionner " + base + " dedans et resoudre les conflits, puis repoussez"}
+        if state != "success":
+            return {"ok": False, "blocked": True, "error": "controles non confirmes (etat : " + str(state) + ")"}
         if state == "failure":
             failed = [c["name"] for c in st.get("checks", []) if c.get("conclusion") in ("failure", "cancelled", "timed_out", "action_required")]
             return {"ok": False, "blocked": True,
