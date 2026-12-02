@@ -124,12 +124,14 @@ function MissionLive({ runId, onClose }) {
   )
 }
 
-export default function Pilotage({ project }) {
+export default function Pilotage({ project, focus }) {
   const [types, setTypes] = useState(null)
   const [caps, setCaps] = useState(null)
   const [missions, setMissions] = useState(null)
   const [form, setForm] = useState({ mission_type: 'cycle_complet', mode: '', model: '', thought_level: '', custom_prompt: '' })
   const [liveRun, setLiveRun] = useState(null)
+  const [advanced, setAdvanced] = useState(false)
+  const [launching, setLaunching] = useState(false)
   const [error, setError] = useState(null)
 
   const loadMissions = () => project && get(`/api/devin/missions?project_id=${project}`).then(setMissions)
@@ -141,7 +143,12 @@ export default function Pilotage({ project }) {
     return () => clearInterval(iv)
   }, [project])
 
+  useEffect(() => {
+    if (focus?.type === 'devin_run' && focus.ids?.[0]) setLiveRun(focus.ids[0])
+  }, [focus])
   async function launch() {
+    if (launching) return
+    setLaunching(true)
     setError(null)
     try {
       const body = {
@@ -156,6 +163,7 @@ export default function Pilotage({ project }) {
       setLiveRun(r.run_id)
       loadMissions()
     } catch (e) { setError(e.message) }
+    finally { setLaunching(false) }
   }
 
   if (!types || !caps) return <p>chargement…</p>
@@ -164,8 +172,10 @@ export default function Pilotage({ project }) {
     <p>⚠ CLI Devin non détecté — l'intégration ne peut pas démarrer honnêtement.</p>
   </div>
 
-  const active = missions?.active || []
-  const history = missions?.history || []
+  const active = (missions?.active || []).filter(r => r.project_id === project)
+  const history = (missions?.history || []).filter(r => !active.some(a => a.run_id === r.run_id))
+  const interrupted = history.filter(r => ['interrupted', 'failed', 'error', 'cancelled'].includes(r.status))
+  const finished = history.filter(r => !interrupted.includes(r))
 
   return (
     <div>
@@ -182,6 +192,9 @@ export default function Pilotage({ project }) {
                 {types.types.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}
               </select>
             </label>
+          </div>
+          <button className="link" onClick={() => setAdvanced(v => !v)}>{advanced ? 'Masquer les réglages avancés' : 'Réglages avancés (modèle, permissions, réflexion)'}</button>
+          {advanced && <div className="form-grid">
             <label>Mode de permission
               <select value={form.mode} onChange={e => setForm({ ...form, mode: e.target.value })}>
                 <option value="">défaut ({types.types.find(t => t.id === form.mission_type)?.default_mode})</option>
@@ -200,16 +213,16 @@ export default function Pilotage({ project }) {
                 {caps.thought_levels.map(t => <option key={t} value={t}>{t}</option>)}
               </select>
             </label>
-          </div>
+          </div>}
           {form.mission_type === 'custom' &&
             <textarea rows={4} placeholder="prompt libre — doit utiliser les skills/moteur du projet"
               value={form.custom_prompt} onChange={e => setForm({ ...form, custom_prompt: e.target.value })} />}
-          <button className="ok big" onClick={launch}>lancer la mission réelle</button>
+          <button className="ok big" disabled={launching} onClick={launch}>{launching ? 'Lancement…' : 'Lancer la mission réelle'}</button>
           {error && <p className="flash" style={{ background: '#fee2e2', borderColor: '#fca5a5' }}>{error}</p>}
         </div>
       )}
 
-      {liveRun && <MissionLive runId={liveRun} onClose={() => { setLiveRun(null); loadMissions() }} />}
+      {liveRun && <MissionLive key={liveRun} runId={liveRun} onClose={() => { setLiveRun(null); loadMissions() }} />}
 
       {active.filter(a => a.run_id !== liveRun).length > 0 && <>
         <h3>Missions actives</h3>
@@ -221,22 +234,24 @@ export default function Pilotage({ project }) {
         ))}
       </>}
 
-      <h3>Historique</h3>
-      <table>
-        <thead><tr><th>Mission</th><th>Type</th><th>Statut</th><th>Tokens</th><th>Début</th><th></th></tr></thead>
-        <tbody>
-          {history.map(h => (
-            <tr key={h.run_id}>
-              <td className="mono small">{h.run_id}</td>
-              <td>{h.mission_type}</td>
-              <td><span className={`badge ${h.status}`}>{h.status}</span></td>
-              <td>{(() => { try { return JSON.parse(h.usage_json || '{}').totalTokens ?? '—' } catch { return '—' } })()}</td>
-              <td className="small">{h.started_at?.slice(0, 16).replace('T', ' ')}</td>
-              <td><button className="link" onClick={() => setLiveRun(h.run_id)}>détail</button></td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      {[
+        ['Interrompues / à vérifier', interrupted],
+        ['Historique des missions', finished],
+      ].map(([label, entries]) => <section key={label}>
+        <h3>{label} ({entries.length})</h3>
+        {entries.length === 0 && <p className="small dim">Aucune mission dans cette catégorie.</p>}
+        {entries.map(h => <div className="rec" key={h.run_id}>
+          <strong>{types.types.find(t => t.id === h.mission_type)?.label || h.mission_type}</strong>
+          {' '}<span className={`badge ${h.status}`}>{h.status}</span>
+          {' '}<span className="small dim">{h.started_at?.slice(0, 16).replace('T', ' ')}</span>
+          {' '}<button className="link" onClick={() => setLiveRun(h.run_id)}>Conversation et détails</button>
+          {h.error && <p className="small dim">{h.error}</p>}
+          <details><summary className="small dim">Informations techniques</summary>
+            <p className="mono small">{h.run_id}</p>
+            <p className="small">Tokens : {(() => { try { return JSON.parse(h.usage_json || '{}').totalTokens ?? '—' } catch { return '—' } })()}</p>
+          </details>
+        </div>)}
+      </section>)}
     </div>
   )
 }
