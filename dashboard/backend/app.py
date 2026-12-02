@@ -1220,7 +1220,10 @@ def refresh_gsc(project_id: str):
         if not prop:
             raise HTTPException(400, "Propriété Search Console non configurée")
         results = {}
-        for dimensions, days in (("date", 90), ("query,page", 28)):
+        # Quatre jeux de dimensions : date pour la vue d'ensemble, query,page pour
+        # opportunites/cannibalisation, date,query et date,page pour les ecrans
+        # mots-cles et pages (sinon ils restent vides apres un refresh).
+        for dimensions, days in (("date", 90), ("query,page", 28), ("date,query", 28), ("date,page", 28)):
             try:
                 payload = collect_search_analytics(prop, days=days, dimensions=dimensions, allow_fixture=False)
                 if payload.get("data_nature") != "real" or payload.get("errors"):
