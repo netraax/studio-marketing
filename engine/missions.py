@@ -25,11 +25,15 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def load_project_config(project_id: str) -> dict | None:
+    import re
+    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]*", project_id):
+        return None
     path = ROOT / "clients" / project_id / "config.json"
     if not path.exists():
         return None
     with open(path, encoding="utf-8") as f:
-        return json.load(f)
+        cfg = json.load(f)
+    return cfg if cfg.get("project_id") == project_id else None
 
 
 def save_envelope(conn, env: StepEnvelope) -> None:

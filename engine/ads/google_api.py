@@ -99,6 +99,16 @@ def configured_customer_id(project_config: dict | None = None) -> str:
 def resolve_customer_id(project_config: dict | None = None) -> str:
     configured = configured_customer_id(project_config)
     if configured:
+        project = (project_config or {}).get("project_id")
+        if project:
+            # Refuse the same advertising account assigned to another project.
+            for path in (ROOT / "clients").glob("*/config.json"):
+                if path.parent.name == project:
+                    continue
+                import json
+                other = json.loads(path.read_text(encoding="utf-8"))
+                if configured_customer_id(other) == configured:
+                    raise GoogleAdsConfigurationError("Compte Google Ads deja associe a un autre projet")
         return configured
     raise GoogleAdsConfigurationError("Compte Google Ads non configure explicitement pour ce projet")
 

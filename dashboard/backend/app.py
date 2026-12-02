@@ -117,6 +117,8 @@ class SettingsInput(BaseModel):
     deploy_system: str | None = None
     competitors: list[str] | None = None
     objectives: list[str] | None = None
+    ads_customer_id: str | None = None
+    planner_customer_id: str | None = None
 
 
 @app.get("/api/projects/{project_id}/settings")
@@ -147,6 +149,24 @@ def put_settings(project_id: str, inp: SettingsInput):
         biz["competitors"] = inp.competitors
     if inp.objectives is not None:
         biz["objectives"] = inp.objectives
+    from engine.ads.google_api import normalize_customer_id, resolve_customer_id
+    try:
+        if inp.ads_customer_id is not None:
+            account = normalize_customer_id(inp.ads_customer_id) if inp.ads_customer_id.strip() else ""
+            previous = (cfg.get("google_ads") or {}).get("customer_id")
+            if previous and normalize_customer_id(previous) != account:
+                raise ValueError("changement du compte Ads existant : migration et revalidation requises")
+            if account:
+                cfg.setdefault("google_ads", {})["customer_id"] = account
+                resolve_customer_id(cfg)
+        if inp.planner_customer_id is not None:
+            planner = normalize_customer_id(inp.planner_customer_id) if inp.planner_customer_id.strip() else ""
+            if planner:
+                cfg.setdefault("keyword_discovery", {})["customer_id"] = planner
+            elif cfg.get("keyword_discovery"):
+                cfg["keyword_discovery"].pop("customer_id", None)
+    except (ValueError, RuntimeError) as exc:
+        raise HTTPException(400, str(exc)) from exc
     proj_settings.save_config(project_id, cfg)
     return {"ok": True, "config": cfg}
 
@@ -584,6 +604,14 @@ def mission_detail(mission_id: str):
 
 # ---------- Publicite Google Ads (lecture seule) ----------
 
+def _ads_read_account(config: dict) -> str:
+    from engine.ads.google_api import resolve_customer_id
+    try:
+        return resolve_customer_id(config)
+    except (ValueError, RuntimeError) as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
 def _ads_project_config(project_id: str) -> dict:
     from engine.missions import load_project_config
     config = load_project_config(project_id)
@@ -606,7 +634,7 @@ def ads_overview(project_id: str, days: int = 30, start: str | None = None,
     config = _ads_project_config(project_id)
     conn = db()
     try:
-        return load_performance(conn, project_id, days=days, start=start, end=end, campaign_id=campaign_id)
+        return load_performance(conn, project_id, days=days, start=start, end=end, campaign_id=campaign_id, customer_id=_ads_read_account(config))
     except ValueError as exc:
         raise HTTPException(400, str(exc))
     finally:
@@ -832,7 +860,7 @@ def ads_profitability(project_id: str, days: int = 30):
     conn = db()
     try:
         start, end = _period(days, None, None)
-        data = profitability_summary(conn, project_id, start=start, end=end)
+        data = profitability_summary(conn, project_id, start=start, end=end, customer_id=_ads_read_account(config))
         data["tracking_checklist"] = tracking_checklist(config)
         data["note"] = "aucune modification du site production n'a été effectuée; les statuts de suivi sont déclaratifs jusqu'à preuve"
         return data
@@ -874,10 +902,10 @@ def ads_add_conversion_fact(project_id: str, inp: AdsConversionFactInput):
 def ads_lessons(project_id: str):
     from engine.ads.performance import latest_sync
     import json
-    _ads_project_config(project_id)
+    config = _ads_project_config(project_id)
     conn = db()
     try:
-        customer = (latest_sync(conn, project_id) or {}).get("customer") or {}
+        customer = (latest_sync(conn, project_id, customer_id=_ads_read_account(config)) or {}).get("customer") or {}
         lessons = []
         if customer.get("customer_id"):
             rows = conn.execute(
@@ -913,14 +941,15 @@ def ads_analysis(project_id: str, days: int = 30, campaign_id: str | None = None
     from engine.ads.insights import analyze_account_performance
     from engine.ads.performance import load_performance, _period
     from engine.ads.profitability import profitability_summary
-    _ads_project_config(project_id)
+    config = _ads_project_config(project_id)
+    account = _ads_read_account(config)
     conn = db()
     try:
         overview = load_performance(conn, project_id, days=days, start=start, end=end,
-                                    campaign_id=campaign_id)
+                                    campaign_id=campaign_id, customer_id=account)
         start, end = _period(days, start, end)
         # Account-level revenue cannot be attributed to a selected campaign.
-        profit = None if campaign_id else profitability_summary(conn, project_id, start=start, end=end)
+        profit = None if campaign_id else profitability_summary(conn, project_id, start=start, end=end, customer_id=account)
         return analyze_account_performance(overview, profit)
     finally:
         conn.close()
@@ -932,14 +961,15 @@ def ads_analysis_recommendations(project_id: str, days: int = 30, campaign_id: s
     from engine.ads.insights import analyze_account_performance, persist_analysis_recommendations
     from engine.ads.performance import load_performance, _period
     from engine.ads.profitability import profitability_summary
-    _ads_project_config(project_id)
+    config = _ads_project_config(project_id)
+    account = _ads_read_account(config)
     conn = db()
     try:
         overview = load_performance(conn, project_id, days=days, start=start, end=end,
-                                    campaign_id=campaign_id)
+                                    campaign_id=campaign_id, customer_id=account)
         start, end = _period(days, start, end)
         # Account-level revenue cannot be attributed to a selected campaign.
-        profit = None if campaign_id else profitability_summary(conn, project_id, start=start, end=end)
+        profit = None if campaign_id else profitability_summary(conn, project_id, start=start, end=end, customer_id=account)
         analysis = analyze_account_performance(overview, profit)
         return persist_analysis_recommendations(conn, project_id, analysis)
     finally:

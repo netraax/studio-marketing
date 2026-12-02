@@ -16,7 +16,7 @@ def setup(tmp_path):
     config = {
         "project_id": "test", "name": "Test", "site_url": "https://example.org",
         "keyword_discovery": {"enabled": True, "seeds": ["outil test"],
-                              "language_id": "1002", "location_id": "2250"},
+                              "language_id": "1002", "location_id": "2250", "customer_id": "1234567890"},
     }
     conn = get_connection(tmp_path / "test.db")
     upsert_project(conn, config)
@@ -179,7 +179,7 @@ def test_run_discovery_with_mocked_success(monkeypatch, tmp_path):
     monkeypatch.setattr(kd, "discovery_status", lambda cfg: {"available": True, "reason": "test"})
     monkeypatch.setattr(
         kd.keyword_planner, "generate_keyword_ideas",
-        lambda seeds, language_id, location_id: {
+        lambda seeds, language_id, location_id, **kwargs: {
             "status": "completed",
             "ideas": [{"keyword": "outil test", "avg_monthly_searches": 120}],
         },
@@ -198,12 +198,12 @@ def test_run_discovery_with_mocked_success(monkeypatch, tmp_path):
 
 def test_run_discovery_error_stores_nothing(monkeypatch):
     config = {"project_id": "test", "keyword_discovery": {"enabled": True, "seeds": ["outil test"],
-                                                          "language_id": "1002", "location_id": "2250"}}
+                                                          "language_id": "1002", "location_id": "2250", "customer_id": "1234567890"}}
     monkeypatch.setattr(kd, "project_config", lambda project_id: config)
     monkeypatch.setattr(kd, "discovery_status", lambda cfg: {"available": True, "reason": "test"})
     monkeypatch.setattr(
         kd.keyword_planner, "generate_keyword_ideas",
-        lambda *args: {"status": "error", "reason": "Google Ads : TimeoutError", "ideas": []},
+        lambda *args, **kwargs: {"status": "error", "reason": "Google Ads : TimeoutError", "ideas": []},
     )
     assert kd.run_discovery("test")["created"] == 0
 
@@ -216,7 +216,7 @@ def test_generate_keyword_ideas_builds_scoped_request_and_maps_volume(monkeypatc
         fake_idea("volume absent", None),
         fake_idea("volume zéro", 0),
     ])
-    result = kd.keyword_planner.generate_keyword_ideas(["outil test"], "1002", "2250", limit=25)
+    result = kd.keyword_planner.generate_keyword_ideas(["outil test"], "1002", "2250", limit=25, customer_id="1234567890")
     assert result["status"] == "completed"
     assert result["ideas"] == [
         {"keyword": "volume positif", "avg_monthly_searches": 120, "competition": None,
@@ -246,7 +246,7 @@ def test_generate_keyword_ideas_sanitizes_google_errors(monkeypatch, error):
     available_config(monkeypatch)
     monkeypatch.setenv("MARKETING_STUDIO_ADS_CUSTOMER_ID", "1234567890")
     install_fake_google(monkeypatch, error=error)
-    result = kd.keyword_planner.generate_keyword_ideas(["outil test"], "1002", "2250")
+    result = kd.keyword_planner.generate_keyword_ideas(["outil test"], "1002", "2250", customer_id="1234567890")
     assert result["status"] == "error" and result["ideas"] == []
     assert "secret-value" not in result["reason"]
     assert type(error).__name__ in result["reason"]
@@ -417,3 +417,12 @@ def test_recommendation_dedup_preserves_status_and_backfills_opportunity(setup):
     assert row["opportunity_id"] == oid
     assert row["priority"] == "haute"
     assert "preuve actualisée" in row["detail"]
+
+
+def test_planner_does_not_inherit_global_account(monkeypatch):
+    available_config(monkeypatch)
+    monkeypatch.setenv("MARKETING_STUDIO_ADS_CUSTOMER_ID", "1234567890")
+    fake = install_fake_google(monkeypatch)
+    result = kd.keyword_planner.generate_keyword_ideas(["test"], "1002", "2250")
+    assert result["status"] == "blocked"
+    assert fake["requests"] == []

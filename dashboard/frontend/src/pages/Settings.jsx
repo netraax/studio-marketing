@@ -49,6 +49,8 @@ export default function Settings({ project }) {
         local_path: src.local_path, github_repo: src.github_repo,
         main_branch: src.main_branch, deploy_system: src.deploy_system,
         competitors: biz.competitors || [], objectives: biz.objectives || [],
+        ads_customer_id: cfg.google_ads?.customer_id || '',
+        planner_customer_id: cfg.keyword_discovery?.customer_id || '',
       })
       setMsg('paramètres enregistrés')
     } catch (e) { setMsg(`erreur : ${e.message}`) }
@@ -91,6 +93,15 @@ export default function Settings({ project }) {
           </div>
         </div>
 
+        <div className="set-card">
+          <h3>Comptes Google</h3>
+          <Field label="Compte Google Ads (Customer ID)" value={cfg.google_ads?.customer_id || ''}
+            onChange={v => setCfg({ ...cfg, google_ads: { ...cfg.google_ads, customer_id: v } })}
+            hint="10 chiffres, compte dédié au site ; ne change pas les droits de diffusion" />
+          <Field label="Compte Keyword Planner (facultatif)" value={cfg.keyword_discovery?.customer_id || ''}
+            onChange={v => setCfg({ ...cfg, keyword_discovery: { ...cfg.keyword_discovery, customer_id: v } })}
+            hint="Lecture SEO uniquement ; vide = compte Ads explicitement lié à ce site" />
+        </div>
         <div className="set-card">
           <h3>SEO & business</h3>
           <Field label="Concurrents principaux" wide value={(biz.competitors || []).join(', ')}

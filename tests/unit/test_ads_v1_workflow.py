@@ -13,7 +13,7 @@ from engine.ads.profitability import add_conversion_fact, profitability_summary
 from engine.ads.research import create_keyword_recommendations, keyword_research_rows, persist_keyword_metrics
 
 CONFIG = {"project_id": "alpha", "name": "Alpha", "site_url": "https://example.com",
-          "google_ads": {"drafts_enabled": True, "max_daily_budget_minor": 5000}}
+          "google_ads": {"drafts_enabled": True, "max_daily_budget_minor": 5000, "customer_id": "1234567890"}}
 
 
 @pytest.fixture
