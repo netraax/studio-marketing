@@ -36,6 +36,8 @@ def scenario(monkeypatch):
     monkeypatch.setattr(module, "load_client", lambda: client)
     monkeypatch.setattr(module, "fetch_customer_info", lambda *a: {"currency_code": "EUR"})
     monkeypatch.setattr(module, "build_search_operations", lambda *a: (operations, [("Main", 2)]))
+    monkeypatch.setattr(module, "reserve_remote_creation", lambda *a: True)
+    monkeypatch.setattr(module, "record_remote_creation", lambda *a: None)
     monkeypatch.setattr(module, "log_operation", lambda *a, **kw: logs.append(kw) or 1)
     monkeypatch.setattr(module, "public_error", lambda exc: str(exc))
     return calls, service, operations
@@ -76,3 +78,25 @@ def test_wrong_currency_never_mutates(scenario, monkeypatch):
     monkeypatch.setattr(module, "fetch_customer_info", lambda *a: {"currency_code": "USD"})
     assert run(False)["status"] == "error"
     assert calls == []
+
+
+def test_duplicate_reservation_never_writes(scenario, monkeypatch):
+    calls, _, _ = scenario
+    monkeypatch.setattr(module, "reserve_remote_creation", lambda *a: False)
+    assert run(False)["status"] == "blocked"
+    assert [request["validate_only"] for request in calls] == [True]
+
+
+def test_uncertain_remote_write_is_not_retried(scenario, monkeypatch):
+    calls, service, _ = scenario
+    original = service.mutate
+
+    def fail_after_validation(*, request, retry):
+        result = original(request=request, retry=retry)
+        if not request["validate_only"]:
+            raise TimeoutError("response lost")
+        return result
+
+    monkeypatch.setattr(service, "mutate", fail_after_validation)
+    assert run(False)["status"] == "creation_uncertain"
+    assert [request["validate_only"] for request in calls] == [True, False]
