@@ -75,6 +75,42 @@ def build_correction_prompt(project_id: str, recs: list[dict], worktree_path: st
     return "\n".join(parts)
 
 
+def build_conflict_repair_prompt(project_id: str, recs: list[dict], worktree_path: str,
+                                 branch: str, base_branch: str) -> str:
+    """Prompt de REPARATION DE CONFLITS — genere automatiquement par le studio,
+    jamais par saisie libre. La resolution reste NON commitée : l'humain relit,
+    puis le commit autorise finalise le merge."""
+    cfg = proj_settings.load_config(project_id) or {}
+    recs_text = ", ".join("#" + str(r["id"]) + " " + r["title"] for r in recs)
+    return "\n".join([
+        "Tu es Devin, agent d'implementation SEO pour le projet " + project_id +
+        " (" + str(cfg.get("site_url")) + ").\n",
+        "SITUATION : la branche " + branch + " a deja ete poussee et une pull request existe,",
+        "mais la branche principale " + base_branch + " a diverge depuis — la PR est en CONFLIT",
+        "et ne peut pas etre fusionnee. Ta mission est UNIQUEMENT de resoudre ces conflits.\n",
+        "TRAVAIL A EFFECTUER — dans le worktree " + worktree_path + " :",
+        "1. git fetch origin " + base_branch,
+        "2. git merge origin/" + base_branch + " — des conflits apparaitront, c'est normal et attendu.",
+        "3. Pour chaque fichier en conflit, resous en PRESERVANT L'INTENTION DES DEUX COTES :",
+        "   - le travail de cette branche : " + recs_text + " — ces objectifs doivent rester atteints ;",
+        "   - les changements arrives sur " + base_branch + " entre-temps — ils sont deja en production,",
+        "     ne les supprime ni ne les degrade jamais.",
+        "   En cas de veritable incompatibilite, privilegie le comportement de " + base_branch + " et",
+        "   reimplemente l'intention de la branche par-dessus, proprement.",
+        "4. git add les fichiers resolus — c'est la SEULE operation git d'ecriture autorisee.",
+        "5. Verifie que le projet compile / passe ses verifications (build ou tests disponibles).",
+        "   Un merge qui casse le build est un echec de mission.\n",
+        "INTERDIT — sans exception :",
+        "- git commit, git merge --continue, push, reset, rebase ou toute autre operation git d'ecriture ;",
+        "  la resolution doit rester NON COMMITÉE — l'humain relit puis finalise le merge lui-meme.",
+        "- toucher a la copie personnelle du developpeur ;",
+        "- toute modification sans rapport avec la resolution des conflits ;",
+        "- creer des fichiers de documentation dans le projet — ton rapport est ton message final.\n",
+        "Termine par un rapport en francais : fichiers en conflit, choix de resolution pour chacun",
+        " (ce qui vient de la branche, ce qui vient de " + base_branch + "), resultat du build,",
+        "et tout compromis que l'humain devra verifier en relisant le diff."])
+
+
 def revision_status_sync(conn: sqlite3.Connection, impl_id: int) -> None:
     """Synchronisation paresseuse : correction terminee => nouvelle verification necessaire."""
     row = conn.execute("SELECT status FROM implementations WHERE id=?", (impl_id,)).fetchone()
@@ -102,7 +138,7 @@ def revision_status_sync(conn: sqlite3.Connection, impl_id: int) -> None:
 def start_correction(conn: sqlite3.Connection, manager, impl_id: int,
                      feedback: str, extra_prompt: str | None = None,
                      model: str | None = None, thought: str | None = None,
-                     resume_initial: bool = False) -> dict:
+                     resume_initial: bool = False, mission_prompt: str | None = None) -> dict:
     """Lance une mission de correction dans le MEME worktree, meme branche.
     Nouvelle session ACP contextualisee (la reprise de session n'est pas supportee par ACP —
     le contexte est reconstruit integralement dans le prompt)."""
@@ -132,7 +168,9 @@ def start_correction(conn: sqlite3.Connection, manager, impl_id: int,
         verify_worktree(impl, git)
     except ValueError as exc:
         return {"ok": False, "error": str(exc)}
-    if resume_initial:
+    if mission_prompt:
+        prompt = mission_prompt
+    elif resume_initial:
         prompt = build_implementation_prompt(impl["project_id"], recs, wt, branch, impl["base_branch"])
         prompt += "\nREPRISE APRES INTERRUPTION : inspecte les fichiers, git status et le diff existants avant toute modification. Conserve le travail valide, termine uniquement ce qui manque. Aucun reset, commit, push ou publication.\n"
     else:
@@ -435,7 +473,13 @@ def git_operation(conn: sqlite3.Connection, impl_id: int, operation: str,
         if st.get("uncommitted_count", 0) == 0:
             return {"ok": False, "error": "aucune modification a commiter dans le worktree"}
         git(wt, ["add", "-A"])
-        msg = message or f"seo: implementation #{impl_id} — {impl.get('notes', '')}\n\nProduit via Marketing Studio avec validation humaine."
+        merging = git(wt, ["rev-parse", "-q", "--verify", "MERGE_HEAD"])
+        merge_in_progress = bool(merging["ok"] and merging["stdout"].strip())
+        if merge_in_progress and not message:
+            msg = (f"merge: resolution des conflits avec la branche principale — implementation #{impl_id}"
+                   "\n\nResolution relue et finalisee avec validation humaine via Marketing Studio.")
+        else:
+            msg = message or f"seo: implementation #{impl_id} — {impl.get('notes', '')}\n\nProduit via Marketing Studio avec validation humaine."
         res = git(wt, ["commit", "-m", msg])
         if not res["ok"]:
             return {"ok": False, "error": res["stderr"][:400]}

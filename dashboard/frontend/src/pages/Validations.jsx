@@ -135,6 +135,16 @@ function PrPanel({ impl, onRefresh }) {
   const [confirmMerge, setConfirmMerge] = useState(false)
   const [msg, setMsg] = useState(null)
 
+  async function repairConflicts() {
+    if (!window.confirm("Lancer une mission Devin de reparation des conflits ? Devin fusionnera la branche principale dans la branche de travail et resoudra les conflits. La resolution restera non commitée : vous relirez le diff puis autoriserez le commit.")) return
+    setBusy('repair'); setMsg(null)
+    const r = await post(`/api/implementations/${impl.id}/repair-conflicts`, {}).catch(e => ({ error: e.message }))
+    if (r.ok) setMsg({ ok: true, text: r.note || 'mission de reparation lancee' })
+    else setMsg({ ok: false, text: 'reparation impossible : ' + (r.error || 'erreur inconnue') })
+    setBusy('')
+    onRefresh()
+  }
+
   async function refreshStatus() {
     setBusy('status')
     const r = await get(`/api/implementations/${impl.id}/pr/status`).catch(e => ({ error: e.message }))
@@ -202,6 +212,15 @@ function PrPanel({ impl, onRefresh }) {
             {pr.mergeable === true && !merged && <span className="badge completed">aucun conflit</span>}
             <a href={pr.url} target="_blank" rel="noreferrer" className="link small">voir sur GitHub</a>
           </div>
+          {pr.mergeable === false && !merged && pr.state === 'open' && (
+            <div className="conflict-repair-box">
+              <strong>la branche principale a divergé — la PR ne peut pas fusionner.</strong>
+              <span className="small dim">Devin peut fusionner la branche principale dans la branche de travail et résoudre les conflits en préservant les deux côtés. Vous relirez le diff avant tout commit.</span>
+              <button className="ok" disabled={busy} onClick={repairConflicts}>
+                {busy === 'repair' ? 'lancement…' : '🔧 réparer les conflits avec Devin'}
+              </button>
+            </div>
+          )}
           {!merged && pr.checks && pr.checks.length > 0 && (
             <div className="pr-checks">
               {pr.checks.map((c, i) => (

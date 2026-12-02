@@ -1907,6 +1907,59 @@ def _link_new_implementation_run(conn, impl_id, run_id):
     conn.commit()
 
 
+@app.post("/api/implementations/{impl_id}/repair-conflicts")
+def repair_conflicts(impl_id: int):
+    """Reparation de conflits — declenchee par clic utilisateur quand la PR est en conflit.
+    Le conflit est REVÉRIFIÉ en direct avant de lancer la mission : aucune reparation a l'aveugle.
+    La resolution reste non commitée — l'humain relit le diff puis finalise via le commit autorise."""
+    conn = db()
+    impl = _impl_row(conn, impl_id)
+    repo, base = _git_target(conn, impl)
+    number = impl["pr_number"]
+    if not number:
+        conn.close()
+        raise HTTPException(400, "aucune PR — les conflits ne concernent que les PR existantes")
+    st = gh.pr_status(repo, number)
+    if not st.get("ok"):
+        conn.close()
+        raise HTTPException(502, "statut PR illisible : " + str(st.get("error", "?"))[:150])
+    if st.get("merged"):
+        conn.close()
+        raise HTTPException(409, "PR deja fusionnee — aucun conflit a reparer")
+    if st.get("state") != "open":
+        conn.close()
+        raise HTTPException(409, "la PR n'est plus ouverte — aucune reparation possible")
+    if st.get("mergeable") is True:
+        conn.close()
+        raise HTTPException(409, "aucun conflit detecte — la PR peut etre fusionnee directement")
+    if st.get("mergeable") is None:
+        conn.close()
+        raise HTTPException(409, "GitHub n'a pas encore calcule la fusionnabilite — reessayez dans quelques secondes")
+    recs = [dict(r) for r in conn.execute(
+        """SELECT r.id, r.title, r.action_type, r.detail FROM recommendations r
+           JOIN implementation_recs ir ON ir.recommendation_id = r.id
+           WHERE ir.implementation_id=?""", (impl_id,)).fetchall()]
+    prompt = impl_mod.build_conflict_repair_prompt(
+        impl["project_id"], recs, impl["worktree_path"], impl["branch"], base)
+    conn.close()
+    with _implementation_retry_lock:
+        conn = db()
+        try:
+            result = impl_mod.start_correction(
+                conn, manager, impl_id,
+                "reparation automatique des conflits avec " + base,
+                None, None, None, mission_prompt=prompt)
+            if result.get("ok"):
+                _link_new_implementation_run(conn, impl_id, result["run_id"])
+        finally:
+            conn.close()
+    if not result.get("ok"):
+        raise HTTPException(400, result.get("error", "echec lancement reparation"))
+    result["note"] = ("mission de reparation lancee — la resolution restera non commitée : "
+                      "relisez le diff puis autorisez le commit, qui finalisera le merge")
+    return result
+
+
 @app.post("/api/implementations/{impl_id}/correct")
 def correct_implementation(impl_id: int, inp: CorrectionInput):
     if len(inp.feedback.strip()) < 10:
