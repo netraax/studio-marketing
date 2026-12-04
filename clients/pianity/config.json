@@ -59,5 +59,30 @@
     "never_touch": [
       "back/.env.production"
     ]
+  },
+  "influencers": {
+    "keywords": [
+      "apprendre le piano",
+      "piano Synthesia",
+      "piano débutant",
+      "piano tutorial",
+      "learn piano",
+      "cours de piano visuel"
+    ],
+    "themes": [
+      "piano",
+      "apprentissage musical",
+      "synthesia",
+      "musique débutant"
+    ],
+    "target_countries": [
+      "France",
+      "Belgique",
+      "Suisse",
+      "Canada"
+    ],
+    "min_subscribers": 1000,
+    "max_subscribers": 1500000,
+    "signature": "L’équipe Pianity"
   }
 }

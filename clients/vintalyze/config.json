@@ -66,5 +66,28 @@
     "write_enabled": false,
     "write_note": "compte en lecture seule; aucune création ou activation réelle sans validation explicite du propriétaire",
     "customer_id": "5949376709"
+  },
+  "influencers": {
+    "keywords": [
+      "Vinted achat-revente",
+      "Vinted professionnel",
+      "Business Vinted",
+      "revendeur seconde main",
+      "gagner de l’argent sur Vinted",
+      "Vinted CRM",
+      "analyse ventes Vinted"
+    ],
+    "themes": [
+      "revente Vinted",
+      "seconde main",
+      "e-commerce",
+      "entrepreneuriat"
+    ],
+    "target_countries": [
+      "France"
+    ],
+    "min_subscribers": 1000,
+    "max_subscribers": 1000000,
+    "signature": "L’équipe Vintalyze\nhttps://vintalyze.com"
   }
 }

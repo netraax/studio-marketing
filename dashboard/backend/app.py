@@ -2506,6 +2506,12 @@ def answer_permission(run_id: str, inp: PermissionAnswer, project_id: str):
     raise HTTPException(404, "aucune permission en attente pour cette mission")
 
 
+# ---------- Module Influenceurs (recherche YouTube + messagerie manuelle) ----------
+from dashboard.backend.influencer import register_influencer_routes
+
+register_influencer_routes(app)
+
+
 # ---------- Service statique du build React (production locale) ----------
 
 from fastapi.staticfiles import StaticFiles

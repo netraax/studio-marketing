@@ -517,6 +517,309 @@ MIGRATIONS = {
         PRIMARY KEY(project_id, local_campaign_id)
     );
     """,
+    11: """
+    -- Module Influenceurs V1 — recherche/analyse YouTube, coordination multimarque,
+    -- prospection manuelle et messagerie. Aucune donnée n'est simulée : les champs
+    -- non publics restent NULL et l'interface affiche explicitement l'indisponibilité.
+    CREATE TABLE IF NOT EXISTS influencers (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        youtube_channel_id TEXT UNIQUE,
+        handle_normalized TEXT UNIQUE,
+        handle TEXT,
+        channel_name TEXT NOT NULL,
+        channel_url TEXT NOT NULL,
+        description TEXT,
+        avatar_url TEXT,
+        banner_url TEXT,
+        subscribers INTEGER,
+        subscribers_text TEXT,
+        video_count INTEGER,
+        video_count_text TEXT,
+        total_views INTEGER,
+        total_views_text TEXT,
+        avg_views REAL,
+        median_views REAL,
+        min_views INTEGER,
+        max_views INTEGER,
+        videos_sampled INTEGER DEFAULT 0,
+        last_video_published_at TEXT,
+        country TEXT,
+        language TEXT,
+        joined_at_text TEXT,
+        verified INTEGER DEFAULT 0,
+        topics_json TEXT,
+        external_links_json TEXT,
+        socials_json TEXT,
+        analysis_status TEXT NOT NULL DEFAULT 'discovered',
+        analysis_error TEXT,
+        first_seen_at TEXT NOT NULL,
+        last_analyzed_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_influencers_name ON influencers(channel_name);
+
+    CREATE TABLE IF NOT EXISTS influencer_videos (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        influencer_id INTEGER NOT NULL REFERENCES influencers(id) ON DELETE CASCADE,
+        youtube_video_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        url TEXT NOT NULL,
+        thumbnail_url TEXT,
+        published_at TEXT,
+        published_text TEXT,
+        duration_seconds INTEGER,
+        view_count INTEGER,
+        like_count INTEGER,
+        comment_count INTEGER,
+        description TEXT,
+        tags_json TEXT,
+        data_nature TEXT NOT NULL DEFAULT 'real',
+        fetched_at TEXT NOT NULL,
+        UNIQUE(influencer_id, youtube_video_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_influencer_videos ON influencer_videos(influencer_id, published_at);
+
+    CREATE TABLE IF NOT EXISTS influencer_stats_snapshots (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        influencer_id INTEGER NOT NULL REFERENCES influencers(id) ON DELETE CASCADE,
+        captured_at TEXT NOT NULL,
+        subscribers INTEGER,
+        video_count INTEGER,
+        total_views INTEGER,
+        avg_views REAL,
+        median_views REAL,
+        min_views INTEGER,
+        max_views INTEGER,
+        videos_sampled INTEGER,
+        data_nature TEXT NOT NULL DEFAULT 'real',
+        source TEXT NOT NULL DEFAULT 'youtube_public',
+        UNIQUE(influencer_id, captured_at)
+    );
+
+    CREATE TABLE IF NOT EXISTS influencer_emails (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        influencer_id INTEGER NOT NULL REFERENCES influencers(id) ON DELETE CASCADE,
+        email TEXT NOT NULL,
+        email_normalized TEXT NOT NULL,
+        source_type TEXT NOT NULL,
+        source_url TEXT,
+        context_snippet TEXT,
+        status TEXT NOT NULL DEFAULT 'found',
+        syntax_valid INTEGER NOT NULL DEFAULT 1,
+        is_primary INTEGER NOT NULL DEFAULT 0,
+        first_seen_at TEXT NOT NULL,
+        last_seen_at TEXT NOT NULL,
+        UNIQUE(influencer_id, email_normalized)
+    );
+    CREATE INDEX IF NOT EXISTS idx_influencer_emails ON influencer_emails(email_normalized);
+
+    CREATE TABLE IF NOT EXISTS influencer_brand_associations (
+        project_id TEXT NOT NULL REFERENCES projects(project_id),
+        influencer_id INTEGER NOT NULL REFERENCES influencers(id) ON DELETE CASCADE,
+        relevance_score INTEGER,
+        relevance_method TEXT,
+        relevance_reasons_json TEXT,
+        themes_json TEXT,
+        fit_notes TEXT,
+        prospect_status TEXT NOT NULL DEFAULT 'new',
+        favorite INTEGER NOT NULL DEFAULT 0,
+        archived INTEGER NOT NULL DEFAULT 0,
+        notes TEXT,
+        first_associated_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        last_contacted_at TEXT,
+        PRIMARY KEY(project_id, influencer_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_influencer_brand ON influencer_brand_associations(project_id, relevance_score);
+
+    CREATE TABLE IF NOT EXISTS influencer_searches (
+        search_id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL REFERENCES projects(project_id),
+        status TEXT NOT NULL,
+        config_json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        started_at TEXT,
+        finished_at TEXT,
+        progress_percent REAL DEFAULT 0,
+        total_targets INTEGER DEFAULT 0,
+        discovered_count INTEGER DEFAULT 0,
+        analyzed_count INTEGER DEFAULT 0,
+        emails_found_count INTEGER DEFAULT 0,
+        relevant_count INTEGER DEFAULT 0,
+        errors_count INTEGER DEFAULT 0,
+        errors_json TEXT,
+        current_step TEXT,
+        message TEXT,
+        error TEXT,
+        cancel_requested INTEGER DEFAULT 0,
+        data_nature TEXT NOT NULL DEFAULT 'real'
+    );
+    CREATE INDEX IF NOT EXISTS idx_influencer_searches_project ON influencer_searches(project_id, created_at);
+
+    CREATE TABLE IF NOT EXISTS influencer_search_results (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        search_id TEXT NOT NULL REFERENCES influencer_searches(search_id) ON DELETE CASCADE,
+        influencer_id INTEGER NOT NULL REFERENCES influencers(id) ON DELETE CASCADE,
+        source_query TEXT,
+        discovery_type TEXT NOT NULL,
+        seed_video_id TEXT,
+        seed_video_title TEXT,
+        rank_position INTEGER,
+        created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_influencer_search_results ON influencer_search_results(search_id);
+
+    CREATE TABLE IF NOT EXISTS influencer_search_presets (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id TEXT NOT NULL REFERENCES projects(project_id),
+        name TEXT NOT NULL,
+        config_json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE(project_id, name)
+    );
+
+    CREATE TABLE IF NOT EXISTS influencer_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id TEXT,
+        influencer_id INTEGER REFERENCES influencers(id) ON DELETE CASCADE,
+        occurred_at TEXT NOT NULL,
+        event_type TEXT NOT NULL,
+        actor TEXT NOT NULL DEFAULT 'system',
+        summary TEXT NOT NULL,
+        detail_json TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_influencer_events ON influencer_events(project_id, influencer_id, occurred_at);
+
+    CREATE TABLE IF NOT EXISTS influencer_exclusions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id TEXT NOT NULL REFERENCES projects(project_id),
+        exclusion_type TEXT NOT NULL,
+        exclusion_value TEXT NOT NULL,
+        influencer_id INTEGER REFERENCES influencers(id) ON DELETE SET NULL,
+        reason TEXT,
+        created_at TEXT NOT NULL,
+        UNIQUE(project_id, exclusion_type, exclusion_value)
+    );
+
+    CREATE TABLE IF NOT EXISTS influencer_email_accounts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id TEXT NOT NULL REFERENCES projects(project_id),
+        label TEXT NOT NULL,
+        email_address TEXT NOT NULL,
+        username TEXT NOT NULL,
+        password_encrypted TEXT NOT NULL,
+        smtp_host TEXT NOT NULL,
+        smtp_port INTEGER NOT NULL,
+        smtp_security TEXT NOT NULL DEFAULT 'starttls',
+        imap_host TEXT NOT NULL,
+        imap_port INTEGER NOT NULL,
+        imap_security TEXT NOT NULL DEFAULT 'ssl',
+        from_name TEXT,
+        signature TEXT,
+        enabled INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        last_tested_at TEXT,
+        smtp_test_status TEXT,
+        imap_test_status TEXT,
+        test_error TEXT,
+        UNIQUE(project_id, email_address)
+    );
+
+    CREATE TABLE IF NOT EXISTS influencer_email_templates (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id TEXT NOT NULL REFERENCES projects(project_id),
+        name TEXT NOT NULL,
+        language TEXT NOT NULL DEFAULT 'fr',
+        subject TEXT NOT NULL,
+        body TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE(project_id, name, language)
+    );
+
+    CREATE TABLE IF NOT EXISTS influencer_conversations (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id TEXT NOT NULL REFERENCES projects(project_id),
+        influencer_id INTEGER REFERENCES influencers(id) ON DELETE SET NULL,
+        email_account_id INTEGER NOT NULL REFERENCES influencer_email_accounts(id),
+        recipient_email TEXT NOT NULL,
+        thread_key TEXT NOT NULL,
+        subject TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'open',
+        created_at TEXT NOT NULL,
+        last_message_at TEXT,
+        last_direction TEXT,
+        unread_count INTEGER NOT NULL DEFAULT 0,
+        UNIQUE(project_id, email_account_id, thread_key)
+    );
+    CREATE INDEX IF NOT EXISTS idx_influencer_conversations ON influencer_conversations(project_id, last_message_at);
+
+    CREATE TABLE IF NOT EXISTS influencer_messages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        conversation_id INTEGER NOT NULL REFERENCES influencer_conversations(id) ON DELETE CASCADE,
+        direction TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        subject TEXT,
+        body_text TEXT,
+        body_html TEXT,
+        from_email TEXT,
+        to_email TEXT,
+        message_id_header TEXT,
+        in_reply_to_header TEXT,
+        references_header TEXT,
+        imap_uid TEXT,
+        dedupe_hash TEXT UNIQUE,
+        status TEXT NOT NULL,
+        error TEXT,
+        generation_method TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT,
+        sent_at TEXT,
+        received_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_influencer_messages ON influencer_messages(conversation_id, created_at);
+
+    CREATE TABLE IF NOT EXISTS influencer_mail_sync_runs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        email_account_id INTEGER NOT NULL REFERENCES influencer_email_accounts(id),
+        started_at TEXT NOT NULL,
+        finished_at TEXT,
+        status TEXT NOT NULL,
+        imported_count INTEGER DEFAULT 0,
+        duplicate_count INTEGER DEFAULT 0,
+        error TEXT
+    );
+    """,
+    12: """
+    -- Validation V1 : distinction Shorts/vidéos longues, méthode de langue et temps d'analyse.
+    ALTER TABLE influencers ADD COLUMN regular_videos_count INTEGER DEFAULT 0;
+    ALTER TABLE influencers ADD COLUMN short_videos_count INTEGER DEFAULT 0;
+    ALTER TABLE influencers ADD COLUMN avg_regular_views REAL;
+    ALTER TABLE influencers ADD COLUMN avg_short_views REAL;
+    ALTER TABLE influencers ADD COLUMN language_method TEXT;
+    ALTER TABLE influencer_videos ADD COLUMN is_short INTEGER DEFAULT 0;
+    ALTER TABLE influencer_videos ADD COLUMN video_format TEXT DEFAULT 'unknown';
+    ALTER TABLE influencer_search_results ADD COLUMN analysis_ms INTEGER;
+    """,
+    13: """
+    ALTER TABLE influencers ADD COLUMN language_secondary_json TEXT;
+    ALTER TABLE influencers ADD COLUMN language_confidence INTEGER;
+    ALTER TABLE influencers ADD COLUMN language_sources_json TEXT;
+    ALTER TABLE influencers ADD COLUMN language_analyzed_at TEXT;
+    ALTER TABLE influencers ADD COLUMN language_manual INTEGER DEFAULT 0;
+    CREATE TABLE IF NOT EXISTS influencer_language_settings (
+        project_id TEXT PRIMARY KEY REFERENCES projects(project_id),
+        target_languages_json TEXT NOT NULL,
+        exclude_other_languages INTEGER NOT NULL DEFAULT 0,
+        exclude_unknown_language INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT NOT NULL
+    );
+    INSERT OR IGNORE INTO influencer_language_settings (project_id,target_languages_json,exclude_other_languages,exclude_unknown_language,updated_at)
+    VALUES ('vintalyze','["fr"]',1,1,datetime('now')),('pianity','["fr","en"]',0,0,datetime('now'));
+    """,
 
 }
 

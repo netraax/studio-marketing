@@ -13,11 +13,14 @@ import Pilotage from './pages/Pilotage'
 import Guide from './pages/Guide'
 import Settings from './pages/Settings'
 import AdsDashboard from './pages/AdsDashboard'
+import Influencers from './pages/Influencers'
+import InfluencerMail from './pages/InfluencerMail'
 
 const NAV = [
   { label: 'Aujourd’hui', home: 'plan', pages: [['plan', 'Mes missions'], ['overview', 'Résultats']] },
   { label: 'SEO', home: 'keywords', pages: [['keywords', 'Mots-clés'], ['pages', 'Pages'], ['opportunities', 'Opportunités']] },
   { label: 'Publicité', home: 'ads', pages: [['ads', 'Publicité']] },
+  { label: 'Influenceurs', home: 'influencers', pages: [['influencers', 'Dashboard Influenceurs'], ['influencer-mail', 'Messagerie']] },
   { label: 'Articles', home: 'articles', pages: [['articles', 'Articles']] },
   { label: 'Devin', home: 'missions', pages: [['missions', 'Suivi et historique'], ['validations', 'À valider / reprendre'], ['pilotage', 'Lancer et suivre en direct']] },
 ]
@@ -166,6 +169,8 @@ export default function App() {
     missions: <Missions {...props} />,
     articles: <Articles {...props} />,
     ads: <AdsDashboard key={project} project={project} projectName={selectedProject?.name} siteUrl={selectedProject?.site_url} />,
+    influencers: <Influencers {...props} />,
+    'influencer-mail': <InfluencerMail {...props} />,
     pilotage: <Pilotage {...props} />,
     guide: <Guide />,
     settings: <Settings {...props} />,
