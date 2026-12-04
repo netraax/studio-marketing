@@ -210,9 +210,9 @@ export default function App() {
         </footer>
       </aside>
       <main>
-        {project && <MissionBanner key={project} project={project} screen={screen} />}
+        {project && <MissionBanner key={"banner-" + project} project={project} screen={screen} />}
         {project ? (
-          <ScreenErrorBoundary key={project} screenKey={screen}>{screens[screen]}</ScreenErrorBoundary>
+          <ScreenErrorBoundary key={"screen-" + project} screenKey={screen}>{screens[screen]}</ScreenErrorBoundary>
         ) : <p>chargement…</p>}
       </main>
     </div>
