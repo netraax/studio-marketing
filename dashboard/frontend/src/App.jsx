@@ -12,7 +12,6 @@ import Articles from './pages/Articles'
 import Pilotage from './pages/Pilotage'
 import Guide from './pages/Guide'
 import Settings from './pages/Settings'
-import MissionBanner from './components/MissionBanner'
 import AdsDashboard from './pages/AdsDashboard'
 
 const NAV = [
@@ -210,7 +209,6 @@ export default function App() {
         </footer>
       </aside>
       <main>
-        {project && <MissionBanner key={"banner-" + project} project={project} screen={screen} />}
         {project ? (
           <ScreenErrorBoundary key={"screen-" + project} screenKey={screen}>{screens[screen]}</ScreenErrorBoundary>
         ) : <p>chargement…</p>}
