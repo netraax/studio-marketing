@@ -331,7 +331,7 @@ export default function PlanTravail({ project }) {
   const activeId = wpState.active_mission_id
   const notDone = plan.missions.filter(m => m.status !== 'terminee')
   const nextMission = (activeId && notDone.find(m => m.id === activeId)) || notDone[0] || null
-  const waiting = notDone.filter(m => m.status === 'attente_validation' && (!nextMission || m.id !== nextMission.id))
+  const waiting = notDone.filter(m => m.status === 'attente_validation')
   const inProgress = notDone.filter(m => ['en_cours', 'bloquee'].includes(m.status) && (!nextMission || m.id !== nextMission.id))
   const waitingData = notDone.filter(m => m.status === 'attente_donnees')
   const others = notDone.filter(m => ['a_faire', 'reportee'].includes(m.status) && (!nextMission || m.id !== nextMission.id))
@@ -362,97 +362,17 @@ export default function PlanTravail({ project }) {
         <p className="small dim">Les nouvelles missions apparaissent lorsque les résultats sont enregistrés. Les missions en attente de mesure sont conservées.</p>
       </div>}
 
-      <div className="wp-budget-bar">
-        <span className="small dim">mon temps disponible aujourd'hui :</span>
-        {BUDGETS.map(b => (
-          <button key={b} className={`wp-budget-btn ${plan.budget_minutes === b ? 'active' : ''}`} onClick={() => setBudget(b)}>
-            {b} min
-          </button>
-        ))}
-        {![15, 30, 45, 60].includes(plan.budget_minutes) ? (
-          <span className="wp-budget-btn active">{plan.budget_minutes} min</span>
-        ) : (
-          <span className="wp-budget-custom">
-            <input type="number" min="5" max="480" value={customBudget} placeholder="autre"
-              onChange={e => setCustomBudget(e.target.value)}
-              onKeyDown={e => { if (e.key === 'Enter' && +customBudget >= 5) setBudget(+customBudget) }} />
-            {customBudget && +customBudget >= 5 && <button className="wp-mini-btn" onClick={() => setBudget(+customBudget)}>ok</button>}
-          </span>
-        )}
-        <span className="small dim wp-budget-note" title="les validations urgentes restent toujours visibles, meme si le budget est depasse">
-          plan du jour : ~{s.remaining_minutes} min pour vous
-        </span>
-      </div>
-
-      {plan.empty ? (
+      {waiting.length === 0 ? (
         <div className="wp-empty">
-          <h3>aucune action nécessaire aujourd'hui</h3>
-          <p className="dim">Le moteur n'a détecté aucune action pertinente — pas de tâches artificielles pour remplir la journée.
-          Vous pouvez attendre de nouvelles données, actualiser votre plan marketing ci-dessus ou consulter les <button className="link" onClick={() => navTo('overview')}>résultats</button>.</p>
+          <h3>rien à valider aujourd'hui</h3>
+          <p className="dim">Aucune mission n'attend votre validation. Vous pouvez actualiser votre plan marketing ci-dessus ou consulter les <button className="link" onClick={() => navTo('overview')}>résultats</button>.</p>
         </div>
       ) : (
-        <>
-          <NextActionHero project={project} mission={nextMission} onActivate={onActivate} onValidated={load} />
-
-          {nextMission && (
-            <section className="wp-section">
-              <MissionCard project={project} mission={nextMission} isActive={true} defaultOpen={true}
-                onChanged={load} onIgnore={onIgnore} onPostpone={onPostpone} onActivate={onActivate} />
-            </section>
-          )}
-
-          {waiting.length > 0 && (
-            <section className="wp-section">
-              <h4 className="wp-sec-title amber">en attente de votre validation ({waiting.length})</h4>
-              {waiting.map(m => <MissionCard project={project} key={m.id} mission={m} isActive={m.id === activeId} defaultOpen={m.id === activeId}
-                onChanged={load} onIgnore={onIgnore} onPostpone={onPostpone} onActivate={onActivate} />)}
-            </section>
-          )}
-
-          {inProgress.length > 0 && (
-            <section className="wp-section">
-              <h4 className="wp-sec-title">en cours — Devin travaille ou la mission avance ({inProgress.length})</h4>
-              {inProgress.map(m => <MissionCard project={project} key={m.id} mission={m} isActive={m.id === activeId} defaultOpen={m.id === activeId}
-                onChanged={load} onIgnore={onIgnore} onPostpone={onPostpone} onActivate={onActivate} />)}
-            </section>
-          )}
-
-          {others.length > 0 && (
-            <section className="wp-section">
-              <h4 className="wp-sec-title">autres missions prévues aujourd'hui ({others.length})</h4>
-              {others.map(m => <MissionCard project={project} key={m.id} mission={m} isActive={m.id === activeId}
-                onChanged={load} onIgnore={onIgnore} onPostpone={onPostpone} onActivate={onActivate} />)}
-            </section>
-          )}
-
-          {waitingData.length > 0 && (
-            <section className="wp-section">
-              <h4 className="wp-sec-title dim">en attente de résultats — patience ({waitingData.length})</h4>
-              {waitingData.map(m => <MissionCard project={project} key={m.id} mission={m} isActive={false}
-                onChanged={load} onIgnore={onIgnore} onPostpone={onPostpone} onActivate={onActivate} />)}
-            </section>
-          )}
-
-          {plan.deferred && plan.deferred.length > 0 && (
-            <details className="wp-done-list">
-              <summary className="small">file d'attente — au-delà de votre budget du jour ({plan.deferred.length})</summary>
-              {plan.deferred.map(m => (
-                <div key={m.id} className="wp-day-item st-a_faire">
-                  {m.title} <span className="dim">({m.estimated_minutes} min)</span>
-                </div>
-              ))}
-            </details>
-          )}
-
-          {plan.done_today.length > 0 && (
-            <details className="wp-done-list">
-              <summary className="small">terminées aujourd'hui ({plan.done_today.length})</summary>
-              {plan.done_today.map(m => (
-                <div key={m.id} className="wp-day-item st-terminee">✓ {m.title}</div>
-              ))}
-            </details>
-          )}
-        </>
+        <section className="wp-section">
+          <h4 className="wp-sec-title amber">en attente de votre validation ({waiting.length})</h4>
+          {waiting.map(m => <MissionCard project={project} key={m.id} mission={m} isActive={m.id === activeId} defaultOpen={m.id === activeId}
+            onChanged={load} onIgnore={onIgnore} onPostpone={onPostpone} onActivate={onActivate} />)}
+        </section>
       )}
 
       {ignoreFor && (
@@ -470,8 +390,6 @@ export default function PlanTravail({ project }) {
         </div>
       )}
 
-      <WeekView project={project} />
-      <RoadmapView project={project} />
     </div>
   )
 }
