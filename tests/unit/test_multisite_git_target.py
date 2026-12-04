@@ -26,3 +26,46 @@ def test_merge_refuses_wrong_pr(monkeypatch):
         pytest.fail("unexpected GitHub mutation")
     monkeypatch.setattr(gh, "_req", no_write)
     assert not gh.merge_pr("owner/third", 1, head="seo/test", base="release/web", expected_sha="a"*40)["ok"]
+
+
+def _matching_pr_status(**overrides):
+    st = {
+        "ok": True, "state": "open", "merged": False, "mergeable": True,
+        "checks_state": "pending",
+        "head_repo": "owner/repo", "base_repo": "owner/repo",
+        "head_sha": "a" * 40, "head_ref": "seo/test", "base_ref": "master",
+        "checks": [{"name": "Vercel", "status": "queued", "conclusion": None}],
+    }
+    st.update(overrides)
+    return st
+
+
+def test_merge_pending_names_unfinished_checks(monkeypatch):
+    monkeypatch.setattr(gh, "pr_status", lambda *a: _matching_pr_status())
+    def no_write(*a, **k):
+        pytest.fail("unexpected GitHub mutation")
+    monkeypatch.setattr(gh, "_req", no_write)
+
+    res = gh.merge_pr("owner/repo", 1, head="seo/test", base="master", expected_sha="a" * 40)
+
+    assert not res["ok"]
+    assert res["blocked"]
+    assert "Vercel" in res["error"]
+    assert "pas encore termines" in res["error"]
+
+
+def test_merge_failure_names_failed_checks(monkeypatch):
+    monkeypatch.setattr(gh, "pr_status", lambda *a: _matching_pr_status(
+        checks_state="failure",
+        checks=[{"name": "Vercel", "status": "completed", "conclusion": "failure"}],
+    ))
+    def no_write(*a, **k):
+        pytest.fail("unexpected GitHub mutation")
+    monkeypatch.setattr(gh, "_req", no_write)
+
+    res = gh.merge_pr("owner/repo", 1, head="seo/test", base="master", expected_sha="a" * 40)
+
+    assert not res["ok"]
+    assert res["blocked"]
+    assert "Vercel" in res["error"]
+    assert "en echec" in res["error"]

@@ -47,3 +47,6 @@ buildlog.txt
 # Identifiants Google Ads — utiliser un emplacement hors dépôt
 google-ads.yaml
 google-ads.yml
+
+# Exports temporaires d'inspection d'architecture (regeneres a la demande)
+storage/architecture-inspection/

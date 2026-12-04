@@ -193,18 +193,20 @@ def merge_pr(repo: str, number: int, *, head: str, base: str, expected_sha: str)
             return {"ok": False, "blocked": True, "error": "GitHub n'a pas encore calcule la fusionnabilite — actualisez le statut dans quelques secondes"}
         if st.get("mergeable") is not True:
             return {"ok": False, "blocked": True, "error": "conflits avec " + base + " — la branche seo doit etre mise a jour : reprenez la mission pour fusionner " + base + " dedans et resoudre les conflits, puis repoussez"}
-        if state != "success":
-            return {"ok": False, "blocked": True, "error": "controles non confirmes (etat : " + str(state) + ")"}
         if state == "failure":
             failed = [c["name"] for c in st.get("checks", []) if c.get("conclusion") in ("failure", "cancelled", "timed_out", "action_required")]
             return {"ok": False, "blocked": True,
                     "error": "fusion bloquee — controle(s) en echec : " + ", ".join(failed) +
                              ". Corrigez d'abord le probleme (demandez une correction a Devin si necessaire)."}
         if state == "pending":
-            running = [c["name"] for c in st.get("checks", []) if c.get("status") != "completed"]
+            running = [c["name"] for c in st.get("checks", []) if c.get("status") != "completed" and not c.get("dormant")]
+            if not running:
+                running = [c["name"] for c in st.get("checks", []) if c.get("status") != "completed"]
             return {"ok": False, "blocked": True,
                     "error": "fusion bloquee — controle(s) pas encore termines : " + ", ".join(running) +
                              ". Attendez la fin du build puis actualisez le statut."}
+        if state != "success":
+            return {"ok": False, "blocked": True, "error": "controles non confirmes (etat : " + str(state) + ")"}
     status, d = _req("PUT", f"/repos/{repo}/pulls/{number}/merge", {"merge_method": "squash", "sha": expected_sha})
     if status == 200:
         return {"ok": True, "merged": True, "sha": d.get("sha")}

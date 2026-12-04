@@ -33,10 +33,9 @@ def test_resolution_complete_vintalyze(conn):
     assert ctx.source["branch"] == "master"
     assert "www.vintalyze.fr" in ctx.hosts and "vintalyze.fr" in ctx.hosts
     assert ctx.has("gsc") and ctx.has("git")
-    assert not ctx.has("ads")  # aucun compte associe — honnete, pas un bug
+    assert ctx.has("ads")  # compte 5949376709 explicitement associe dans clients/vintalyze/config.json
     ctx.require("gsc")  # ne leve rien
-    with pytest.raises(ProjectConfigError, match="ads"):
-        ctx.require("ads")
+    ctx.require("ads")  # ne leve rien non plus : la capacite est desormais configuree
 
 
 def test_resolution_pianity_branche_main(conn):

@@ -1172,6 +1172,7 @@ def recommendations(project_id: str, status: str | None = None):
 # ---------- Implementations : mise en oeuvre reelle dans le projet source ----------
 
 from dashboard.backend import implementations as impl_mod  # noqa: E402
+from dashboard.backend import article_architecture as arch_mod  # noqa: E402
 
 
 class ImplementInput(BaseModel):
@@ -1179,6 +1180,8 @@ class ImplementInput(BaseModel):
     mode: str = "accept-edits"
     model: str | None = None
     thought: str | None = None
+    article_slug: str | None = None
+    article_instructions: str | None = None
 
 
 @app.post("/api/projects/{project_id}/implementations")
@@ -1191,7 +1194,8 @@ def start_implementation(project_id: str, inp: ImplementInput):
         raise HTTPException(400, "au moins une recommandation requise")
     conn = db()
     result = impl_mod.start_implementation(
-        conn, manager, project_id, inp.recommendation_ids, inp.mode, inp.model, inp.thought)
+        conn, manager, project_id, inp.recommendation_ids, inp.mode, inp.model, inp.thought,
+        article_options={"article_slug": inp.article_slug, "article_instructions": inp.article_instructions})
     conn.close()
     if not result["ok"]:
         raise HTTPException(400, result["error"])
@@ -1268,6 +1272,36 @@ def refresh_gsc(project_id: str):
 
 # ---------- Articles : espace editorial ----------
 
+def _has_column(conn: sqlite3.Connection, table: str, column: str) -> bool:
+    return any(r[1] == column for r in conn.execute(f"PRAGMA table_info({table})").fetchall())
+
+
+def _has_table(conn: sqlite3.Connection, table: str) -> bool:
+    return conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone() is not None
+
+
+def _article_run_info(conn: sqlite3.Connection, project_id: str, rec_id: int,
+                      linked_run_id: str | None = None) -> dict | None:
+    """Run de redaction lie a l'article, avec repli sur la trace reelle du nom de fichier."""
+    if not _has_table(conn, "devin_runs"):
+        return None
+    if linked_run_id:
+        row = conn.execute(
+            "SELECT run_id, status, started_at, ended_at FROM devin_runs WHERE run_id=? AND project_id=?",
+            (linked_run_id, project_id)).fetchone()
+        if row:
+            return dict(row)
+    needle = f"article-{rec_id}.md"
+    for row in conn.execute(
+            """SELECT run_id, status, started_at, ended_at, events_json FROM devin_runs
+               WHERE project_id=? AND mission_type='custom' ORDER BY started_at DESC LIMIT 20""",
+            (project_id,)).fetchall():
+        if needle in (row["events_json"] or ""):
+            return {k: row[k] for k in ("run_id", "status", "started_at", "ended_at")}
+    return None
+
+
 def _article_rec(conn: sqlite3.Connection, rec_id: int) -> sqlite3.Row:
     r = conn.execute(
         "SELECT * FROM recommendations WHERE id=? AND action_type='new_article'", (rec_id,)).fetchone()
@@ -1284,10 +1318,136 @@ def article_detail(rec_id: int):
     versions = rows(conn,
         "SELECT id, version_no, author, note, created_at, length(content) AS size FROM article_versions WHERE recommendation_id=? ORDER BY version_no DESC",
         (rec_id,))
-    conn.close()
     d = dict(r)
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    draft_path = os.path.join(root, "content", r["project_id"], f"article-{rec_id}.md")
+    draft_exists = os.path.exists(draft_path)
+    d["draft_file"] = {
+        "exists": draft_exists,
+        "path": f"content/{r['project_id']}/article-{rec_id}.md",
+        "size": os.path.getsize(draft_path) if draft_exists else 0,
+    }
+    d["redaction_run"] = _article_run_info(
+        conn, r["project_id"], rec_id, d.get("article_run_id") if _has_column(conn, "recommendations", "article_run_id") else None)
+    d["editorial_architecture"] = arch_mod.sync_from_run(conn, r["project_id"])
+    conn.close()
     d["versions"] = versions
     return {"article": d, "data_nature": "real"}
+
+
+class ArticleRunInput(BaseModel):
+    run_id: str
+
+
+@app.post("/api/articles/{rec_id}/redaction-run")
+def link_article_redaction_run(rec_id: int, inp: ArticleRunInput):
+    """Lie la mission Devin de redaction a l'article — base du guidage automatique."""
+    conn = db()
+    r = _article_rec(conn, rec_id)
+    run = conn.execute(
+        "SELECT run_id, project_id, status FROM devin_runs WHERE run_id=?",
+        (inp.run_id,)).fetchone() if _has_table(conn, "devin_runs") else None
+    if not run:
+        conn.close()
+        raise HTTPException(404, "mission Devin inconnue — liaison refusee")
+    if run["project_id"] != r["project_id"]:
+        conn.close()
+        raise HTTPException(409, "cette mission Devin appartient a un autre projet — liaison refusee")
+    conn.execute("UPDATE recommendations SET article_run_id=? WHERE id=?", (inp.run_id, rec_id))
+    mission = conn.execute(
+        "SELECT id, links_json FROM workplan_missions WHERE project_id=? AND mission_key=?",
+        (r["project_id"], f"article:{rec_id}")).fetchone()
+    if mission:
+        links = json.loads(mission["links_json"] or "{}")
+        links["run_id"] = inp.run_id
+        conn.execute(
+            "UPDATE workplan_missions SET links_json=?, updated_at=? WHERE id=?",
+            (json.dumps(links, ensure_ascii=False), datetime.now(timezone.utc).isoformat(), mission["id"]))
+    conn.commit()
+    conn.close()
+    return {"ok": True, "run_id": inp.run_id, "run_status": run["status"]}
+
+
+class ArchitecturePrepareInput(BaseModel):
+    recommendation_id: int | None = None
+    force: bool = False
+
+
+class ArchitectureValidateInput(BaseModel):
+    route_base: str | None = None
+    notes: str | None = None
+
+
+@app.get("/api/projects/{project_id}/editorial-architecture")
+def get_editorial_architecture(project_id: str):
+    conn = db()
+    state = arch_mod.sync_from_run(conn, project_id)
+    conn.close()
+    return {"architecture": state, "data_nature": "real"}
+
+
+@app.post("/api/projects/{project_id}/editorial-architecture/prepare")
+def prepare_editorial_architecture(project_id: str, inp: ArchitecturePrepareInput):
+    """Lance une inspection Devin READ-ONLY de l'architecture éditoriale du site."""
+    conn = db()
+    state = arch_mod.sync_from_run(conn, project_id)
+    if state.get("status") == "preparation_en_cours":
+        conn.close()
+        raise HTTPException(409, "une inspection d'architecture est déjà en cours")
+    if state.get("status") == "approuvee" and not inp.force:
+        conn.close()
+        raise HTTPException(409, "architecture déjà validée — relancez explicitement avec force=true pour la réviser")
+    rec = None
+    if inp.recommendation_id is not None:
+        rec_row = _article_rec(conn, inp.recommendation_id)
+        if rec_row["project_id"] != project_id:
+            conn.close()
+            raise HTTPException(409, "cet article appartient à un autre projet")
+        rec = dict(rec_row)
+    try:
+        snapshot = arch_mod.export_source_snapshot(project_id)
+    except ValueError as exc:
+        conn.close()
+        raise HTTPException(400, str(exc)) from exc
+    try:
+        prompt = arch_mod.build_preparation_prompt(project_id, rec, snapshot)
+    except ValueError as exc:
+        conn.close()
+        raise HTTPException(400, str(exc)) from exc
+    try:
+        run = manager.start(project_id, "custom", "plan", None, None, prompt)
+    except ValueError as exc:
+        conn.close()
+        raise HTTPException(400, str(exc)) from exc
+    arch_mod.upsert_preparation(conn, project_id, run.run_id, inp.recommendation_id)
+    if inp.recommendation_id is not None:
+        mission = conn.execute(
+            "SELECT id, links_json FROM workplan_missions WHERE project_id=? AND mission_key=?",
+            (project_id, f"article:{inp.recommendation_id}")).fetchone()
+        if mission:
+            links = json.loads(mission["links_json"] or "{}")
+            links["architecture_run_id"] = run.run_id
+            conn.execute(
+                "UPDATE workplan_missions SET links_json=?, updated_at=? WHERE id=?",
+                (json.dumps(links, ensure_ascii=False), datetime.now(timezone.utc).isoformat(), mission["id"]))
+        conn.commit()
+    conn.close()
+    return {"ok": True, "run_id": run.run_id, "status": run.status,
+            "note": "inspection lancée en lecture seule — aucun fichier du site ne sera modifié"}
+
+
+@app.post("/api/projects/{project_id}/editorial-architecture/validate")
+def validate_editorial_architecture(project_id: str, inp: ArchitectureValidateInput):
+    conn = db()
+    try:
+        result = arch_mod.validate(conn, project_id, inp.route_base, inp.notes)
+    except ValueError as exc:
+        conn.close()
+        raise HTTPException(400, str(exc)) from exc
+    conn.close()
+    if not result.get("ok"):
+        raise HTTPException(400, result["error"])
+    return result
 
 
 @app.get("/api/articles/{rec_id}/versions/{version_no}")
@@ -1384,7 +1544,17 @@ def validate_article_content(rec_id: int):
         (datetime.now(timezone.utc).isoformat(), rec_id))
     from engine.db import set_lifecycle
     set_lifecycle(conn, rec_id, "approuvee", "validation_editoriale",
-                  evidence=f"{n['n']} version(s) relues — contenu valide par l'utilisateur")
+                  evidence=f"validation editoriale explicite de l'utilisateur — {n['n']} version(s) disponible(s)")
+    project_id = conn.execute("SELECT project_id FROM recommendations WHERE id=?", (rec_id,)).fetchone()["project_id"]
+    mission = conn.execute(
+        "SELECT id FROM workplan_missions WHERE project_id=? AND mission_key=?",
+        (project_id, f"article:{rec_id}")).fetchone()
+    has_manual_steps = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='workplan_manual_steps'").fetchone()
+    if mission and has_manual_steps:
+        conn.execute(
+            "INSERT OR REPLACE INTO workplan_manual_steps (mission_id, step_id, validated_at) VALUES (?,?,?)",
+            (mission["id"], "relecture", datetime.now(timezone.utc).isoformat()))
     conn.commit()
     conn.close()
     return {"ok": True, "note": "article valide — integration au site desormais possible"}

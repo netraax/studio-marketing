@@ -613,6 +613,7 @@ def _ensure_column(conn, table, column, decl):
 
 def ensure_columns(conn):
     """Ajouts de colonnes idempotents — contrairement aux migrations scriptees."""
+    _ensure_column(conn, "recommendations", "article_run_id", "TEXT")
     _ensure_column(conn, "implementations", "pr_number", "INTEGER")
     _ensure_column(conn, "implementations", "pr_url", "TEXT")
     _ensure_column(conn, "implementations", "target_repo", "TEXT")

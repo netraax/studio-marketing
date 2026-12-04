@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 
 MAX_MISSIONS_PER_DAY = 3
 CYCLE_INTERVAL_DAYS = 6  # un cycle SEO par semaine maximum
@@ -85,11 +86,14 @@ def project_state(conn: sqlite3.Connection, project_id: str) -> dict:
     ads_drafts = conn.execute(
         "SELECT COUNT(*) FROM ads_campaigns WHERE project_id=?", (project_id,)).fetchone()[0] if _has_table(conn, "ads_campaigns") else 0
     active_types = set()
+    active_keys = {}
     if _has_table(conn, "workplan_missions"):
         rows_t = conn.execute(
-            "SELECT DISTINCT mission_type FROM workplan_missions WHERE project_id=? AND status NOT IN ('terminee','ignoree','echouee')",
+            "SELECT mission_type, mission_key FROM workplan_missions WHERE project_id=? AND status NOT IN ('terminee','ignoree','echouee')",
             (project_id,)).fetchall()
         active_types = {r[0] for r in rows_t}
+        for mission_type, mission_key in rows_t:
+            active_keys.setdefault(mission_type, set()).add(mission_key)
     # Signaux issus exclusivement des dernières fenêtres GSC réelles.
     signals = {}
     if _has_table(conn, "gsc_stats"):
@@ -145,7 +149,7 @@ def project_state(conn: sqlite3.Connection, project_id: str) -> dict:
         "versions": {v["recommendation_id"]: v["n"] for v in articles_versions},
         "hot_opportunities": opp_count, "last_engine_cycle": last_engine,
         "published": published, "measurements": measurements,
-        "active_mission_types": active_types,
+        "active_mission_types": active_types, "active_mission_keys": active_keys,
         "latest_ads_sync": ads_sync, "ads_draft_count": ads_drafts,
     }
 
@@ -255,12 +259,13 @@ def tmpl_optimisation_page(rec: dict) -> dict:
 
 def tmpl_article(rec: dict, versions: int) -> dict:
     steps_list = [
-        step("redaction", "Rédaction lancée (mission Devin)", "run_for_article", rec_id=rec["id"]),
+        step("redaction", "Rédaction Devin disponible", "run_for_article", rec_id=rec["id"]),
         step("import", "Rédaction importée dans l'éditeur", "article_versions", rec_id=rec["id"], minimum=1),
         step("relecture", "Relecture et corrections personnelles", "manual", manual=True),
         step("validation", "Contenu validé", "recs_lifecycle", rec_ids=[rec["id"]],
              states=["approuvee", "en_cours", "modifications_pretes", "commit_effectue",
                      "push_effectue", "production_confirmee"]),
+        step("architecture", "Architecture éditoriale validée pour ce site", "editorial_architecture"),
         step("integration", "Intégration au site lancée — la publication suit dans la mission de finalisation", "impl_exists", rec_ids=[rec["id"]]),
     ]
     return {
@@ -273,11 +278,12 @@ def tmpl_article(rec: dict, versions: int) -> dict:
         "reason": "un article pilier attire du trafic durable sur les requêtes cibles — relecture humaine obligatoire",
         "links": {"rec_ids": [rec["id"]], "article_rec_id": rec["id"]},
         "instructions": [
-            "Ouvrez l'espace éditorial de l'article dans l'onglet Articles.",
-            "Cliquez « rédiger avec Devin » si aucune version n'existe encore.",
-            "Une fois la mission finie : « importer la rédaction Devin ».",
+            "Ouvrez l'espace éditorial de l'article dans l'onglet Articles — le guidage vous y amène directement.",
+            "Cliquez « rédiger avec Devin » si aucune rédaction n'existe encore ; la mission est liée automatiquement au plan.",
+            "Quand Devin a terminé, cliquez « importer la rédaction Devin » : cela copie le fichier dans l'éditeur, sans publier quoi que ce soit.",
             "Relisez en entier et éditez — chaque sauvegarde crée une version.",
-            "Validez le contenu, puis « intégrer au site » et suivez la chaîne habituelle.",
+            "Validez le contenu, puis faites inspecter et valider l'architecture éditoriale du site une première fois.",
+            "Cliquez ensuite « intégrer au site » depuis l'article ; la mission de finalisation prend le relais pour commit, push, PR et production.",
         ],
         "verify": {"steps": steps_list},
         "completion_mode": "mixte",
@@ -509,8 +515,14 @@ def targeted_candidates(state):
 def generate_candidates(state: dict) -> list[dict]:
     cands = []
     # 1. implementations en vol — toujours prioritaires, jamais recreees si terminees
+    suivi_active_keys = state.get("active_mission_keys", {}).get("suivi_implementation", set())
     for impl in state["impls"]:
         if impl["status"] in ACTIVE_IMPL_STATES:
+            cands.append(tmpl_suivi_implementation(impl))
+        elif impl["status"] in FINAL_IMPL_STATES and f"suivi-impl:{impl['id']}" in suivi_active_keys:
+            # implementation finalisee mais mission de suivi encore active (ex. etape
+            # deploy_wait non validee) : regenerer le candidat permet a la mise a niveau
+            # de spec d'atteindre ces missions — sinon leur spec reste figee a jamais
             cands.append(tmpl_suivi_implementation(impl))
     # 2. corrections techniques groupables (haute+moyenne, en attente ou approuvee sans implementation)
     impl_rec_ids = set()
@@ -537,9 +549,12 @@ def generate_candidates(state: dict) -> list[dict]:
                 and r["id"] not in impl_rec_ids
                 and (r.get("lifecycle") or "en_attente") not in DONE_REC_STATES]
     articles.sort(key=lambda r: (prio_rank.get(r["priority"], 3), r["id"]))
-    if articles and "article" not in state.get("active_mission_types", set()):
+    if articles:
         a = articles[0]
-        cands.append(tmpl_article(a, state["versions"].get(a["id"], 0)))
+        article_key = f"article:{a['id']}"
+        active_article_keys = state.get("active_mission_keys", {}).get("article", set())
+        if "article" not in state.get("active_mission_types", set()) or article_key in active_article_keys:
+            cands.append(tmpl_article(a, state["versions"].get(a["id"], 0)))
     # 5. opportunités publicitaires — préparation contrôlée, jamais création automatique
     ads_recs = [r for r in state["recs"] if r["action_type"] in ("ads_campaign", "ads_optimization")
                 and (r.get("lifecycle") or "en_attente") in ("en_attente", "approuvee", "correction_demandee")]
@@ -591,11 +606,28 @@ def upsert_missions(conn: sqlite3.Connection, project_id: str, candidates: list[
         # mise a niveau : si la mission existe mais n'a pas commence (aucune preuve),
         # sa spec suit la version actuelle du template — les ameliorations profitent a tous
         existing = conn.execute(
-            "SELECT id, evidence_json, completed_steps FROM workplan_missions WHERE project_id=? AND mission_key=?",
+            "SELECT id, evidence_json, completed_steps, verify_spec_json, status FROM workplan_missions WHERE project_id=? AND mission_key=?",
             (project_id, c["mission_key"])).fetchone()
-        if existing and existing[2] == 0:
+        if existing:
             ev = json.loads(existing[1] or "{}")
-            if not [k for k in ev if k != "_cache"]:
+            try:
+                old_spec = json.loads(existing[3] or "{}")
+            except (TypeError, json.JSONDecodeError):
+                old_spec = {}
+            old_ids = {s.get("id") for s in old_spec.get("steps", [])}
+            new_ids = {s.get("id") for s in c["verify"]["steps"]}
+            empty_not_started = existing[2] == 0 and not [k for k in ev if k != "_cache"]
+            missing_new_steps = bool(new_ids - old_ids)
+            # evolution d'attributs sur des etapes existantes (ex. manual passe a True) :
+            # sans cette mise a niveau, une mission creee avant l'amelioration garde
+            # l'ancienne spec figee et peut devenir impossible a terminer. Les preuves
+            # et validations manuelles sont indexees par id d'etape — elles survivent
+            # au remplacement tant qu'aucune etape n'est supprimee.
+            same_steps_changed = (not missing_new_steps and new_ids == old_ids
+                                  and json.dumps(old_spec.get("steps", []), sort_keys=True)
+                                      != json.dumps(c["verify"]["steps"], sort_keys=True))
+            active_mission = existing[4] not in ("terminee", "ignoree", "echouee")
+            if active_mission and (empty_not_started or missing_new_steps or same_steps_changed):
                 conn.execute("UPDATE workplan_missions SET verify_spec_json=?, total_steps=?, instructions_json=?, estimated_minutes=? WHERE id=?",
                              (json.dumps(c["verify"], ensure_ascii=False), len(c["verify"]["steps"]),
                               json.dumps(c.get("instructions", []), ensure_ascii=False), c["estimated_minutes"], existing[0]))
@@ -765,19 +797,30 @@ def eval_step(conn: sqlite3.Connection, project_id: str, mission: dict, st: dict
         return ok, f"mission Devin {rid[:8]} : {r[0]}" if r and ok else None
 
     if t == "run_for_article":
-        # une mission de redaction a-t-elle ete lancee ? heuristique honnete :
-        # la preuve la plus fiable est la presence de versions — verifie par l'etape suivante.
-        # ici on accepte un run custom dont le prompt mentionne l'article (trace reelle)
-        row = conn.execute(
-            """SELECT run_id, status FROM devin_runs
-               WHERE project_id=? AND mission_type='custom' ORDER BY started_at DESC LIMIT 10""",
-            (project_id,)).fetchall()
-        # pas assez fiable pour auto-valider — l'etape reste en attente tant qu'aucune version n'existe
+        # La preuve utile n'est pas seulement qu'un run a eu lieu : c'est qu'une
+        # redaction exploitable existe reellement (version importee ou fichier attendu).
         vers = conn.execute("SELECT COUNT(*) FROM article_versions WHERE recommendation_id=?",
                             (st["rec_id"],)).fetchone()[0]
         if vers > 0:
             return True, f"{vers} version(s) importee(s) — la redaction a forcement eu lieu"
+        artifact = Path(__file__).resolve().parent.parent / "content" / project_id / f"article-{st['rec_id']}.md"
+        if artifact.exists():
+            try:
+                size = artifact.stat().st_size
+            except OSError:
+                size = 0
+            if size >= 100:
+                return True, f"fichier content/{project_id}/article-{st['rec_id']}.md present ({size} octets)"
         return False, None
+
+    if t == "editorial_architecture":
+        if not _has_table(conn, "editorial_architectures"):
+            return False, None
+        row = conn.execute(
+            "SELECT status, route_base FROM editorial_architectures WHERE project_id=?",
+            (project_id,)).fetchone()
+        ok = bool(row and row[0] == "approuvee")
+        return ok, f"architecture validée : {row[1] or '/blog'}" if ok else None
 
     if t == "article_versions":
         n = conn.execute("SELECT COUNT(*) FROM article_versions WHERE recommendation_id=?",
@@ -857,7 +900,14 @@ def reconcile(conn: sqlite3.Connection, project_id: str) -> None:
             key = st["id"]
             if key in evidence:
                 # Preserve terminal history; recheck legacy automatic PR/site evidence in active missions.
-                if st["type"] in ("pr_merged", "deploy_verified") and evidence[key].get("scope_version") != 2:
+                if st["type"] == "editorial_architecture":
+                    still_ok, _proof = eval_step(conn, project_id, m, st)
+                    if still_ok:
+                        done_count += 1
+                        continue
+                    evidence.pop(key)
+                    changed = True
+                elif st["type"] in ("pr_merged", "deploy_verified") and evidence[key].get("scope_version") != 2:
                     evidence.pop(key)
                     changed = True
                 else:
@@ -979,19 +1029,22 @@ def step_action(mission_type: str, step_id: str, links: dict) -> dict | None:
                         "La fusion n'est PAS le deploiement — le site se reconstruit (quelques minutes). Verifiez que la correction est visible en ligne",
                         "Verifier en production"),
         "redaction": ("articles", focus("recommendation", rec_ids),
-                      "Lancez la redaction par Devin depuis l'espace editorial",
-                      "rediger avec Devin"),
+                      "Ouvrez la fiche article puis lancez la redaction — si Devin travaille deja, attendez simplement la fin de la mission",
+                      "ouvrir l'article"),
         "import": ("articles", focus("recommendation", rec_ids),
-                   "Importez la redaction de Devin dans l'editeur pour la relire",
+                   "Dans la fiche article, cliquez « importer la rédaction Devin » — cela charge le brouillon dans l'éditeur, sans rien publier",
                    "importer la redaction"),
         "relecture": ("articles", focus("recommendation", rec_ids),
                       "Relisez l'article en entier et corrigez ce qui ne vous convient pas — c'est vous le patron du contenu",
                       "ouvrir l'editeur"),
         "validation": ("articles", focus("recommendation", rec_ids),
-                       "Validez le contenu final — il sera alors pret a etre integre au site",
+                       "Apres relecture, validez le contenu final dans la fiche article — il sera alors pret a etre integre au site",
                        "valider le contenu"),
-        "integration": ("validations", focus("recommendation", rec_ids),
-                        "Lancez l'integration au site puis suivez la chaine habituelle",
+        "architecture": ("articles", focus("recommendation", rec_ids),
+                         "Avant la première intégration, lancez l'inspection du site puis validez l'architecture éditoriale proposée — elle sera réutilisée pour les articles suivants",
+                         "préparer l'architecture"),
+        "integration": ("articles", focus("recommendation", rec_ids),
+                        "Cliquez « intégrer au site » dans la fiche article — une mission de finalisation vous guidera ensuite pour commit, push et PR",
                         "integrer au site"),
         "gsc_refresh": ("overview", None, "Actualisez les statistiques Search Console depuis les résultats", "Actualiser Search Console"),
         "ads_analysis_review": ("ads", None, "Analysez les campagnes concernées et relisez les recommandations", "Analyser les campagnes"),

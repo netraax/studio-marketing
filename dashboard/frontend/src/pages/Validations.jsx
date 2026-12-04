@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { get, post } from '../api'
 
 const LC_COLORS = {
@@ -6,6 +6,7 @@ const LC_COLORS = {
   modifications_pretes: 'running', tests_valides: 'completed', correction_demandee: 'pending',
   commit_effectue: 'running', push_effectue: 'running', production_confirmee: 'approved',
   mesure_en_cours: 'running', terminee: 'completed', bloquee: 'error', fusionnee: 'cancelled',
+  sans_modification: 'cancelled',
 }
 
 function RecCard({ r, selected, onSelect, onAction, implActive, missionFocused }) {
@@ -145,13 +146,33 @@ function PrPanel({ impl, onRefresh }) {
     onRefresh()
   }
 
-  async function refreshStatus() {
+  const refreshStatus = useCallback(async () => {
     setBusy('status')
     const r = await get(`/api/implementations/${impl.id}/pr/status`).catch(e => ({ error: e.message }))
     setPr(r)
+    if (!r.error) {
+      setMsg(m => {
+        if (!m || m.ok || !m.text.startsWith('échec fusion')) return m
+        if (r.checks_state === 'success' && r.mergeable === true) {
+          return { ok: true, text: 'contrôles confirmés — vous pouvez réessayer la fusion' }
+        }
+        if (r.checks_state === 'pending') {
+          return { ok: false, text: 'contrôles encore en cours — actualisation automatique toutes les 15 secondes' }
+        }
+        if (r.checks_state === 'failure') {
+          return { ok: false, text: 'un contrôle a échoué — la fusion reste bloquée' }
+        }
+        return null
+      })
+    }
     setBusy('')
-  }
-  useEffect(() => { if (impl.pr_number) refreshStatus() }, [impl.id])
+  }, [impl.id])
+  useEffect(() => { if (impl.pr_number) refreshStatus() }, [impl.pr_number, refreshStatus])
+  useEffect(() => {
+    if (!pr?.exists || pr.merged || pr.state !== 'open' || pr.checks_state !== 'pending') return undefined
+    const timer = window.setTimeout(refreshStatus, 15000)
+    return () => window.clearTimeout(timer)
+  }, [pr, refreshStatus])
 
   async function createPr() {
     setBusy('create'); setMsg(null)
@@ -437,6 +458,9 @@ function ImplementationCard({ impl, onRefresh, caps }) {
       {["bloquee", "correction_echouee"].includes(st) && (
         <p className="warn-text">La tentative précédente a échoué ou a été interrompue. Les modifications sur disque sont conservées. Reprenez la mission pour vérifier et terminer le travail restant.</p>
       )}
+      {st === 'sans_modification' && (
+        <p className="warn-text">La mission s'est terminée sans produire aucune modification — le travail demandé était probablement déjà en place ou hors de portée de l'agent. La recommandation est redevenue implémentable : relancez-la avec des consignes plus précises, ou rejetez-la si elle est déjà satisfaite.</p>
+      )}
       {st === 'correction_en_cours' && (
         <p className="correction-banner">🔧 Devin corrige son travail en ce moment — les opérations git sont bloquées pendant la correction.
           Vous devrez relire le nouveau diff ensuite.</p>
@@ -568,7 +592,7 @@ export default function Validations({ project, focus, clearFocus }) {
   const implFocusIds = focus && focus.type === 'implementation' ? new Set((focus.ids || []).map(Number)) : null
 const filteredAll = filter === 'tous' ? active : active.filter(r => (r.lifecycle || 'en_attente') === filter)
   const filtered = focusIds ? filteredAll.filter(r => focusIds.has(r.id)) : filteredAll
-  const implActiveIds = new Set(impls.filter(i => !['production_confirmee', 'bloquee'].includes(i.status))
+  const implActiveIds = new Set(impls.filter(i => !['production_confirmee', 'bloquee', 'sans_modification'].includes(i.status))
     .flatMap(i => (i.rec_ids || '').split(',').map(Number)))
 
   return (

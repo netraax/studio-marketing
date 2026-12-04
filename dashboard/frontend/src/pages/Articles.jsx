@@ -1,5 +1,9 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { get, post } from '../api'
+
+function refreshWorkplan() {
+  window.dispatchEvent(new CustomEvent('workplan-changed'))
+}
 
 /* rendu markdown minimal et sur : echappement HTML d'abord, puis motifs simples */
 function mdToHtml(md) {
@@ -24,6 +28,26 @@ function Editor({ recId, versions, onSaved, onImported }) {
   const [msg, setMsg] = useState(null)
   const [busy, setBusy] = useState(false)
   const [loadedV, setLoadedV] = useState(null)
+  const contentRef = useRef('')
+  const autoLoaded = useRef(false)
+
+  useEffect(() => {
+    contentRef.current = content
+  }, [content])
+
+  useEffect(() => {
+    if (autoLoaded.current || !versions.length) return undefined
+    autoLoaded.current = true
+    const vno = versions[0].version_no
+    let cancelled = false
+    get(`/api/articles/${recId}/versions/${vno}`).then(v => {
+      if (cancelled || contentRef.current) return
+      setContent(v.content)
+      setLoadedV(vno)
+      setMsg(`derniere version v${vno} chargee automatiquement pour relecture — vos modifications creeront une nouvelle version`)
+    }).catch(() => {})
+    return () => { cancelled = true }
+  }, [recId, versions])
 
   async function loadVersion(vno) {
     const v = await get(`/api/articles/${recId}/versions/${vno}`)
@@ -37,6 +61,7 @@ function Editor({ recId, versions, onSaved, onImported }) {
     try {
       const r = await post(`/api/articles/${recId}/versions`, { content, note: loadedV ? `basee sur v${loadedV}` : 'redaction manuelle' })
       setMsg(`version ${r.version_no} sauvegardee`)
+      refreshWorkplan()
       onSaved()
     } catch (e) {
       setMsg(`erreur : ${e.detail || e.message}`)
@@ -48,7 +73,11 @@ function Editor({ recId, versions, onSaved, onImported }) {
     setBusy(true); setMsg(null)
     try {
       const r = await post(`/api/articles/${recId}/import`, {})
-      setMsg(`version ${r.version_no} importee depuis le fichier redige par Devin (${r.size} caracteres)`)
+      const v = await get(`/api/articles/${recId}/versions/${r.version_no}`)
+      setContent(v.content)
+      setLoadedV(r.version_no)
+      setMsg(`version ${r.version_no} importee et chargee dans l'editeur (${r.size} caracteres) — relisez-la avant validation`)
+      refreshWorkplan()
       onImported()
     } catch (e) {
       setMsg(`erreur : ${e.detail || e.message}`)
@@ -63,9 +92,10 @@ function Editor({ recId, versions, onSaved, onImported }) {
         <button className={preview ? 'filterbtn active' : 'filterbtn'} onClick={() => setPreview(true)}>aperçu</button>
         <span className="small dim">{content.length} caractères</span>
         <div style={{ flex: 1 }} />
-        {versions.length > 0 && (
-          <select className="version-select" value="" onChange={e => e.target.value && loadVersion(Number(e.target.value))}>
-            <option value="">charger une version…</option>
+        {versions.length > 1 && (
+          <select className="version-select" value="" onChange={e => e.target.value && loadVersion(Number(e.target.value))}
+            title="versions de ce meme article uniquement — jamais d'autres articles">
+            <option value="">charger une autre version de cet article…</option>
             {versions.map(v => (
               <option key={v.version_no} value={v.version_no}>
                 v{v.version_no} — {v.author} — {(v.created_at || '').slice(0, 10)} ({v.size} car.)
@@ -90,24 +120,189 @@ function Editor({ recId, versions, onSaved, onImported }) {
   )
 }
 
+function formatArchValue(value) {
+  if (Array.isArray(value)) return value.length ? value.join(' ; ') : null
+  if (value && typeof value === 'object') return JSON.stringify(value)
+  return value || null
+}
+
+function ArchitecturePanel({ project, recId, arch, onChanged }) {
+  const proposal = arch?.proposal || {}
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState(null)
+  const [routeBase, setRouteBase] = useState(arch?.route_base || proposal.route_index || '/blog')
+  const [notes, setNotes] = useState(arch?.user_notes || '')
+  const status = arch?.status || 'absente'
+
+  async function prepare(force) {
+    setBusy(true); setMsg(null)
+    try {
+      const r = await post(`/api/projects/${project}/editorial-architecture/prepare`, {
+        recommendation_id: recId, force,
+      })
+      setMsg(`inspection lancée (${r.run_id?.slice(0, 8)}) — Devin ne modifie aucun fichier, il analyse seulement le site`)
+      refreshWorkplan()
+      onChanged()
+    } catch (e) {
+      setMsg(`erreur : ${e.detail || e.message}`)
+    }
+    setBusy(false)
+  }
+
+  async function validateArchitecture() {
+    setBusy(true); setMsg(null)
+    try {
+      await post(`/api/projects/${project}/editorial-architecture/validate`, {
+        route_base: routeBase, notes,
+      })
+      setMsg('architecture validée — elle sera réutilisée pour les prochains articles de ce site')
+      refreshWorkplan()
+      onChanged()
+    } catch (e) {
+      setMsg(`erreur : ${e.detail || e.message}`)
+    }
+    setBusy(false)
+  }
+
+  const rows = [
+    ['blog existant', proposal.blog_existant === true ? 'oui' : proposal.blog_existant === false ? 'non' : proposal.blog_existant],
+    ['confiance', proposal.niveau_confiance],
+    ['résumé', proposal.resume],
+    ['preuves', formatArchValue(proposal.preuves)],
+    ['route index', proposal.route_index],
+    ['route article', proposal.route_article],
+    ['slug proposé', proposal.slug_propose],
+    ['layout à réutiliser', formatArchValue(proposal.layout_a_reutiliser)],
+    ['styles à réutiliser', formatArchValue(proposal.styles_a_reutiliser)],
+    ['navigation', formatArchValue(proposal.navigation)],
+    ['sitemap', formatArchValue(proposal.sitemap)],
+    ['dépendances', formatArchValue(proposal.dependances)],
+  ].filter(([, value]) => value)
+
+  return (
+    <div className="architecture-panel">
+      <div className="architecture-head">
+        <div>
+          <strong>Architecture éditoriale du site</strong>
+          <p className="small dim">
+            {status === 'approuvee'
+              ? `validée — base ${arch.route_base || '/blog'} ; elle sera réutilisée pour les prochains articles`
+              : 'une inspection sans modification vérifie si un blog existe déjà et comment respecter le thème du site'}
+          </p>
+        </div>
+        {['absente', 'erreur'].includes(status) && (
+          <button disabled={busy} onClick={() => prepare(false)}>analyser l’architecture du site</button>
+        )}
+      </div>
+
+      {msg && <p className="flash small">{msg}</p>}
+      {status === 'preparation_en_cours' && (
+        <p className="small dim">inspection en cours dans Devin — aucune modification du site n’est autorisée pendant cette étape. Si Devin demande une permission de lecture, répondez dans Pilotage. Actualisation automatique de cette fiche.</p>
+      )}
+      {status === 'erreur' && (
+        <p className="small dim">dernière inspection en échec : {arch.parse_error || 'erreur inconnue'}. Vous pouvez la relancer.</p>
+      )}
+
+      {['a_valider', 'approuvee'].includes(status) && (
+        <>
+          {arch.parse_error && <p className="small dim">analyse structurée incomplète : {arch.parse_error} — relisez le rapport brut ci-dessous.</p>}
+          {rows.length > 0 && (
+            <dl className="architecture-facts">
+              {rows.map(([label, value]) => (
+                <div key={label}><dt>{label}</dt><dd>{String(value)}</dd></div>
+              ))}
+            </dl>
+          )}
+          {formatArchValue(proposal.risques) && <p className="small dim">risques : {formatArchValue(proposal.risques)}</p>}
+          {arch.proposal_text && (
+            <details className="architecture-raw">
+              <summary className="small dim">voir le rapport d’inspection brut</summary>
+              <pre>{arch.proposal_text}</pre>
+            </details>
+          )}
+          <div className="architecture-form">
+            <label className="small dim">base éditoriale validée
+              <input value={routeBase} onChange={e => setRouteBase(e.target.value)} placeholder="/blog" />
+            </label>
+            <label className="small dim">consignes visuelles/architecture pour Devin
+              <textarea rows={2} value={notes} onChange={e => setNotes(e.target.value)}
+                placeholder="ex. réutilise exactement le layout et les couleurs du site, ne touche pas au menu principal…" />
+            </label>
+            <div className="actions">
+              <button className="ok" disabled={busy} onClick={validateArchitecture}>
+                {status === 'approuvee' ? 'mettre à jour ces consignes' : 'valider cette architecture'}
+              </button>
+              <button disabled={busy} onClick={() => prepare(true)}
+                title="relance une inspection Devin en lecture seule — utile si la proposition semble fausse">
+                relancer l’inspection
+              </button>
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
 function ArticleWorkspace({ a, project, onRefresh }) {
   const [detail, setDetail] = useState(null)
   const [msg, setMsg] = useState(null)
   const [busy, setBusy] = useState(false)
   const [revise, setRevise] = useState(false)
   const [feedback, setFeedback] = useState('')
+  const [articleSlug, setArticleSlug] = useState('')
+  const [articleInstructions, setArticleInstructions] = useState('')
 
-  const load = () => get(`/api/articles/${a.id}`).then(d => setDetail(d.article)).catch(() => {})
-  useEffect(() => { load() }, [a.id])
+  const load = useCallback(() => get(`/api/articles/${a.id}`).then(d => setDetail(d.article)).catch(() => {}), [a.id])
+  useEffect(() => { load() }, [load])
+  useEffect(() => {
+    const status = detail?.redaction_run?.status
+    const architectureActive = detail?.editorial_architecture?.status === 'preparation_en_cours'
+    if (!architectureActive && !['starting', 'running', 'queued', 'awaiting_permission'].includes(status)) return undefined
+    const timer = setTimeout(load, 5000)
+    return () => clearTimeout(timer)
+  }, [detail?.redaction_run?.status, detail?.editorial_architecture?.status, load])
   if (!detail) return <p className="dim small">chargement de l'espace éditorial…</p>
 
   const versions = detail.versions || []
+  const draftReady = !!detail.draft_file?.exists
+  const runStatus = detail.redaction_run?.status
+  const runActive = ['starting', 'running', 'queued', 'awaiting_permission'].includes(runStatus)
+  const lifecycle = detail.lifecycle || a.lifecycle
+  const contentValidated = ['approuvee', 'en_cours', 'modifications_pretes', 'tests_valides', 'commit_effectue', 'push_effectue', 'production_confirmee', 'mesure_en_cours', 'terminee'].includes(lifecycle)
+  const integrationStarted = (a.implementations || []).length > 0 || ['en_cours', 'modifications_pretes', 'tests_valides', 'commit_effectue', 'push_effectue', 'production_confirmee', 'mesure_en_cours', 'terminee'].includes(lifecycle)
+  const arch = detail.editorial_architecture || { status: 'absente' }
+  const architectureApproved = arch.status === 'approuvee'
+  const userVersionExists = versions.some(v => v.author === 'utilisateur')
+  let flowTitle = 'lancer la rédaction'
+  let flowText = 'Cliquez « rédiger avec Devin ». La mission sera liée à votre plan de travail automatiquement.'
+  if (runActive && !versions.length) {
+    flowTitle = 'attendre la fin de la rédaction'
+    flowText = 'Devin rédige en arrière-plan. Vous pouvez suivre la mission dans Pilotage, puis revenir ici quand elle est terminée.'
+  } else if (!versions.length && draftReady) {
+    flowTitle = 'importer la rédaction Devin'
+    flowText = `Le fichier ${detail.draft_file.path} est prêt. Cliquez « importer la rédaction Devin » dans la barre de l'éditeur : cela ne publie rien, cela charge simplement le brouillon pour relecture.`
+  } else if (versions.length && !contentValidated) {
+    flowTitle = 'relire puis valider le contenu'
+    flowText = 'Lisez tout l’article, corrigez-le si nécessaire, sauvegardez vos modifications puis cliquez « valider le contenu ».'
+  } else if (contentValidated && !architectureApproved && !integrationStarted) {
+    flowTitle = 'préparer puis valider l’architecture'
+    flowText = 'Avant d’écrire le code, lancez l’inspection du site : Devin détecte le blog existant ou propose une structure cohérente, sans modifier aucun fichier. Vous validez ensuite son plan.'
+  } else if (contentValidated && architectureApproved && !integrationStarted) {
+    flowTitle = 'intégrer au site'
+    flowText = 'Le contenu et l’architecture sont validés. Vérifiez le slug puis cliquez « intégrer au site » : Devin préparera les fichiers dans un worktree isolé.'
+  } else if (integrationStarted) {
+    flowTitle = 'suivre l’intégration dans Validations'
+    flowText = 'L’intégration est lancée ou terminée. Quand Devin a fini, la carte d’implémentation dans Validations permet le diff, le commit, le push puis la PR.'
+  }
 
   async function validate() {
     setBusy(true)
     try {
       await post(`/api/articles/${a.id}/validate-content`, {})
-      setMsg('article validé — vous pouvez maintenant lancer l\'intégration au site')
+      setMsg('article validé — étape suivante : préparer puis valider l’architecture du site')
+      refreshWorkplan()
+      await load()
       onRefresh()
     } catch (e) {
       setMsg(`erreur : ${e.detail || e.message}`)
@@ -119,7 +314,7 @@ function ArticleWorkspace({ a, project, onRefresh }) {
     setBusy(true); setMsg(null)
     try {
       const lines = [
-        `Tu es un redacteur SEO. ${isRevision ? 'Reprends et corrige' : 'Redige'} l'article suivant pour le projet Vintalyze.`,
+        `Tu es un redacteur SEO. ${isRevision ? 'Reprends et corrige' : 'Redige'} l'article suivant pour le projet ${project}.`,
         ``,
         `Sujet : ${a.title}`,
         `Brief et preuves : ${(a.detail || '').slice(0, 1200)}`,
@@ -143,8 +338,18 @@ function ArticleWorkspace({ a, project, onRefresh }) {
       const res = await post(`/api/devin/missions`, {
         project_id: project, mission_type: 'custom', custom_prompt: lines.join('\n'), mode: 'accept-edits',
       })
-      setMsg(`mission ${isRevision ? 'de correction' : 'de redaction'} lancee (${res.run_id?.slice(0, 8)}) — une fois terminee, cliquez « importer la rédaction Devin »`)
+      let linkWarning = ''
+      if (res.run_id) {
+        try {
+          await post(`/api/articles/${a.id}/redaction-run`, { run_id: res.run_id })
+        } catch (linkError) {
+          linkWarning = ` — attention : liaison au plan non enregistrée (${linkError.detail || linkError.message})`
+        }
+      }
+      setMsg(`mission ${isRevision ? 'de correction' : 'de redaction'} lancee (${res.run_id?.slice(0, 8)}) — quand elle sera terminée, revenez ici et cliquez « importer la rédaction Devin »${linkWarning}`)
       setRevise(false); setFeedback('')
+      refreshWorkplan()
+      await load()
     } catch (e) {
       setMsg(`erreur : ${e.message}`)
     }
@@ -154,8 +359,14 @@ function ArticleWorkspace({ a, project, onRefresh }) {
   async function integrer() {
     setBusy(true)
     try {
-      const res = await post(`/api/projects/${project}/implementations`, { recommendation_ids: [a.id] })
-      setMsg(`intégration lancée — implémentation #${res.implementation_id} (${res.branch}). Devin analysera l'architecture Nuxt avant de proposer l'approche blog.`)
+      const res = await post(`/api/projects/${project}/implementations`, {
+        recommendation_ids: [a.id],
+        article_slug: articleSlug.trim() || null,
+        article_instructions: articleInstructions.trim() || null,
+      })
+      setMsg(`intégration lancée — implémentation #${res.implementation_id} (${res.branch}). Quand Devin aura terminé, retrouvez-la dans Validations pour le diff, le commit, le push et la PR.`)
+      refreshWorkplan()
+      await load()
       onRefresh()
     } catch (e) {
       setMsg(`erreur : ${e.detail || e.message}`)
@@ -179,6 +390,22 @@ function ArticleWorkspace({ a, project, onRefresh }) {
       <p className="small dim">#{a.id} · proposé le {(a.created_at || '').slice(0, 10)} · {versions.length} version{versions.length > 1 ? 's' : ''}</p>
       {msg && <p className="flash">{msg}</p>}
 
+      <div className="article-flow">
+        <div className="article-flow-current">
+          <span className="small dim">étape actuelle</span>
+          <strong>{flowTitle}</strong>
+          <p className="small">{flowText}</p>
+        </div>
+        <ol className="article-flow-steps">
+          <li className={draftReady || versions.length ? 'done' : runActive ? 'current' : ''}>rédaction</li>
+          <li className={versions.length ? 'done' : draftReady ? 'current' : ''}>import</li>
+          <li className={contentValidated || userVersionExists ? 'done' : versions.length ? 'current' : ''}>relecture</li>
+          <li className={contentValidated ? 'done' : versions.length ? 'current' : ''}>validation</li>
+          <li className={architectureApproved || integrationStarted ? 'done' : contentValidated ? 'current' : ''}>architecture</li>
+          <li className={integrationStarted ? 'done' : contentValidated && architectureApproved ? 'current' : ''}>intégration</li>
+        </ol>
+      </div>
+
       <div className="actions">
         <button disabled={busy} onClick={() => rediger(false)}
           title="lance la mission de rédaction — Devin écrira le contenu dans content/…/article-N.md">
@@ -187,16 +414,10 @@ function ArticleWorkspace({ a, project, onRefresh }) {
         {versions.length > 0 && (
           <button disabled={busy} onClick={() => setRevise(!revise)}>demander une correction à Devin</button>
         )}
-        {versions.length > 0 && !['approuvee', 'en_cours'].includes(a.lifecycle) && (
+        {versions.length > 0 && !contentValidated && (
           <button className="ok" disabled={busy} onClick={validate}
             title="valide le contenu après votre relecture — débloque l'intégration">
             valider le contenu
-          </button>
-        )}
-        {a.lifecycle === 'approuvee' && (
-          <button className="ok" disabled={busy} onClick={integrer}
-            title="intègre l'article au site dans un worktree isolé — analyse d'architecture incluse">
-            intégrer au site
           </button>
         )}
         <label className="small dim schedule-label">
@@ -204,6 +425,29 @@ function ArticleWorkspace({ a, project, onRefresh }) {
           <input type="date" value={detail.scheduled_date || ''} onChange={e => schedule(e.target.value)} />
         </label>
       </div>
+
+      <ArchitecturePanel key={`${arch.status}-${arch.updated_at || 'absente'}`} project={project} recId={a.id} arch={arch} onChanged={() => { load(); onRefresh() }} />
+
+      {lifecycle === 'approuvee' && !architectureApproved && !integrationStarted && (
+        <p className="small dim">L’intégration reste bloquée tant que l’architecture éditoriale n’est pas validée ci-dessus.</p>
+      )}
+
+      {lifecycle === 'approuvee' && architectureApproved && !integrationStarted && (
+        <div className="integration-options">
+          <label className="small dim">slug public de l’article
+            <input value={articleSlug} onChange={e => setArticleSlug(e.target.value)}
+              placeholder={arch.proposal?.slug_propose || 'laisser vide pour utiliser le slug proposé'} />
+          </label>
+          <label className="small dim">consignes ponctuelles pour cet article
+            <textarea rows={2} value={articleInstructions} onChange={e => setArticleInstructions(e.target.value)}
+              placeholder="optionnel — ex. mets l’accent sur le guide pilier, ajoute un lien vers la page fonctionnalités…" />
+          </label>
+          <button className="ok" disabled={busy} onClick={integrer}
+            title="intègre l'article au site dans un worktree isolé, selon le contenu et l'architecture validés">
+            intégrer au site
+          </button>
+        </div>
+      )}
 
       {revise && (
         <div className="revise-box">
@@ -250,7 +494,7 @@ function Calendar({ articles }) {
   )
 }
 
-export default function Articles({ project }) {
+export default function Articles({ project, focus }) {
   const [recs, setRecs] = useState(null)
   const [openId, setOpenId] = useState(null)
 
@@ -258,6 +502,11 @@ export default function Articles({ project }) {
     if (project) get(`/api/projects/${project}/recommendations`).then(setRecs).catch(() => setRecs(null))
   }
   useEffect(load, [project])
+  useEffect(() => {
+    if (focus?.type !== 'recommendation' || !focus.ids?.length) return undefined
+    const timer = setTimeout(() => setOpenId(Number(focus.ids[0])), 0)
+    return () => clearTimeout(timer)
+  }, [focus])
   if (!recs) return <p>chargement…</p>
 
   const articles = recs.recommendations.filter(r => r.action_type === 'new_article' && r.lifecycle !== 'fusionnee')
@@ -276,7 +525,7 @@ export default function Articles({ project }) {
 
       {articles.length === 0 && <p className="dim">aucun article proposé — lancez un cycle moteur pour détecter les sujets porteurs.</p>}
       {articles.map(a => (
-        <div key={a.id} className="article-card">
+        <div key={a.id} className="article-card" data-focus-type="recommendation" data-focus-id={a.id}>
           {openId === a.id ? (
             <>
               <ArticleWorkspace a={a} project={project} onRefresh={load} />
