@@ -396,7 +396,6 @@ export default function PlanTravail({ project }) {
 
           {nextMission && (
             <section className="wp-section">
-              <h4 className="wp-sec-title">mission active — cochez ici les étapes que vous faites vous-même</h4>
               <MissionCard project={project} mission={nextMission} isActive={true} defaultOpen={true}
                 onChanged={load} onIgnore={onIgnore} onPostpone={onPostpone} onActivate={onActivate} />
             </section>
