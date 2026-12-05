@@ -390,3 +390,17 @@ Retour du propriétaire après essai du parcours complet en mode dev : **positif
 - L'assistant V1 expose un groupe d'annonces configurable ; les groupes multiples sont supportés par le contrat backend mais pas encore par l'interface guidée.
 - La réconciliation automatisée paiements/abonnements n'existe pas encore : les faits business peuvent être enregistrés par API, mais leur source doit être vérifiable avant d'être traitée comme réelle.
 - Les fichiers Windows d'isolation restent archivés ; aucune infrastructure WFP/isolation nouvelle n'a été réintroduite.
+
+## Correctifs module Influenceurs — analyse linguistique et filtre par recherche (2026-12-05)
+
+- Corrige la cause des recherches Vintalyze marquees `completed` mais avec erreur sur chaque chaine : `detect_language_profile` avait ete extrait dans `engine/language_detect.py` sans etre importe dans `engine/influencer_youtube.py`. L'erreur interrompait l'analyse avant extraction des e-mails ; il s'agissait donc d'un bug applicatif, pas d'une absence certaine de contacts.
+- Ajoute un test de non-regression sans reseau qui reproduit le `NameError` initial puis valide la detection francaise du profil. La verification ciblee influenceurs passe : **6/6 tests**.
+- Ajoute un filtre backend `GET /api/influencers?search_id=...` fonde sur `influencer_search_results` et verifie par test qu'une recherche d'un autre projet ne fuite pas dans la liste du projet courant.
+- Le dashboard affiche maintenant un bouton **Resultats** sur chaque recherche et un filtre actif **recherche / tout voir** dans la table. Le filtre est reinitialise au changement de projet.
+- Verification sur la base reelle apres redemarrage local : la recherche `6c12d4bedeee` compte 27 profils lies ; la liste filtree en affiche 26 par defaut car `SunLight` est actuellement au statut `excluded` (visible en choisissant le statut Exclu). Build frontend production reussi ; lint sans erreur, avec avertissements non bloquants majoritairement preexistants.
+## Simplification du dashboard Influenceurs (2026-12-05)
+
+- Le formulaire de recherche retire les paramètres avancés demandés par le propriétaire : **abonnés max**, **vues moyennes min**, **score min** et **activité < jours**. Le backend conserve ces capacités pour compatibilité/presets existants, mais l'interface simplifiée envoie explicitement ces critères à `null` afin qu'aucun filtre invisible ne s'applique.
+- L'historique des recherches devient compact : titre tronqué, date, statut et compteurs sur une ligne dense, progression affichée seulement pendant une exécution active. Trois recherches sont visibles par défaut ; le bouton **voir tout** déplie l'historique chargé.
+- Le bouton **Résultats** et le filtre de table par recherche sont conservés. Aucune logique moteur ni collecte YouTube n'a été modifiée.
+- Vérifications : build frontend production réussi, nouvel asset servi par uvicorn, tests unitaires influenceurs **6/6**, lint frontend sans erreur avec avertissements non bloquants préexistants. Vérification visuelle automatisée non exécutée car le navigateur local n'a pas répondu à l'automatisation.

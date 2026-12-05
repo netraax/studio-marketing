@@ -285,7 +285,7 @@ def register_influencer_routes(app):
 
     @app.get("/api/influencers")
     def list_influencers(project_id: str, q: str = "", status: str = "", has_email: str = "", favorite: str = "", archived: str = "0",
-                         min_score: int | None = None, languages: str = "", country: str = "", min_language_confidence: int | None = None, include_unknown_language: str = "1", sort: str = "updated", direction: str = "desc", page: int = 1, per_page: int = 25):
+                         min_score: int | None = None, languages: str = "", country: str = "", min_language_confidence: int | None = None, include_unknown_language: str = "1", search_id: str = "", sort: str = "updated", direction: str = "desc", page: int = 1, per_page: int = 25):
         allowed = {"name":"i.channel_name","subscribers":"i.subscribers","videos":"i.video_count","avg":"i.avg_views","score":"a.relevance_score","updated":"i.last_analyzed_at","last":"i.last_video_published_at","status":"a.prospect_status"}
         order = allowed.get(sort, "i.last_analyzed_at")
         direction = "ASC" if direction.lower() == "asc" else "DESC"
@@ -302,6 +302,9 @@ def register_influencer_routes(app):
         else: where.append("a.archived=0")
         if min_score is not None: where.append("COALESCE(a.relevance_score,0)>=?"); params.append(min_score)
         if has_email in ("1","true"): where.append("EXISTS (SELECT 1 FROM influencer_emails e WHERE e.influencer_id=i.id AND e.syntax_valid=1 AND COALESCE(e.status,'found')!='invalid')")
+        if search_id:
+            where.append("EXISTS (SELECT 1 FROM influencer_search_results sr JOIN influencer_searches s ON s.search_id=sr.search_id WHERE sr.search_id=? AND s.project_id=a.project_id AND sr.influencer_id=i.id)")
+            params.append(search_id)
         if country: where.append("LOWER(COALESCE(i.country,''))=?");params.append(country.lower())
         if min_language_confidence is not None: where.append("COALESCE(i.language_confidence,0)>=?");params.append(min_language_confidence)
         langsel=[x.strip().lower() for x in languages.split(',') if x.strip()]

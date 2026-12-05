@@ -12,36 +12,44 @@ const sortApi={channel_name:'name',video_count:'videos',avg_views:'avg',relevanc
 const defaultCols=['avatar','channel_name','handle','subscribers','avg_views','last_video_published_at','primary_email','language','country','relevance_score','prospect_status']
 const fmt = v => v == null || v === '' ? '—' : typeof v === 'number' ? v.toLocaleString('fr-FR') : String(v)
 const dateShort = v => v ? String(v).slice(0,10) : '—'
+const clip = (v,n=72) => (v||'').length>n ? v.slice(0,n-1)+'…' : (v||'')
+const searchFullTitle = s => (s?.config?.queries||[]).join(', ')||s?.config?.channel_url||s?.config?.mode||s?.search_id||''
+const searchTitle = s => {
+  const queries=s?.config?.queries||[]
+  if(queries.length>1)return `${clip(queries[0],52)} +${queries.length-1} requêtes`
+  return clip(searchFullTitle(s),72)
+}
 
 export default function Influencers({ project, focus, clearFocus }) {
   const [overview,setOverview]=useState(null),[items,setItems]=useState([]),[total,setTotal]=useState(0)
   const [searches,setSearches]=useState([]),[presets,setPresets]=useState([]),[err,setErr]=useState(null)
   const [q,setQ]=useState(''),[status,setStatus]=useState(''),[hasEmail,setHasEmail]=useState(false),[minScore,setMinScore]=useState(''),[langFilter,setLangFilter]=useState(''),[countryFilter,setCountryFilter]=useState(''),[minLangConf,setMinLangConf]=useState(''),[includeUnknown,setIncludeUnknown]=useState(true),[langSettings,setLangSettings]=useState(null)
-  const [sort,setSort]=useState('score'),[dir,setDir]=useState('desc'),[page,setPage]=useState(1)
+  const [sort,setSort]=useState('score'),[dir,setDir]=useState('desc'),[page,setPage]=useState(1),[searchFilter,setSearchFilter]=useState('')
   const [visible,setVisible]=useState(()=>new Set(defaultCols))
-  const [showCols,setShowCols]=useState(false),[selected,setSelected]=useState(new Set())
+  const [showCols,setShowCols]=useState(false),[selected,setSelected]=useState(new Set()),[showAllSearches,setShowAllSearches]=useState(false)
   const [detailId,setDetailId]=useState(focus?.influencer_id||null)
-  const [form,setForm]=useState({mode:'query',queries:'',similar_channels:'',channel_url:'',target_count:8,video_count:8,detail_count:3,scan_emails:true,scan_vanity:true,min_subscribers:'',max_subscribers:'',min_avg_views:'',country:'',language:'',require_email:false,min_score:'',recent_days:'',preset_name:'',use_brand_context:true})
+  const [form,setForm]=useState({mode:'query',queries:'',similar_channels:'',channel_url:'',target_count:8,video_count:8,detail_count:3,scan_emails:true,scan_vanity:true,min_subscribers:'',country:'',language:'',require_email:false,preset_name:'',use_brand_context:true})
 
   const load=()=>{
     if(!project)return
     get(`/api/influencers/overview?project_id=${project}`).then(setOverview).catch(e=>setErr(e.message))
     const params=new URLSearchParams({project_id:project,q,status,has_email:hasEmail?'1':'0',sort,direction:dir,page:String(page),per_page:'20'})
-    if(minScore)params.set('min_score',minScore);if(langFilter)params.set('languages',langFilter);if(countryFilter)params.set('country',countryFilter);if(minLangConf)params.set('min_language_confidence',minLangConf);params.set('include_unknown_language',includeUnknown?'1':'0')
+    if(minScore)params.set('min_score',minScore);if(langFilter)params.set('languages',langFilter);if(countryFilter)params.set('country',countryFilter);if(minLangConf)params.set('min_language_confidence',minLangConf);if(searchFilter)params.set('search_id',searchFilter);params.set('include_unknown_language',includeUnknown?'1':'0')
     get('/api/influencers?'+params).then(d=>{setItems(d.items);setTotal(d.total)}).catch(e=>setErr(e.message))
     get(`/api/influencers/searches?project_id=${project}&limit=8`).then(d=>setSearches(d.items)).catch(()=>{})
     get(`/api/influencers/presets?project_id=${project}`).then(d=>setPresets(d.items)).catch(()=>{});get(`/api/influencers/settings/language?project_id=${project}`).then(setLangSettings).catch(()=>{})
   }
-  useEffect(load,[project,q,status,hasEmail,minScore,langFilter,countryFilter,minLangConf,includeUnknown,sort,dir,page])
+  useEffect(load,[project,q,status,hasEmail,minScore,langFilter,countryFilter,minLangConf,includeUnknown,searchFilter,sort,dir,page])
   useEffect(()=>{const t=setInterval(()=>{if(project)get(`/api/influencers/searches?project_id=${project}&limit=8`).then(d=>setSearches(d.items)).catch(()=>{})},3500);return()=>clearInterval(t)},[project])
   useEffect(()=>{if(focus?.influencer_id)setDetailId(focus.influencer_id)},[focus])
+  useEffect(()=>{setSearchFilter('');setPage(1)},[project])
 
   const launch=async e=>{
     e.preventDefault();setErr(null)
     const cfg={...form,target_count:+form.target_count,video_count:+form.video_count,detail_count:+form.detail_count,
       queries:form.queries.split('\n').map(x=>x.trim()).filter(Boolean),similar_channels:form.similar_channels.split('\n').map(x=>x.trim()).filter(Boolean),
-      min_subscribers:form.min_subscribers?+form.min_subscribers:null,max_subscribers:form.max_subscribers?+form.max_subscribers:null,
-      min_avg_views:form.min_avg_views?+form.min_avg_views:null,min_score:form.min_score?+form.min_score:null,recent_days:form.recent_days?+form.recent_days:null,
+      min_subscribers:form.min_subscribers?+form.min_subscribers:null,max_subscribers:null,
+      min_avg_views:null,min_score:null,recent_days:null,
       preset_name:form.preset_name||null,target_languages:String(form.target_languages||form.language||"").split(",").map(x=>x.trim()).filter(Boolean)}
     try{await post(`/api/influencers/searches?project_id=${project}`,cfg);load()}catch(x){setErr(x.message)}
   }
@@ -53,6 +61,10 @@ export default function Influencers({ project, focus, clearFocus }) {
   const bulk=body=>{selected.forEach(id=>patchOne(id,body));setSelected(new Set())}
   const exportUrl=`/api/influencers/export.csv?project_id=${project}`
   const active=searches.filter(s=>['pending','running'].includes(s.status))
+  const visibleSearches=showAllSearches?searches:searches.filter((s,i)=>i<3||['pending','running'].includes(s.status))
+  const filteredSearch=useMemo(()=>searches.find(s=>s.search_id===searchFilter),[searches,searchFilter])
+  const showSearchResults=s=>{setSearchFilter(s.search_id);setPage(1);setSelected(new Set())}
+  const clearSearchFilter=()=>{setSearchFilter('');setPage(1)}
 
   return <div className="influencers-page">
     <div className="page-head"><div><h2>Influenceurs YouTube</h2><p className="dim">Recherche réelle, analyse publique, qualification et prospection validée manuellement.</p></div><a className="btn secondary" href={exportUrl}>Export CSV</a></div>
@@ -69,12 +81,8 @@ export default function Influencers({ project, focus, clearFocus }) {
         <label>Nombre cible<input type="number" min="1" max="50" value={form.target_count} onChange={e=>setForm({...form,target_count:e.target.value})}/></label>
         <label>Vidéos analysées<input type="number" min="1" max="20" value={form.video_count} onChange={e=>setForm({...form,video_count:e.target.value})}/></label>
         <label>Abonnés min<input type="number" value={form.min_subscribers} onChange={e=>setForm({...form,min_subscribers:e.target.value})}/></label>
-        <label>Abonnés max<input type="number" value={form.max_subscribers} onChange={e=>setForm({...form,max_subscribers:e.target.value})}/></label>
-        <label>Vues moy. min<input type="number" value={form.min_avg_views} onChange={e=>setForm({...form,min_avg_views:e.target.value})}/></label>
-        <label>Score min<input type="number" min="0" max="100" value={form.min_score} onChange={e=>setForm({...form,min_score:e.target.value})}/></label>
         <label>Pays<input value={form.country} onChange={e=>setForm({...form,country:e.target.value})} placeholder="France"/></label>
         <label>Langues cibles<input value={form.target_languages||form.language} onChange={e=>setForm({...form,target_languages:e.target.value,language:e.target.value.split(",")[0]})} placeholder="fr,en"/></label>
-        <label>Activité &lt; jours<input type="number" value={form.recent_days} onChange={e=>setForm({...form,recent_days:e.target.value})}/></label>
         <label className="check"><input type="checkbox" checked={form.scan_emails} onChange={e=>setForm({...form,scan_emails:e.target.checked})}/> chercher e-mails publics</label>
         <label className="check"><input type="checkbox" checked={form.scan_vanity} onChange={e=>setForm({...form,scan_vanity:e.target.checked})}/> tester domaines simples</label>
         <label className="check"><input type="checkbox" checked={form.require_email} onChange={e=>setForm({...form,require_email:e.target.checked})}/> e-mail obligatoire</label>
@@ -84,14 +92,23 @@ export default function Influencers({ project, focus, clearFocus }) {
       </form>
     </section>
 
-    <section className="card"><div className="section-title"><h3>Recherches</h3><span className="small dim">{active.length?`${active.length} en cours`:'aucune recherche active'}</span></div>
-      <div className="search-run-list">{searches.length?searches.map(s=><div className={`search-run ${s.status}`} key={s.search_id}>
-        <div className="run-main"><strong>{(s.config?.queries||[]).join(', ')||s.config?.channel_url||s.config?.mode}</strong><span className={`badge status-${s.status}`}>{s.status}</span><span className="small dim">{s.current_step||''}</span></div>
-        <div className="progress"><i style={{width:`${s.progress_percent||0}%`}}/></div>
-        <div className="small dim">candidates {s.total_targets||0} · analysées {s.analyzed_count||0} · retenues {s.discovered_count||0} · e-mails {s.emails_found_count||0} · erreurs {s.errors_count||0}</div>
-        {['pending','running'].includes(s.status)&&<button className="tiny danger" onClick={()=>post(`/api/influencers/searches/${s.search_id}/cancel?project_id=${project}`,{}).then(load)}>Arrêter</button>}
-        {s.error&&<div className="small error-text">{s.error}</div>}
-      </div>):<div className="empty-state">Aucune recherche lancée pour cette marque.</div>}</div>
+    <section className="card search-history-card"><div className="section-title"><h3>Recherches</h3><div className="history-actions"><span className="small dim">{active.length?`${active.length} en cours`:'aucune recherche active'}</span>{searches.length>3&&<button className="tiny secondary" onClick={()=>setShowAllSearches(!showAllSearches)}>{showAllSearches?'réduire':'voir tout'}</button>}</div></div>
+      <div className="search-run-list compact-list">{searches.length?visibleSearches.map(s=>{
+        const running=['pending','running'].includes(s.status)
+        return <div className={`search-run compact ${s.status}`} key={s.search_id}>
+          <div className="run-compact" title={searchFullTitle(s)}>
+            <span className={`status-dot status-${s.status}`}/>
+            <div className="run-text">
+              <div className="run-title"><strong>{searchTitle(s)}</strong><span className={`badge status-${s.status}`}>{s.status}</span></div>
+              <div className="run-meta">{dateShort(s.created_at)} · {s.total_targets||0} candidates · {s.analyzed_count||0} analysées · {s.discovered_count||0} retenues · {s.emails_found_count||0} e-mails · {s.errors_count||0} erreurs</div>
+              {running&&<div className="progress compact-progress"><i style={{width:`${s.progress_percent||0}%`}}/></div>}
+              {running&&s.current_step&&<div className="run-step">{s.current_step}</div>}
+            </div>
+            <div className="run-actions compact-actions"><button className="tiny secondary" onClick={()=>showSearchResults(s)}>{searchFilter===s.search_id?'Filtrée':'Résultats'}</button>{running&&<button className="tiny danger" onClick={()=>post(`/api/influencers/searches/${s.search_id}/cancel?project_id=${project}`,{}).then(load)}>Arrêter</button>}</div>
+          </div>
+          {s.error&&<div className="small error-text run-error">{s.error}</div>}
+        </div>
+      }):<div className="empty-state">Aucune recherche lancée pour cette marque.</div>}</div>
     </section>
 
     <section className="card influencer-table-card"><div className="table-toolbar">
@@ -103,6 +120,7 @@ export default function Influencers({ project, focus, clearFocus }) {
       <input className="score-filter" value={countryFilter} onChange={e=>setCountryFilter(e.target.value)} placeholder="pays" title="Filtre pays indépendant"/>
       <input className="score-filter" type="number" min="0" max="100" value={minLangConf} onChange={e=>setMinLangConf(e.target.value)} placeholder="confiance ≥" title="Confiance linguistique minimale"/>
       <label className="check"><input type="checkbox" checked={includeUnknown} onChange={e=>setIncludeUnknown(e.target.checked)}/> inclure indéterminées</label>
+      {searchFilter&&<span className="search-filter-chip" title={searchTitle(filteredSearch)||searchFilter}><span className="chip-label">recherche : {searchTitle(filteredSearch)||searchFilter}</span><button className="tiny" onClick={clearSearchFilter}>tout voir</button></span>}
       <div className="col-picker"><button className="secondary" onClick={()=>setShowCols(!showCols)}>Colonnes</button>{showCols&&<div className="col-menu">{cols.map(([k,l])=><label key={k}><input type="checkbox" checked={visible.has(k)} onChange={()=>{const n=new Set(visible);n.has(k)?n.delete(k):n.add(k);setVisible(n)}}/>{l}</label>)}</div>}</div>
       {selected.size>0&&<><button className="tiny" onClick={()=>bulk({favorite:true})}>☆ favoris</button><button className="tiny" onClick={()=>bulk({prospect_status:'contact_pending'})}>à contacter</button><button className="tiny danger" onClick={()=>bulk({archived:true})}>archiver</button></>}
     </div>
@@ -119,7 +137,7 @@ export default function Influencers({ project, focus, clearFocus }) {
         k.includes('at')?dateShort(x[k]):fmt(x[k])
       }</td>)}
       <td className="row-actions"><button className="tiny" onClick={()=>setDetailId(x.id)}>Fiche</button><a className="tiny secondary" href={x.channel_url} target="_blank">YouTube</a><button className="tiny" onClick={()=>navTo('influencer-mail',{influencer_id:x.id})}>E-mail</button></td></tr>)}
-    </tbody></table>{!items.length&&<div className="empty-state">Aucun influenceur pour ces filtres. Lancez une recherche réelle ou élargissez les critères.</div>}</div>
+    </tbody></table>{!items.length&&<div className="empty-state">{searchFilter?'Aucun profil rattaché à cette recherche avec les filtres actuels.':'Aucun influenceur pour ces filtres. Lancez une recherche réelle ou élargissez les critères.'}</div>}</div>
     <div className="pagination"><button disabled={page<=1} onClick={()=>setPage(page-1)}>←</button><span>page {page} · {total} profils</span><button disabled={page*20>=total} onClick={()=>setPage(page+1)}>→</button></div></section>
     {detailId&&<InfluencerDetail id={detailId} project={project} close={()=>{setDetailId(null);clearFocus?.();load()}} onError={setErr}/>}
   </div>

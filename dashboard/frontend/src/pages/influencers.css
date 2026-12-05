@@ -12,3 +12,31 @@
 .search-run{display:block;position:relative}.search-run .progress{margin:10px 0 7px;height:8px}.search-run>.tiny{position:absolute;right:12px;top:10px}.run-main{flex-wrap:wrap}.run-main .small{flex-basis:100%;margin-top:3px}
 .run-main{display:flex;gap:8px;align-items:center}.run-main strong{flex:1 1 auto;min-width:0;overflow-wrap:anywhere;line-height:1.35}.run-main .badge{flex:0 0 auto}
 .lang-chip{display:inline-block;border-radius:999px;padding:3px 8px;font-size:11px;text-transform:uppercase;border:1px solid rgba(255,255,255,.12)}.lang-chip.high{background:rgba(194,247,133,.12);color:#C2F785}.lang-chip.mid{background:rgba(255,213,107,.12);color:#ffd56b}.lang-chip.low{background:rgba(255,255,255,.06);color:#aab}.language-settings{padding:12px 18px}.lang-settings-row{display:flex;gap:14px;align-items:center;flex-wrap:wrap}.lang-settings-row input{background:var(--surface-2);border:1px solid rgba(255,255,255,.1);border-radius:10px;color:#EDF0F7;padding:8px;min-width:150px}
+
+/* filtre par campagne de recherche */
+.run-actions{position:absolute;right:12px;top:10px;display:flex;gap:6px;z-index:2}
+.run-main{padding-right:160px}
+.search-filter-chip{display:inline-flex;align-items:center;gap:7px;max-width:360px;background:rgba(163,145,255,.1);border:1px solid rgba(163,145,255,.25);border-radius:999px;padding:4px 5px 4px 10px;color:#D9D4FF}
+.search-filter-chip .chip-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
+.search-filter-chip .tiny{flex:0 0 auto}
+
+/* historique de recherche compact */
+.history-actions{display:flex;align-items:center;gap:8px}
+.compact-list{gap:7px}
+.search-history-card .section-title{margin-bottom:9px}
+.search-run.compact{padding:9px 12px;border-radius:11px}
+.run-compact{display:grid;grid-template-columns:10px minmax(0,1fr) auto;gap:10px;align-items:center}
+.status-dot{width:8px;height:8px;border-radius:50%;background:#778094;flex:0 0 auto}
+.status-dot.status-completed{background:#A8EFCF}
+.status-dot.status-running,.status-dot.status-pending{background:#C2F785;box-shadow:0 0 0 4px rgba(194,247,133,.08)}
+.status-dot.status-error,.status-dot.status-cancelled{background:#ff8888}
+.run-text{min-width:0}
+.run-title{display:flex;gap:7px;align-items:center;min-width:0}
+.run-title strong{font-size:13px;font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.run-title .badge{flex:0 0 auto;padding:2px 7px;font-size:10px}
+.run-meta{font-size:11px;color:#8992A8;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.run-step{font-size:11px;color:#AAB2C6;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.compact-progress{height:4px;margin-top:5px;grid-column:auto}
+.run-actions.compact-actions{position:static;display:flex;gap:6px;align-items:center;flex:0 0 auto}
+.run-error{margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:800px){.run-compact{grid-template-columns:8px minmax(0,1fr)}.run-actions.compact-actions{grid-column:2;justify-content:flex-start}.run-meta{white-space:normal}}

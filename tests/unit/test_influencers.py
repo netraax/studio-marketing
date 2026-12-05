@@ -3,7 +3,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from engine.db import migrate
-from engine.influencer_youtube import parse_count_text, extract_emails_with_context, valid_email
+from engine.influencer_youtube import YouTubePublicClient, parse_count_text, extract_emails_with_context, valid_email
 from engine.influencer_store import upsert_influencer, associate_influencer
 from engine.influencer_mail import encrypt_secret, decrypt_secret, render_template
 
@@ -46,3 +46,55 @@ def test_persistence_dedupe():
 def test_secret_and_template():
     token=encrypt_secret('secret-test');assert token!='secret-test';assert decrypt_secret(token)=='secret-test'
     assert render_template('Bonjour {{channel_name}} — {{brand_name}}',{'channel_name':'X','brand_name':'Y'})=='Bonjour X — Y'
+
+
+def test_channel_profile_detects_language_without_network(monkeypatch):
+    client=YouTubePublicClient(request_delay=0)
+    info={
+        'channel_id':'UC1','id':'UC1','uploader_id':'@test','uploader_url':'https://www.youtube.com/@test',
+        'channel':'Chaîne Test','uploader':'Chaîne Test','thumbnails':[],
+        'description':'Comment vendre sur Vinted et gagner argent avec la seconde main. Tutoriel pour débutant.',
+        'language':'fr',
+    }
+    entries=[{'id':'v1','title':'Comment vendre sur Vinted pour débutant','url':'https://www.youtube.com/watch?v=v1','view_count':100,'upload_date':'20261201'}]
+    monkeypatch.setattr(client,'_tab_entries',lambda channel_url,tab,limit:(info,entries,None) if tab=='videos' else (None,[],None))
+    monkeypatch.setattr(client,'fetch_about_html',lambda channel_url:('',None))
+    monkeypatch.setattr(client,'_video_details',lambda video_id:{'description':'Dans cette vidéo, vous apprendrez comment vendre et acheter avec une méthode simple.'})
+    prof=client.get_channel_profile('UC1',video_limit=1,detail_limit=1,scan_emails=False,scan_vanity=False,include_shorts=False)
+    assert prof['language']=='fr'
+    assert prof['language_confidence']>=42
+    assert 'channel_description' in prof['language_sources']['sources']
+
+
+def test_list_influencers_can_filter_by_search(tmp_path, monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from engine.db import connect as engine_connect, migrate
+    import dashboard.backend.influencer as influencer_api
+
+    db_path=tmp_path/'influencers.db'
+    conn=sqlite3.connect(db_path);conn.row_factory=sqlite3.Row;migrate(conn)
+    conn.execute("insert into projects (project_id,name,site_url,created_at) values ('t','T','https://t','now')")
+    conn.execute("insert into projects (project_id,name,site_url,created_at) values ('other','O','https://o','now')")
+    ids=[]
+    for num in (1,2):
+        prof={'youtube_channel_id':f'UC{num}','handle':f'@Test{num}','channel_name':f'Test {num}','channel_url':f'https://youtube.com/@Test{num}','subscribers':1000,'videos_sampled':1,'videos':[], 'emails':[]}
+        iid=upsert_influencer(conn,prof);associate_influencer(conn,'t',iid,prof);ids.append(iid)
+    for sid in ('s1','s2'):
+        conn.execute("insert into influencer_searches (search_id,project_id,status,config_json,created_at) values (?,?,?,?,?)",(sid,'t','completed','{}','now'))
+    conn.execute("insert into influencer_searches (search_id,project_id,status,config_json,created_at) values (?,?,?,?,?)",('sx','other','completed','{}','now'))
+    conn.execute("insert into influencer_search_results (search_id,influencer_id,discovery_type,created_at) values (?,?,?,?)",('s1',ids[0],'keyword_search','now'))
+    conn.execute("insert into influencer_search_results (search_id,influencer_id,discovery_type,created_at) values (?,?,?,?)",('s2',ids[1],'keyword_search','now'))
+    conn.execute("insert into influencer_search_results (search_id,influencer_id,discovery_type,created_at) values (?,?,?,?)",('sx',ids[0],'keyword_search','now'))
+    conn.commit();conn.close()
+
+    monkeypatch.setattr(influencer_api,'connect',lambda: engine_connect(db_path))
+    app=FastAPI();influencer_api.register_influencer_routes(app)
+    client=TestClient(app)
+    all_rows=client.get('/api/influencers',params={'project_id':'t'}).json()
+    filtered=client.get('/api/influencers',params={'project_id':'t','search_id':'s1'}).json()
+    wrong_project=client.get('/api/influencers',params={'project_id':'t','search_id':'sx'}).json()
+    assert all_rows['total']==2
+    assert filtered['total']==1
+    assert [x['channel_name'] for x in filtered['items']]==['Test 1']
+    assert wrong_project['total']==0
