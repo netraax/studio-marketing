@@ -84,5 +84,46 @@
     "min_subscribers": 1000,
     "max_subscribers": 1500000,
     "signature": "L’équipe Pianity"
+  },
+  "influencer_commercial": {
+    "product_features": [
+      "apprentissage du piano sans partition",
+      "méthode visuelle type Synthesia",
+      "utilisation de vidéos YouTube/Synthesia comme support d’apprentissage",
+      "expérience multilingue"
+    ],
+    "target_audience": "débutants piano grand public et apprenants rebutés par le solfège traditionnel, en francophonie et à l’international",
+    "pricing": "non documenté dans le contexte commercial fourni — ne pas citer de prix",
+    "competitive_advantages": [
+      "approche sans solfège",
+      "alternative aux applications établies comme Flowkey ou Simply Piano",
+      "interface et contenu multilingues"
+    ],
+    "collaboration_objectives": [
+      "faire découvrir la méthode visuelle à des créateurs piano/apprentissage musical",
+      "obtenir une présentation honnête adaptée à la langue du créateur"
+    ],
+    "languages": [
+      "fr",
+      "en"
+    ],
+    "tone": "clair, encourageant, naturel et pédagogique",
+    "authorized_collaboration_types": [
+      "découverte du produit",
+      "retour utilisateur honnête",
+      "mention ou présentation sponsorisée seulement après validation humaine"
+    ],
+    "authorized_offers": [],
+    "commission_allowed": false,
+    "max_budget": null,
+    "special_conditions": "Aucune rémunération, commission, accès Premium/gratuit, exclusivité ou avantage n’est autorisé par défaut. Toute offre nécessite une validation humaine spécifique avant d’être mentionnée.",
+    "offers_requiring_specific_validation": [
+      "paid_collaboration",
+      "free_premium_access",
+      "commission",
+      "exclusive_partnership",
+      "usage_rights",
+      "paid_whitelisting"
+    ]
   }
 }

@@ -11,6 +11,7 @@ journalises. Les tokens d'usage viennent des usage_update reels de l'agent.
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import threading
 import time
@@ -21,7 +22,7 @@ from pathlib import Path
 from .acp import AcpConnection, AcpError
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-DB_PATH = ROOT / "storage" / "marketing-studio.db"
+DB_PATH = Path(os.environ["MARKETING_STUDIO_DB"]) if os.environ.get("MARKETING_STUDIO_DB") else ROOT / "storage" / "marketing-studio.db"
 
 # Missions disponibles — chaque prompt utilise les skills/moteur REELS du projet.
 # {project} est remplace par l'id projet. Mode par defaut : plan (lecture seule,

@@ -98,3 +98,34 @@ def test_list_influencers_can_filter_by_search(tmp_path, monkeypatch):
     assert filtered['total']==1
     assert [x['channel_name'] for x in filtered['items']]==['Test 1']
     assert wrong_project['total']==0
+
+
+def test_local_assist_draft_english_and_no_false_video_claim():
+    from engine.influencer_mail import local_assist_draft
+    brand={"brand_name":"Pianity","brand_website":"https://pianity.test","signature":"Dylan"}
+    inf={"channel_name":"Piano Creator","language":"en","subscribers_text":"10K","videos":[{"title":"Easy piano tutorial"}]}
+    subject,body=local_assist_draft(brand,inf,{})
+    assert "Hi Piano" in body and "Collaboration Pianity" in subject
+    assert "I noticed your video" in body
+    assert "watched" not in body.lower()
+
+
+def test_template_save_creates_versions(tmp_path, monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from engine.db import connect as engine_connect
+    import dashboard.backend.influencer as influencer_api
+    db=tmp_path/'tpl.db'
+    conn=sqlite3.connect(db);conn.row_factory=sqlite3.Row;migrate(conn)
+    conn.execute("INSERT INTO projects (project_id,name,site_url,created_at) VALUES ('brand','Brand','https://b','now')")
+    conn.commit();conn.close()
+    monkeypatch.setattr(influencer_api,'connect',lambda:engine_connect(db))
+    app=FastAPI();influencer_api.register_influencer_routes(app);client=TestClient(app)
+    payload={'name':'first','language':'fr','subject':'S1','body':'B1'}
+    assert client.post('/api/influencers/mail/templates',params={'project_id':'brand'},json=payload).status_code==200
+    payload['body']='B2'
+    assert client.post('/api/influencers/mail/templates',params={'project_id':'brand'},json=payload).status_code==200
+    check=engine_connect(db)
+    versions=check.execute('SELECT version,body FROM influencer_email_template_versions ORDER BY version').fetchall()
+    assert [(r['version'],r['body']) for r in versions]==[(1,'B1'),(2,'B2')]
+    check.close()

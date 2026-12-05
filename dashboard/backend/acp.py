@@ -64,7 +64,14 @@ class AcpConnection:
             if not line:
                 continue
             try:
-                msg = json.loads(line.decode("utf-8", errors="replace"))
+                # Devin/ACP émet généralement de l'UTF-8, mais certains chunks Windows
+                # arrivent en encodage console. Décoder strictement UTF-8 puis, si nécessaire,
+                # retomber sur cp1252 évite de perdre définitivement les accents en U+FFFD.
+                try:
+                    decoded = line.decode("utf-8")
+                except UnicodeDecodeError:
+                    decoded = line.decode("cp1252", errors="replace")
+                msg = json.loads(decoded)
             except (json.JSONDecodeError, UnicodeDecodeError):
                 continue
             if "id" in msg and ("result" in msg or "error" in msg) and "method" not in msg:
@@ -192,6 +199,7 @@ class AcpConnection:
     def close(self):
         try:
             self.proc.kill()
+            self.proc.wait(timeout=2)
         except Exception:
             pass
 

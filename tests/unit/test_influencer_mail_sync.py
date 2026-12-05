@@ -202,3 +202,62 @@ def test_full_smtp_imap_cycle_and_dedupe():
     assert conn.execute("SELECT COUNT(*) c FROM influencer_messages WHERE direction='inbound'").fetchone()["c"] == 1
     conn.close()
     time.sleep(0.05)
+
+
+def test_scheduler_lock_and_interrupted_recovery(tmp_path, monkeypatch):
+    from engine.db import connect as engine_connect
+    import dashboard.backend.influencer_sync as sync_mod
+    db=tmp_path/'scheduler.db'
+    conn=sqlite3.connect(db);conn.row_factory=sqlite3.Row;migrate(conn)
+    conn.execute("INSERT INTO projects (project_id,name,site_url,created_at) VALUES ('mailtest','Mail Test','https://test.local','now')")
+    conn.execute("INSERT INTO influencer_email_accounts (project_id,label,email_address,username,password_encrypted,smtp_host,smtp_port,smtp_security,imap_host,imap_port,imap_security,created_at,updated_at) VALUES ('mailtest','a','a@test','a@test','x','h',1,'none','h',1,'none','now','now')")
+    aid=conn.execute("SELECT id FROM influencer_email_accounts").fetchone()['id']
+    conn.execute("INSERT INTO influencer_mail_sync_runs (email_account_id,started_at,status) VALUES (?,?,'running')",(aid,'now'))
+    conn.commit();conn.close()
+    monkeypatch.setattr(sync_mod,'connect',lambda:engine_connect(db))
+    sched=sync_mod.InfluencerSyncScheduler()
+    assert sched._acquire(aid,'token1') is True
+    assert sched._acquire(aid,'token2') is False
+    conn=engine_connect(db)
+    conn.execute("UPDATE influencer_email_accounts SET sync_lock_until='2000-01-01T00:00:00+00:00' WHERE id=?",(aid,))
+    conn.commit();conn.close()
+    sched._release_stale_locks()
+    check=engine_connect(db)
+    acc=check.execute('SELECT sync_lock_token FROM influencer_email_accounts WHERE id=?',(aid,)).fetchone()
+    run=check.execute('SELECT status,error FROM influencer_mail_sync_runs').fetchone()
+    assert acc['sync_lock_token'] is None and run['status']=='interrupted'
+    check.close()
+
+
+def test_delivery_bounce_import_stops_followup_without_marking_reply():
+    conn = memdb()
+    bounce_body = "Delivery failed permanently for creator@test.local: mailbox unavailable"
+    nl = chr(13) + chr(10)
+    bounce = (
+        "From: Mail Delivery System <mailer-daemon@mx.test>" + nl +
+        "To: brand@test.local" + nl +
+        "Subject: Delivery Status Notification" + nl +
+        "Message-ID: <bounce-1@test.local>" + nl +
+        "Date: " + formatdate() + nl + nl + bounce_body + nl
+    ).encode()
+    imap = MemoryIMAPServer([bounce])
+    accrow = account_row(conn, 2525, imap.port)
+    cid = conn.execute(
+        "INSERT INTO influencer_conversations (project_id,influencer_id,email_account_id,recipient_email,thread_key,subject,created_at,next_action_at,next_action_type) VALUES (?,?,?,?,?,?,?,?,?)",
+        ("mailtest", None, accrow["id"], "creator@test.local", "creator@test.local", "Collaboration test", "2026-01-01T00:00:00+00:00", "2026-01-01T00:00:00+00:00", "review_followup")).lastrowid
+    mid = conn.execute(
+        "INSERT INTO influencer_messages (conversation_id,direction,kind,subject,body_text,from_email,to_email,status,delivery_status,created_at,sent_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+        (cid, "outbound", "sent", "Collaboration test", "Bonjour", "brand@test.local", "creator@test.local", "sent", "smtp_accepted", "2026-01-01T00:00:01+00:00", "2026-01-01T00:00:01+00:00")).lastrowid
+    conn.commit()
+    result = sync_replies(conn, accrow, "mailtest")
+    assert result["imported"] == 1, result
+    bounce_row = conn.execute("SELECT * FROM influencer_messages WHERE direction='inbound'").fetchone()
+    assert bounce_row["kind"] == "bounce" and bounce_row["status"] == "error"
+    outbound = conn.execute("SELECT * FROM influencer_messages WHERE id=?", (mid,)).fetchone()
+    assert outbound["delivery_status"] == "bounced"
+    conv = conn.execute("SELECT * FROM influencer_conversations WHERE id=?", (cid,)).fetchone()
+    assert conv["next_action_at"] is None and conv["followup_stopped_reason"] == "delivery_bounce"
+    assert conn.execute("SELECT COUNT(*) c FROM influencer_actions WHERE action_type='verify_delivery'").fetchone()["c"] == 1
+    result2 = sync_replies(conn, accrow, "mailtest")
+    assert result2["imported"] == 0 and result2["duplicates"] >= 1
+    conn.close()

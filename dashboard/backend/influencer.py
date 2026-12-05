@@ -13,6 +13,8 @@ from pydantic import BaseModel
 from engine.db import connect
 from engine.influencer_mail import (accountSecrets, encrypt_secret, local_assist_draft, render_template,
                                     send_message, sync_replies, template_values, test_account)
+from engine.influencer_crm import (audit_send, begin_send, finish_send_error, finish_send_success,
+                                   valid_recipient, validate_draft)
 from engine.influencer_store import (associate_influencer, decode_json_fields, influencer_profile_config,
                                      record_event, upsert_influencer, utcnow, get_language_settings)
 from engine.influencer_youtube import YouTubePublicClient, normalize_channel_input, scan_website_emails, valid_email
@@ -483,7 +485,7 @@ def register_influencer_routes(app):
         conn.execute("UPDATE influencer_email_accounts SET last_tested_at=?,smtp_test_status=?,imap_test_status=?,test_error=? WHERE id=?",(utcnow(),"ok" if result["smtp"]["ok"] else "error","ok" if result["imap"]["ok"] else "error",(result["smtp"].get("error") or result["imap"].get("error") or "")[:800],aid))
         conn.commit(); conn.close(); return result
 
-    class TemplateIn(BaseModel): name:str; language:str="fr"; subject:str; body:str
+    class TemplateIn(BaseModel): name:str; language:str="fr"; subject:str; body:str; category:str="brand"; approach:str|None=None; source_mission_id:str|None=None
     @app.get("/api/influencers/mail/templates")
     def templates(project_id:str):
         conn=connect()
@@ -493,8 +495,16 @@ def register_influencer_routes(app):
     def save_template(inp:TemplateIn,project_id:str):
         now=utcnow(); conn=connect()
         try:
-            conn.execute("INSERT INTO influencer_email_templates (project_id,name,language,subject,body,created_at,updated_at) VALUES (?,?,?,?,?,?,?) ON CONFLICT(project_id,name,language) DO UPDATE SET subject=excluded.subject,body=excluded.body,updated_at=excluded.updated_at",(project_id,inp.name,inp.language,inp.subject,inp.body,now,now))
-            conn.commit(); return {"ok":True}
+            category=inp.category if inp.category in ("generic","brand","language","approach","personalized") else "brand"
+            conn.execute("""INSERT INTO influencer_email_templates (project_id,name,language,subject,body,category,approach,version,is_active,created_at,updated_at)
+            VALUES (?,?,?,?,?,?,?,1,1,?,?)
+            ON CONFLICT(project_id,name,language) DO UPDATE SET subject=excluded.subject,body=excluded.body,
+              category=excluded.category,approach=excluded.approach,version=COALESCE(influencer_email_templates.version,0)+1,updated_at=excluded.updated_at""",
+            (project_id,inp.name,inp.language,inp.subject,inp.body,category,inp.approach,now,now))
+            tpl=row(conn,"SELECT id,version FROM influencer_email_templates WHERE project_id=? AND name=? AND language=?",(project_id,inp.name,inp.language))
+            version=int(tpl.get("version") or 1)
+            conn.execute("INSERT INTO influencer_email_template_versions (template_id,project_id,name,language,subject,body,version,source_mission_id,created_at,category,approach) VALUES (?,?,?,?,?,?,?,?,?,?,?)",(tpl["id"],project_id,inp.name,inp.language,inp.subject,inp.body,version,inp.source_mission_id,now,category,inp.approach))
+            conn.commit(); return {"ok":True,"template_id":tpl["id"],"version":version,"category":category}
         finally: conn.close()
 
     @app.get("/api/influencers/mail/conversations")
@@ -526,8 +536,23 @@ def register_influencer_routes(app):
 
     class DraftIn(BaseModel):
         influencer_id:int|None=None; account_id:int; to_email:str; subject:str; body:str; conversation_id:int|None=None
+
+    def validate_draft_input(conn, project_id, inp):
+        acc=row(conn,"SELECT * FROM influencer_email_accounts WHERE id=? AND project_id=? AND enabled=1",(inp.account_id,project_id))
+        if not acc: raise HTTPException(404,"compte expéditeur introuvable ou désactivé pour cette marque")
+        if inp.influencer_id and not row(conn,"SELECT 1 x FROM influencer_brand_associations WHERE project_id=? AND influencer_id=?",(project_id,inp.influencer_id)):
+            raise HTTPException(404,"influenceur inconnu pour cette marque")
+        ok,reason=valid_recipient(conn,project_id,inp.influencer_id,inp.to_email)
+        if not ok: raise HTTPException(409,reason)
+        return acc
+
     def ensure_conversation(conn,project_id,inp):
-        if inp.conversation_id: return inp.conversation_id
+        if inp.conversation_id:
+            conv=row(conn,"SELECT * FROM influencer_conversations WHERE id=? AND project_id=?",(inp.conversation_id,project_id))
+            if not conv: raise HTTPException(404,"conversation introuvable pour cette marque")
+            if int(conv["email_account_id"])!=int(inp.account_id):
+                raise HTTPException(409,"le compte expéditeur ne correspond pas à la conversation")
+            return conv["id"]
         key=(inp.to_email or "").lower()
         existing=row(conn,"SELECT id FROM influencer_conversations WHERE project_id=? AND email_account_id=? AND thread_key=?",(project_id,inp.account_id,key))
         if existing: return existing["id"]
@@ -538,32 +563,50 @@ def register_influencer_routes(app):
     def create_draft(inp:DraftIn,project_id:str):
         conn=connect()
         try:
+            validate_draft_input(conn,project_id,inp)
             cid=ensure_conversation(conn,project_id,inp); now=utcnow()
             cur=conn.execute("INSERT INTO influencer_messages (conversation_id,direction,kind,subject,body_text,from_email,to_email,status,generation_method,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                (cid,"outbound","draft",inp.subject,inp.body,None,inp.to_email,"draft","manual",now,now))
+                (cid,"outbound","draft",inp.subject,inp.body,None,inp.to_email.lower(),"draft","manual",now,now))
             conn.execute("UPDATE influencer_conversations SET subject=?,influencer_id=COALESCE(influencer_id,?),last_message_at=?,last_direction='outbound' WHERE id=?",(inp.subject,inp.influencer_id,now,cid))
-            conn.commit(); return {"id":cur.lastrowid,"conversation_id":cid,"ok":True}
+            audit_send(conn,project_id,cur.lastrowid,cid,"draft_created",{"generation_method":"manual"},"user")
+            conn.commit(); return {"id":cur.lastrowid,"conversation_id":cid,"ok":True,"validation_required":True}
         finally: conn.close()
 
     @app.put("/api/influencers/mail/messages/{mid}/draft")
     def update_draft(mid:int,inp:DraftIn,project_id:str):
         conn=connect()
         try:
-            cur=conn.execute("UPDATE influencer_messages SET subject=?,body_text=?,to_email=?,updated_at=? WHERE id=? AND kind='draft' AND conversation_id IN (SELECT id FROM influencer_conversations WHERE project_id=?)",(inp.subject,inp.body,inp.to_email,utcnow(),mid,project_id))
+            validate_draft_input(conn,project_id,inp)
+            owned=row(conn,"SELECT m.id,c.email_account_id FROM influencer_messages m JOIN influencer_conversations c ON c.id=m.conversation_id WHERE m.id=? AND c.project_id=? AND m.kind='draft'",(mid,project_id))
+            if not owned: raise HTTPException(404,"brouillon introuvable")
+            if int(owned["email_account_id"])!=int(inp.account_id):
+                raise HTTPException(409,"le compte expéditeur ne correspond pas à la conversation")
+            cur=conn.execute("""UPDATE influencer_messages SET subject=?,body_text=?,to_email=?,updated_at=?,
+                validation_hash=NULL,validated_at=NULL,validated_by=NULL,validation_invalidated_at=?,status='draft'
+                WHERE id=? AND kind='draft' AND conversation_id IN (SELECT id FROM influencer_conversations WHERE project_id=?)""",
+                (inp.subject,inp.body,inp.to_email.lower(),utcnow(),utcnow(),mid,project_id))
             if not cur.rowcount: raise HTTPException(404,"brouillon introuvable")
-            conn.commit(); return {"ok":True}
+            audit_send(conn,project_id,mid,inp.conversation_id,"draft_updated_validation_invalidated",{},"user")
+            conn.commit(); return {"ok":True,"validation_required":True}
         finally: conn.close()
 
+    class SendDraftIn(BaseModel):
+        validation_hash:str
+
     @app.post("/api/influencers/mail/messages/{mid}/send")
-    def send_draft(mid:int,project_id:str):
+    def send_draft(mid:int,inp:SendDraftIn,project_id:str):
         conn=connect()
         try:
-            m=row(conn,"SELECT m.*,c.project_id,c.email_account_id,c.influencer_id,c.id cid,c.recipient_email FROM influencer_messages m JOIN influencer_conversations c ON c.id=m.conversation_id WHERE m.id=? AND c.project_id=?",(mid,project_id))
-            if not m or m["kind"]!="draft": raise HTTPException(404,"brouillon introuvable")
-            acc=row(conn,"SELECT * FROM influencer_email_accounts WHERE id=?",(m["email_account_id"],))
-            if not acc: raise HTTPException(400,"compte expéditeur introuvable")
-            if row(conn,"SELECT id FROM influencer_exclusions WHERE project_id=? AND exclusion_type='email' AND exclusion_value=?",(project_id,m["to_email"].lower())):
-                raise HTTPException(409,"destinataire présent dans la liste d'exclusion")
+            try:
+                m,acc=begin_send(conn,project_id,mid,inp.validation_hash,actor="user")
+            except KeyError as exc:
+                raise HTTPException(404,str(exc))
+            except PermissionError as exc:
+                raise HTTPException(403,str(exc))
+            except ValueError as exc:
+                raise HTTPException(409,str(exc))
+            except RuntimeError as exc:
+                raise HTTPException(409,str(exc))
         finally: conn.close()
         conn=connect()
         try:
@@ -573,16 +616,15 @@ def register_influencer_routes(app):
         try:
             msgid=send_message(accountSecrets(acc),m["to_email"],m["subject"],m["body_text"] or "",in_reply_to=(parent or {}).get("message_id_header"))
         except Exception as exc:
-            conn=connect(); conn.execute("UPDATE influencer_messages SET status='error',error=?,updated_at=? WHERE id=?",(str(exc),utcnow(),mid)); conn.commit(); conn.close()
-            raise HTTPException(502,f"envoi SMTP échoué: {exc}")
-        now=utcnow(); conn=connect()
+            conn=connect()
+            try:
+                finish_send_error(conn,project_id,m,str(exc),uncertain=True)
+            finally: conn.close()
+            raise HTTPException(502,"envoi SMTP incertain — le brouillon est conservé verrouillé pour éviter un double envoi: "+str(exc))
+        conn=connect()
         try:
-            conn.execute("UPDATE influencer_messages SET kind='sent',status='sent',from_email=?,message_id_header=?,sent_at=?,updated_at=? WHERE id=?",(acc["email_address"],msgid,now,now,mid))
-            conn.execute("UPDATE influencer_conversations SET status='sent',last_message_at=?,last_direction='outbound' WHERE id=?",(now,m["cid"]))
-            if m.get("influencer_id"):
-                conn.execute("UPDATE influencer_brand_associations SET prospect_status='contacted',last_contacted_at=?,updated_at=? WHERE influencer_id=? AND project_id=?",(now,now,m["influencer_id"],project_id))
-                record_event(conn,project_id,m["influencer_id"],"email_sent",f"e-mail envoyé à {m['to_email']}",{"message_id":mid},actor="user")
-            conn.commit(); return {"ok":True,"message_id_header":msgid}
+            finish_send_success(conn,project_id,m,acc,msgid)
+            return {"ok":True,"message_id_header":msgid,"delivery_status":"smtp_accepted"}
         finally: conn.close()
 
     class GenerateIn(BaseModel): influencer_id:int; account_id:int|None=None; template_id:int|None=None
@@ -609,5 +651,7 @@ def register_influencer_routes(app):
     def sync_mail(aid:int,project_id:str):
         conn=connect(); acc=row(conn,"SELECT * FROM influencer_email_accounts WHERE id=? AND project_id=?",(aid,project_id))
         if not acc: conn.close(); raise HTTPException(404,"compte introuvable")
-        try: return sync_replies(conn,acc,project_id)
-        finally: conn.close()
+        conn.close()
+        from dashboard.backend.influencer_sync import scheduler
+        scheduler.force_sync(aid)
+        return {"ok":True,"async":True,"note":"synchronisation locale lancée avec verrou anti-recouvrement — consultez /sync/status"}

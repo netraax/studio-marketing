@@ -89,5 +89,45 @@
     "min_subscribers": 1000,
     "max_subscribers": 1000000,
     "signature": "L’équipe Vintalyze\nhttps://vintalyze.com"
+  },
+  "influencer_commercial": {
+    "product_features": [
+      "analyse de boutiques Vinted",
+      "étude de marché et recherche de niches",
+      "gestion commerciale et suivi des commandes",
+      "statistiques vendeur",
+      "synchronisation et publication d’annonces"
+    ],
+    "target_audience": "vendeurs Vinted en France, particuliers semi-professionnels et vendeurs professionnels de seconde main",
+    "pricing": "non documenté dans le contexte commercial fourni — ne pas citer de prix",
+    "competitive_advantages": [
+      "positionnement tout-en-un pour professionnaliser la vente Vinted",
+      "tableau de bord orienté ventes, stock et analyse de marché"
+    ],
+    "collaboration_objectives": [
+      "faire découvrir le produit à des créateurs achat-revente/seconde main",
+      "obtenir un retour honnête ou une présentation claire des cas d’usage"
+    ],
+    "languages": [
+      "fr"
+    ],
+    "tone": "professionnel, direct, crédible, sans exagération marketing",
+    "authorized_collaboration_types": [
+      "découverte du produit",
+      "retour utilisateur honnête",
+      "mention ou présentation sponsorisée seulement après validation humaine"
+    ],
+    "authorized_offers": [],
+    "commission_allowed": false,
+    "max_budget": null,
+    "special_conditions": "Aucune rémunération, commission, accès Premium/gratuit, exclusivité ou avantage n’est autorisé par défaut. Toute offre nécessite une validation humaine spécifique avant d’être mentionnée.",
+    "offers_requiring_specific_validation": [
+      "paid_collaboration",
+      "free_premium_access",
+      "commission",
+      "exclusive_partnership",
+      "usage_rights",
+      "paid_whitelisting"
+    ]
   }
 }

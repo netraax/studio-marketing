@@ -20,6 +20,9 @@ from pathlib import Path
 
 from cryptography.fernet import Fernet
 
+from engine.influencer_crm import handle_inbound_message, upsert_action
+from engine.influencer_store import record_event
+
 KEY_PATH = Path.home() / ".config" / "marketing-studio" / "influencer-mail.key"
 
 
@@ -169,7 +172,79 @@ def dedupe_hash(account_id: int, uid: str | None, message_id: str | None, subjec
     return hashlib.sha256(f"{account_id}:{base}".encode()).hexdigest()
 
 
-def sync_replies(conn, account_row: dict, project_id: str, max_per_sender: int = 10) -> dict:
+def _sync_delivery_bounces(imap, conn, account_email: str, account_id: int, project_id: str, convs: list[dict], max_messages: int = 10) -> tuple[int, int, list[str]]:
+    """Importe les retours de distribution liés aux destinataires commerciaux connus.
+
+    Les messages mailer-daemon/postmaster ne sont jamais traités comme des réponses
+    d'influenceurs : ils deviennent des événements techniques `bounce`, suspendent le
+    suivi automatique et créent une vérification humaine. L'adresse n'est pas exclue
+    automatiquement car un bounce peut être temporaire ou mal associé.
+    """
+    imported = duplicates = 0
+    errors: list[str] = []
+    recipients = {c["recipient_email"].lower(): c for c in convs if c.get("recipient_email")}
+    if not recipients:
+        return 0, 0, errors
+    for daemon in ("mailer-daemon", "postmaster"):
+        try:
+            typ, data = imap.search(None, "FROM", f'"{daemon}"')
+            if typ != "OK" or not data or not data[0]:
+                continue
+            for uid in data[0].split()[-max_messages:]:
+                uid_s = uid.decode() if isinstance(uid, bytes) else str(uid)
+                typ, fetched = imap.fetch(uid, "(RFC822)")
+                if typ != "OK" or not fetched or not isinstance(fetched[0], tuple):
+                    continue
+                parsed = parse_raw_message(fetched[0][1])
+                if daemon not in parsed["from_email"]:
+                    continue
+                haystack = (parsed.get("subject", "") + chr(10) + parsed.get("body_text", "")).lower()
+                matched = [recipients[addr] for addr in recipients if addr in haystack]
+                if not matched:
+                    continue
+                conv = matched[0]
+                dh = dedupe_hash(account_id, uid_s, parsed.get("message_id"), parsed["subject"], parsed["from_email"])
+                if conn.execute("SELECT id FROM influencer_messages WHERE dedupe_hash=?", (dh,)).fetchone():
+                    duplicates += 1
+                    continue
+                now = utcnow()
+                conn.execute(
+                    """INSERT INTO influencer_messages
+                    (conversation_id,direction,kind,subject,body_text,from_email,to_email,message_id_header,imap_uid,dedupe_hash,status,error,created_at,received_at)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    (conv["id"], "inbound", "bounce", parsed["subject"], parsed["body_text"], parsed["from_email"],
+                     account_email, parsed.get("message_id"), uid_s, dh, "error", "retour de distribution importé", now, now),
+                )
+                latest = conn.execute(
+                    """SELECT id FROM influencer_messages WHERE conversation_id=? AND direction='outbound' AND kind='sent'
+                    ORDER BY COALESCE(sent_at,created_at) DESC,id DESC LIMIT 1""",
+                    (conv["id"],),
+                ).fetchone()
+                if latest:
+                    conn.execute(
+                        "UPDATE influencer_messages SET delivery_status='bounced',status='error',error=?,updated_at=? WHERE id=? AND delivery_status!='bounced'",
+                        ("retour de distribution reçu — vérifier l'adresse avant toute nouvelle action", now, latest["id"]),
+                    )
+                conn.execute(
+                    """UPDATE influencer_conversations SET next_action_at=NULL,next_action_type=NULL,
+                    followup_stopped_reason='delivery_bounce',last_message_at=?,last_direction='inbound' WHERE id=?""",
+                    (now, conv["id"]),
+                )
+                upsert_action(
+                    conn, project_id, "verify_delivery", "Retour de distribution à vérifier",
+                    influencer_id=conv.get("influencer_id"), conversation_id=conv["id"],
+                    reason="un message mailer-daemon/postmaster mentionne le destinataire commercial",
+                    payload={"recipient": conv["recipient_email"], "bounce_subject": parsed["subject"]}, due_at=now, source="system",
+                )
+                if conv.get("influencer_id"):
+                    record_event(conn, project_id, conv["influencer_id"], "delivery_bounce", "retour de distribution importé", {"recipient": conv["recipient_email"]}, actor="system")
+                imported += 1
+        except Exception as exc:
+            errors.append(f"{daemon}: {exc}")
+    return imported, duplicates, errors
+
+
+def sync_replies(conn, account_row: dict, project_id: str, max_per_sender: int = 10, lock_token: str | None = None) -> dict:
     """Synchronise uniquement les expéditeurs déjà liés à des conversations influenceurs."""
     acc = accountSecrets(account_row)
     account_id = account_row["id"]
@@ -229,16 +304,17 @@ def sync_replies(conn, account_row: dict, project_id: str, max_per_sender: int =
                          acc["email_address"], parsed.get("message_id"), parsed.get("in_reply_to"), parsed.get("references"),
                          uid_s, dh, "received", now, now),
                     )
-                    conn.execute(
-                        "UPDATE influencer_conversations SET status='replied',last_message_at=?,last_direction='inbound',unread_count=unread_count+1 WHERE id=?",
-                        (now, conv["id"]))
-                    if conv.get("influencer_id"):
-                        conn.execute(
-                            "UPDATE influencer_brand_associations SET prospect_status='replied',updated_at=? WHERE project_id=? AND influencer_id=?",
-                            (now, project_id, conv["influencer_id"]))
+                    handle_inbound_message(conn, project_id, conv, parsed["body_text"], now)
                     imported += 1
             except Exception as exc:
                 errors.append(f"{sender}: {exc}")
+        try:
+            b_imported, b_duplicates, b_errors = _sync_delivery_bounces(imap, conn, acc["email_address"], account_id, project_id, convs)
+            imported += b_imported
+            duplicates += b_duplicates
+            errors.extend(b_errors)
+        except Exception as exc:
+            errors.append(f"retours de distribution: {exc}")
         try:
             imap.logout()
         except Exception:
@@ -247,9 +323,25 @@ def sync_replies(conn, account_row: dict, project_id: str, max_per_sender: int =
     except Exception as exc:
         status = "error"
         errors.append(str(exc))
+    finished = utcnow()
     conn.execute(
         "UPDATE influencer_mail_sync_runs SET finished_at=?,status=?,imported_count=?,duplicate_count=?,error=? WHERE id=?",
-        (utcnow(), status, imported, duplicates, "; ".join(errors)[:900] or None, run_id))
+        (finished, status, imported, duplicates, "; ".join(errors)[:900] or None, run_id))
+    try:
+        if lock_token:
+            conn.execute(
+                """UPDATE influencer_email_accounts SET last_sync_finished_at=?,last_sync_status=?,last_sync_error=?,sync_lock_token=NULL,sync_lock_until=NULL
+                WHERE id=? AND sync_lock_token=?""",
+                (finished, status, "; ".join(errors)[:900] or None, account_id, lock_token),
+            )
+        else:
+            conn.execute(
+                """UPDATE influencer_email_accounts SET last_sync_finished_at=?,last_sync_status=?,last_sync_error=?
+                WHERE id=?""",
+                (finished, status, "; ".join(errors)[:900] or None, account_id),
+            )
+    except Exception:
+        pass  # colonnes absentes sur une base non migrée — la synchronisation reste utilisable
     conn.commit()
     return {"ok": status != "error", "status": status, "imported": imported, "duplicates": duplicates, "errors": errors}
 
@@ -281,19 +373,38 @@ def template_values(brand: dict, influencer: dict | None, account: dict | None =
 def local_assist_draft(brand: dict, influencer: dict, account: dict | None = None) -> tuple[str, str]:
     """Brouillon local honnêtement personnalisé — utilisé comme base, sans prétendre être un LLM."""
     vals = template_values(brand, influencer, account)
-    first = (influencer.get("channel_name") or "").split()[0] or "bonjour"
     video = vals["recent_video_title"]
-    subject = f"Collaboration {brand.get('brand_name')} x {influencer.get('channel_name')}"
+    channel = influencer.get("channel_name") or ""
+    language = (influencer.get("language") or "fr").lower()
+    signature = (account or {}).get("signature") or brand.get("signature") or ""
+    if language.startswith("en"):
+        first = channel.split()[0] or "there"
+        subject = f"Collaboration {brand.get('brand_name')} x {channel}"
+        body = f"""Hi {first},
+
+I’m part of the {brand.get('brand_name')} team ({brand.get('brand_website')}). Your channel {channel} looks closely aligned with the people our product is built for."""
+        if video:
+            body += f"\n\nI noticed your video “{video}”; its topic and format seem like a natural fit for an honest product collaboration."
+        body += f"""
+
+We would like to explore a simple collaboration around {brand.get('brand_name')}: an honest presentation of the product, in your usual tone and format — not an imposed advertising script.
+
+Would you be open to discussing it? If so, I can send the details and answer any questions.
+
+{signature}""".strip()
+        return subject, body
+    first = channel.split()[0] or "bonjour"
+    subject = f"Collaboration {brand.get('brand_name')} x {channel}"
     body = f"""Bonjour {first},
 
-Je suis l’équipe de {brand.get('brand_name')} ({brand.get('brand_website')}). Votre chaîne {influencer.get('channel_name')} nous semble très proche de notre audience."""
+Je suis l’équipe de {brand.get('brand_name')} ({brand.get('brand_website')}). Votre chaîne {channel} nous semble très proche de notre audience."""
     if video:
-        body += f"\n\nJ’ai notamment regardé « {video} » : le format est clair et utile, exactement le type de contenu que nos utilisateurs apprécient."
+        body += f"\n\nJ’ai repéré votre vidéo « {video} » : son sujet et son format semblent naturellement compatibles avec une collaboration honnête."
     body += f"""
 
 Nous aimerions vous proposer une collaboration simple autour de {brand.get('brand_name')}. L’objectif serait une présentation honnête du produit, avec votre ton et votre angle habituels — pas un script publicitaire imposé.
 
 Seriez-vous ouvert·e à en discuter ? Si oui, je peux vous envoyer les détails et répondre à vos questions.
 
-{(account or {}).get('signature') or brand.get('signature') or ''}""".strip()
+{signature}""".strip()
     return subject, body

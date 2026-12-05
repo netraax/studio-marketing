@@ -23,7 +23,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, SecretStr
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-DB_PATH = ROOT / "storage" / "marketing-studio.db"
+DB_PATH = Path(os.environ["MARKETING_STUDIO_DB"]) if os.environ.get("MARKETING_STUDIO_DB") else ROOT / "storage" / "marketing-studio.db"
 
 app = FastAPI(
     title="Marketing Studio — Backend local",
@@ -53,13 +53,23 @@ def recover_interrupted_runs():
         conn.close()
     except Exception:
         pass  # la recuperation ne doit jamais empecher le demarrage
+    try:
+        from dashboard.backend.influencer_devin import influencer_devin_manager
+        influencer_devin_manager.recover_interrupted()
+    except Exception:
+        pass
+    try:
+        from dashboard.backend.influencer_sync import scheduler
+        scheduler.start()
+    except Exception:
+        pass  # l'absence du planificateur est exposee honnetement par /sync/status
 
 
 # CORS restreint au dev local React
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
-    allow_methods=["GET", "POST", "PUT", "DELETE"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     allow_headers=["*"],
 )
 
@@ -2508,7 +2518,9 @@ def answer_permission(run_id: str, inp: PermissionAnswer, project_id: str):
 
 # ---------- Module Influenceurs (recherche YouTube + messagerie manuelle) ----------
 from dashboard.backend.influencer import register_influencer_routes
+from dashboard.backend.influencer_crm_api import register_influencer_crm_routes
 
+register_influencer_crm_routes(app)
 register_influencer_routes(app)
 
 

@@ -10,13 +10,14 @@ Conventions :
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DB_PATH = ROOT / "storage" / "marketing-studio.db"
+DB_PATH = Path(os.environ["MARKETING_STUDIO_DB"]) if os.environ.get("MARKETING_STUDIO_DB") else ROOT / "storage" / "marketing-studio.db"
 
 SCHEMA_VERSION = 1
 
@@ -818,7 +819,201 @@ MIGRATIONS = {
         updated_at TEXT NOT NULL
     );
     INSERT OR IGNORE INTO influencer_language_settings (project_id,target_languages_json,exclude_other_languages,exclude_unknown_language,updated_at)
-    VALUES ('vintalyze','["fr"]',1,1,datetime('now')),('pianity','["fr","en"]',0,0,datetime('now'));
+    SELECT 'vintalyze','["fr"]',1,1,datetime('now') WHERE EXISTS (SELECT 1 FROM projects WHERE project_id='vintalyze');
+    INSERT OR IGNORE INTO influencer_language_settings (project_id,target_languages_json,exclude_other_languages,exclude_unknown_language,updated_at)
+    SELECT 'pianity','["fr","en"]',0,0,datetime('now') WHERE EXISTS (SELECT 1 FROM projects WHERE project_id='pianity');
+    """,
+    14: """
+    -- CRM Influenceurs et assistant Devin : relations commerciales, sécurité d'envoi,
+    -- synchronisation IMAP planifiée, résultats structurés et actions recommandées.
+    ALTER TABLE influencer_brand_associations ADD COLUMN is_contact INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE influencer_brand_associations ADD COLUMN contact_created_at TEXT;
+    ALTER TABLE influencer_brand_associations ADD COLUMN contact_source TEXT;
+    ALTER TABLE influencer_brand_associations ADD COLUMN contact_missing_info INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE influencer_brand_associations ADD COLUMN do_not_contact INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE influencer_brand_associations ADD COLUMN commercial_priority TEXT;
+    ALTER TABLE influencer_brand_associations ADD COLUMN crm_status TEXT NOT NULL DEFAULT 'discovered';
+    ALTER TABLE influencer_brand_associations ADD COLUMN next_action_at TEXT;
+    ALTER TABLE influencer_brand_associations ADD COLUMN next_action_type TEXT;
+    ALTER TABLE influencer_brand_associations ADD COLUMN last_response_at TEXT;
+    ALTER TABLE influencer_brand_associations ADD COLUMN followup_count INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE influencer_brand_associations ADD COLUMN followup_enabled INTEGER NOT NULL DEFAULT 1;
+    ALTER TABLE influencer_brand_associations ADD COLUMN archived_reason TEXT;
+
+    ALTER TABLE influencer_conversations ADD COLUMN crm_status TEXT NOT NULL DEFAULT 'open';
+    ALTER TABLE influencer_conversations ADD COLUMN next_action_at TEXT;
+    ALTER TABLE influencer_conversations ADD COLUMN next_action_type TEXT;
+    ALTER TABLE influencer_conversations ADD COLUMN followup_count INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE influencer_conversations ADD COLUMN followup_enabled INTEGER NOT NULL DEFAULT 1;
+    ALTER TABLE influencer_conversations ADD COLUMN followup_stopped_reason TEXT;
+    ALTER TABLE influencer_conversations ADD COLUMN last_inbound_at TEXT;
+    ALTER TABLE influencer_conversations ADD COLUMN last_outbound_at TEXT;
+    ALTER TABLE influencer_conversations ADD COLUMN sync_suspended INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE influencer_conversations ADD COLUMN do_not_contact INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE influencer_conversations ADD COLUMN closed_reason TEXT;
+
+    ALTER TABLE influencer_messages ADD COLUMN template_id INTEGER;
+    ALTER TABLE influencer_messages ADD COLUMN template_variant TEXT;
+    ALTER TABLE influencer_messages ADD COLUMN commercial_angle TEXT;
+    ALTER TABLE influencer_messages ADD COLUMN ai_mission_id TEXT;
+    ALTER TABLE influencer_messages ADD COLUMN validation_hash TEXT;
+    ALTER TABLE influencer_messages ADD COLUMN validated_at TEXT;
+    ALTER TABLE influencer_messages ADD COLUMN validated_by TEXT;
+    ALTER TABLE influencer_messages ADD COLUMN validation_invalidated_at TEXT;
+    ALTER TABLE influencer_messages ADD COLUMN send_started_at TEXT;
+    ALTER TABLE influencer_messages ADD COLUMN send_attempt_count INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE influencer_messages ADD COLUMN delivery_status TEXT;
+
+    ALTER TABLE influencer_email_accounts ADD COLUMN sync_enabled INTEGER NOT NULL DEFAULT 1;
+    ALTER TABLE influencer_email_accounts ADD COLUMN sync_frequency_minutes INTEGER NOT NULL DEFAULT 15;
+    ALTER TABLE influencer_email_accounts ADD COLUMN next_sync_at TEXT;
+    ALTER TABLE influencer_email_accounts ADD COLUMN last_sync_started_at TEXT;
+    ALTER TABLE influencer_email_accounts ADD COLUMN last_sync_finished_at TEXT;
+    ALTER TABLE influencer_email_accounts ADD COLUMN last_sync_status TEXT;
+    ALTER TABLE influencer_email_accounts ADD COLUMN last_sync_error TEXT;
+    ALTER TABLE influencer_email_accounts ADD COLUMN sync_lock_token TEXT;
+    ALTER TABLE influencer_email_accounts ADD COLUMN sync_lock_until TEXT;
+
+    ALTER TABLE influencer_email_templates ADD COLUMN category TEXT NOT NULL DEFAULT 'generic';
+    ALTER TABLE influencer_email_templates ADD COLUMN approach TEXT;
+    ALTER TABLE influencer_email_templates ADD COLUMN variant_key TEXT;
+    ALTER TABLE influencer_email_templates ADD COLUMN version INTEGER NOT NULL DEFAULT 1;
+    ALTER TABLE influencer_email_templates ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1;
+    ALTER TABLE influencer_email_templates ADD COLUMN created_from_message_id INTEGER;
+
+    CREATE TABLE IF NOT EXISTS influencer_followup_settings (
+        project_id TEXT PRIMARY KEY REFERENCES projects(project_id),
+        followups_enabled INTEGER NOT NULL DEFAULT 1,
+        first_delay_days INTEGER NOT NULL DEFAULT 4,
+        second_delay_days INTEGER NOT NULL DEFAULT 7,
+        max_followups INTEGER NOT NULL DEFAULT 2,
+        ai_enabled INTEGER NOT NULL DEFAULT 1,
+        auto_analyze_contacts INTEGER NOT NULL DEFAULT 0,
+        auto_analyze_replies INTEGER NOT NULL DEFAULT 0,
+        auto_prepare_followups INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS influencer_devin_missions (
+        mission_id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL REFERENCES projects(project_id),
+        influencer_id INTEGER REFERENCES influencers(id) ON DELETE CASCADE,
+        conversation_id INTEGER REFERENCES influencer_conversations(id) ON DELETE SET NULL,
+        mission_type TEXT NOT NULL,
+        objective TEXT,
+        status TEXT NOT NULL,
+        mode TEXT NOT NULL DEFAULT 'plan',
+        session_id TEXT,
+        model TEXT,
+        thought_level TEXT,
+        input_hash TEXT,
+        input_json TEXT,
+        result_json TEXT,
+        result_valid INTEGER NOT NULL DEFAULT 0,
+        validation_errors TEXT,
+        error TEXT,
+        usage_json TEXT,
+        created_at TEXT NOT NULL,
+        started_at TEXT,
+        ended_at TEXT,
+        cancel_requested INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS idx_influencer_devin_missions ON influencer_devin_missions(project_id, influencer_id, mission_type, created_at);
+
+    CREATE TABLE IF NOT EXISTS influencer_ai_results (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id TEXT NOT NULL REFERENCES projects(project_id),
+        influencer_id INTEGER REFERENCES influencers(id) ON DELETE CASCADE,
+        conversation_id INTEGER REFERENCES influencer_conversations(id) ON DELETE SET NULL,
+        mission_id TEXT NOT NULL REFERENCES influencer_devin_missions(mission_id) ON DELETE CASCADE,
+        result_type TEXT NOT NULL,
+        schema_version TEXT NOT NULL DEFAULT '1',
+        structured_json TEXT NOT NULL,
+        summary TEXT,
+        is_current INTEGER NOT NULL DEFAULT 1,
+        superseded_by INTEGER,
+        created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_influencer_ai_results ON influencer_ai_results(project_id, influencer_id, result_type, is_current);
+
+    CREATE TABLE IF NOT EXISTS influencer_actions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id TEXT NOT NULL REFERENCES projects(project_id),
+        influencer_id INTEGER REFERENCES influencers(id) ON DELETE CASCADE,
+        conversation_id INTEGER REFERENCES influencer_conversations(id) ON DELETE CASCADE,
+        action_type TEXT NOT NULL,
+        title TEXT NOT NULL,
+        reason TEXT,
+        payload_json TEXT,
+        status TEXT NOT NULL DEFAULT 'open',
+        due_at TEXT,
+        source TEXT NOT NULL DEFAULT 'system',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        completed_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_influencer_actions ON influencer_actions(project_id, status, due_at);
+
+    CREATE TABLE IF NOT EXISTS influencer_send_audit (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id TEXT NOT NULL REFERENCES projects(project_id),
+        message_id INTEGER,
+        conversation_id INTEGER,
+        action TEXT NOT NULL,
+        actor TEXT NOT NULL DEFAULT 'system',
+        payload_json TEXT,
+        created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_influencer_send_audit ON influencer_send_audit(project_id, message_id, created_at);
+
+    CREATE TABLE IF NOT EXISTS influencer_chat_messages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id TEXT NOT NULL REFERENCES projects(project_id),
+        influencer_id INTEGER REFERENCES influencers(id) ON DELETE CASCADE,
+        conversation_id INTEGER REFERENCES influencer_conversations(id) ON DELETE SET NULL,
+        mission_id TEXT REFERENCES influencer_devin_missions(mission_id) ON DELETE SET NULL,
+        role TEXT NOT NULL,
+        content TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_influencer_chat ON influencer_chat_messages(project_id, influencer_id, created_at);
+
+    CREATE TABLE IF NOT EXISTS influencer_email_template_versions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        template_id INTEGER REFERENCES influencer_email_templates(id) ON DELETE CASCADE,
+        project_id TEXT NOT NULL REFERENCES projects(project_id),
+        name TEXT NOT NULL,
+        language TEXT NOT NULL,
+        subject TEXT NOT NULL,
+        body TEXT NOT NULL,
+        version INTEGER NOT NULL,
+        source_mission_id TEXT,
+        created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS influencer_commercial_offers (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id TEXT NOT NULL REFERENCES projects(project_id),
+        influencer_id INTEGER REFERENCES influencers(id) ON DELETE CASCADE,
+        conversation_id INTEGER REFERENCES influencer_conversations(id) ON DELETE SET NULL,
+        offer_type TEXT NOT NULL,
+        amount REAL,
+        currency TEXT,
+        terms_json TEXT,
+        status TEXT NOT NULL DEFAULT 'mentioned',
+        proposed_by TEXT,
+        source_excerpt TEXT,
+        created_at TEXT NOT NULL,
+        validated_at TEXT,
+        validated_by TEXT
+    );
+    """,
+    15: """
+    -- Distinction explicite des templates réutilisables : portée, angle commercial
+    -- et angle commercial dans l'historique de versions. Les valeurs restent informatives ;
+    -- l'enregistrement final est toujours manuel.
+    ALTER TABLE influencer_email_template_versions ADD COLUMN category TEXT NOT NULL DEFAULT 'brand';
+    ALTER TABLE influencer_email_template_versions ADD COLUMN approach TEXT;
     """,
 
 }
