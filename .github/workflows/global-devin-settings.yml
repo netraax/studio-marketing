@@ -6,6 +6,7 @@ on:
       - 'dashboard/**'
       - 'engine/**'
       - 'tests/**'
+      - 'scripts/test_global_devin_browser.py'
       - '.github/workflows/global-devin-settings.yml'
   workflow_dispatch:
 permissions:
