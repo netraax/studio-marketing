@@ -91,10 +91,10 @@ def save(conn,values):
         raise ValueError("Préférences IA invalides")
     current=state(conn)
     model,effort=values["model"],values["thought_level"]
-    if model is not None and model not in {x["value"] for x in current["models"]}:
+    if model is not None and (not ident(model) or model not in {x["value"] for x in current["models"]}):
         raise ValueError("Modèle absent du catalogue ACP observé")
     choices=current["catalogs"].get(model or "",{}).get("options",{}).get("thought_level",{}).get("choices",[])
-    if effort is not None and effort not in {x["value"] for x in choices}:
+    if effort is not None and (not ident(effort) or effort not in {x["value"] for x in choices}):
         raise ValueError("Réflexion non observée pour ce modèle : actualiser le catalogue")
     _write(conn,"preferences",values)
     return state(conn)
@@ -145,7 +145,7 @@ def discover(db_path,root,model=None,factory=None):
             options=apply(client,sid,initial,{"model":model,"thought_level":None})
         finally:
             client.close()
-        if client.alive:
+        if client.alive or (factory is None and client.proc.poll() is None):
             raise AcpError("Fermeture de la session de découverte non confirmée")
         with closing(sqlite3.connect(str(db_path),timeout=10)) as db:
             with db:

@@ -16,13 +16,17 @@ reecrit en Python pour le backend FastAPI du Marketing Studio.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import threading
 import time
 from pathlib import Path
 from typing import Callable, Optional
 
-DEVIN_CLI = r"C:\Users\Dils\AppData\Local\Programs\Devin\resources\app\extensions\windsurf\devin\bin\devin.exe"
+DEVIN_CLI = os.environ.get("MARKETING_STUDIO_DEVIN_CLI") or str(
+    Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData" / "Local"))) /
+    "Programs" / "Devin" / "resources" / "app" / "extensions" / "windsurf" / "devin" / "bin" / "devin.exe"
+)
 
 PROTOCOL_VERSION = 1
 

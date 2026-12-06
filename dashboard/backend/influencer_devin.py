@@ -386,6 +386,10 @@ CONTEXTE MÉTIER SANITISÉ (JSON) :
                 cached_config = ai.evidence(conn,"influencer",cached["mission_id"]) if cached else {}
             finally:
                 conn.close()
+            if cached and any(v is not None for v in selected.values()):
+                actual = cached_config.get("confirmed_config") or {}
+                if any(v is not None and actual.get(k) != v for k,v in selected.items()):
+                    cached = None
             if cached:
                 run = InfluencerDevinRun(cached["mission_id"], project_id, mission_type, influencer_id, conversation_id,
                                          objective, context, prompt, cached["model"], cached["thought_level"], resume_session_id)
@@ -458,6 +462,7 @@ CONTEXTE MÉTIER SANITISÉ (JSON) :
             if run.resume_session_id:
                 try:
                     sess = conn.load_session(run.resume_session_id, str(workspace))
+                    sess = {**sess, "sessionId": sess.get("sessionId") or run.resume_session_id}
                     run.log("session_loaded", {"sessionId": run.resume_session_id})
                 except AcpError as exc:
                     run.log("session_load_failed", {"text": str(exc)})
