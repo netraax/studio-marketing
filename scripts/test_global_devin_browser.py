@@ -3,7 +3,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 import json
 import mimetypes
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, expect
 
 DIST=Path("dashboard/frontend/dist").resolve()
 state={"preferences":{"model":None,"thought_level":None},"models":[],"catalogs":{},"cli_found":True}
@@ -80,8 +80,8 @@ with sync_playwright() as p:
     page.get_by_role("button",name="Devin",exact=True).click()
     page.get_by_role("button",name="Lancer et suivre en direct").click()
     page.get_by_role("button",name="Réglages avancés (modèle, permissions, réflexion)").click()
-    page.get_by_label("Modèle Devin").locator("option").first.wait_for()
-    assert "swe-2-1-medium" in page.get_by_label("Modèle Devin").locator("option").first.text_content()
+    expect(page.get_by_label("Modèle Devin")).to_be_enabled()
+    expect(page.get_by_label("Modèle Devin").locator("option").first).to_have_text("Hériter du Studio (swe-2-1-medium)")
     page.get_by_label("Modèle Devin").select_option("swe-2-high")
     page.get_by_label("Réflexion ACP").select_option("medium")
     page.get_by_role("button",name="Lancer la mission réelle").click()
