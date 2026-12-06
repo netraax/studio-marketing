@@ -2359,22 +2359,58 @@ def devin_mission_types():
                             "bypass = deconseille. Aucune publication externe n'est jamais automatisee."}
 
 
+from . import devin_settings as ai_settings
+
 @app.get("/api/devin/capabilities")
 def devin_capabilities():
-    """Capacites verifiees reellement par handshake ACP le 2026-12-01."""
-    import os
-    cli = os.path.expandvars(r"%LOCALAPPDATA%\Programs\Devin\resources\app\extensions\windsurf\devin\bin\devin.exe")
-    return {
-        "cli_found": os.path.exists(cli),
-        "cli_path_detected": cli if os.path.exists(cli) else None,
-        "protocol_version": 1,
-        "tested": True,
-        "evidence": "handshake reel 2026-12-01: initialize+session/new+prompt+streaming+usage verifies",
-        "models": ["adaptive", "swe-2-1-medium", "swe-2-high", "swe-2-flash-medium",
-                   "claude-fable-5-2-medium", "claude-opus-5-5-medium",
-                   "gpt-6-2-astra-medium", "gpt-6-astra-medium"],
-        "thought_levels": ["medium", "high", "max"],
-    }
+    # Passive, observed catalogue only; no ACP process on page load.
+    conn=db()
+    try:
+        s=ai_settings.state(conn)
+    finally:
+        conn.close()
+    model=s["preferences"]["model"]
+    options=s["catalogs"].get(model or "",{}).get("options",{})
+    return {**s,"models":[x["value"] for x in s["models"]],
+            "model_choices":s["models"],"thought_levels":[x["value"] for x in options.get("thought_level",{}).get("choices",[])],
+            "protocol_version":1,"tested":bool(s["catalogs"])}
+
+class DevinPreferencesInput(BaseModel):
+    model: str | None = None
+    thought_level: str | None = None
+
+class DevinDiscoveryInput(BaseModel):
+    model: str | None = None
+
+@app.get("/api/devin/settings")
+def devin_global_settings():
+    conn=db()
+    try:
+        return ai_settings.state(conn)
+    finally:
+        conn.close()
+
+@app.put("/api/devin/settings")
+def save_devin_global_settings(inp: DevinPreferencesInput):
+    conn=db()
+    try:
+        with conn:
+            conn.execute("BEGIN IMMEDIATE")
+            return ai_settings.save(conn,inp.model_dump())
+    except ValueError as exc:
+        raise HTTPException(400,str(exc)) from exc
+    finally:
+        conn.close()
+
+@app.post("/api/devin/settings/discover")
+def discover_devin_settings(inp: DevinDiscoveryInput):
+    from .acp import AcpError
+    try:
+        return ai_settings.discover(DB_PATH,ROOT,inp.model)
+    except (ValueError,AcpError,OSError) as exc:
+        # Don't return raw CLI errors or local environment details.
+        message=str(exc) if isinstance(exc,ValueError) else "Découverte ACP impossible : vérifier Devin et le modèle choisi"
+        raise HTTPException(409,message) from exc
 
 
 class StartMissionInput(BaseModel):
@@ -2456,6 +2492,8 @@ def list_devin_runs(project_id: str):
         FROM devin_runs WHERE project_id=? ORDER BY started_at DESC LIMIT 50
     """, (project_id,))
     impls = rows(conn, "SELECT id, run_id, branch FROM implementations WHERE project_id=?", (project_id,))
+    for r in data:
+        r.update(ai_settings.evidence(conn,"marketing",r["run_id"]))
     conn.close()
     impl_by_run = {i["run_id"]: i for i in impls}
     for r in data:
@@ -2484,11 +2522,13 @@ def get_devin_mission(run_id: str, project_id: str, events_since: int = 0):
     conn = db()
     conn.row_factory = sqlite3.Row
     row = conn.execute("SELECT * FROM devin_runs WHERE run_id=? AND project_id=?", (run_id, project_id)).fetchone()
+    config = ai_settings.evidence(conn,"marketing",run_id) if row else {}
     conn.close()
     if not row:
         raise HTTPException(404, "mission inconnue")
     import json as jsonlib
     d = dict(row)
+    d.update(config)
     d["events"] = jsonlib.loads(d.pop("events_json") or "[]")
     d["usage"] = jsonlib.loads(d.pop("usage_json") or "{}")
     d["pending_permission"] = None

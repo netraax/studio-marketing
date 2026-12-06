@@ -1,3 +1,4 @@
+import { DevinConfigSummary } from '../components/DevinSettings'
 import { useState, useEffect } from 'react'
 import { get, post } from '../api'
 import { navTo } from '../App'
@@ -21,6 +22,7 @@ function DevinRunCard({ run, onOpen }) {
     <tr className="run-row" onClick={() => onOpen(run)}>
       <td>
         <strong>{run.label}</strong>
+        <div className="small dim">{run.confirmed_config?.model || "Modèle non confirmé"}{run.confirmed_config?.thought_level ? " · "+run.confirmed_config.thought_level : ""}</div>
         <div className="small dim">{run.implementation ? 'Travail associé disponible' : ''}</div>
       </td>
       <td>{run.started_at?.slice(0, 16).replace('T', ' ')}</td>
@@ -90,6 +92,7 @@ export default function Missions({ project }) {
             <p className="small dim mono">{runDetail.run_id} · session {runDetail.session_id || '—'}</p>
             <p className="small dim">Tokens : {runDetail.usage?.totalTokens ?? runDetail.usage?.total_tokens ?? '—'}</p>
           </details>
+          <DevinConfigSummary run={runDetail} />
           {runDetail.error && <p className="warn-text small">erreur : {runDetail.error}</p>}
           {runDetail.status === "interrupted" && <p className="warn-text">Mission interrompue par un redémarrage. Le journal montre les dernières traces enregistrées, pas une garantie de réussite. Pour une mise en œuvre liée, ouvrez Validations et cliquez sur Reprendre la mission.</p>}
           <h4 className="drawer-sub">journal des événements</h4>

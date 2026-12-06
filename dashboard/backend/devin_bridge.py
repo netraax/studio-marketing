@@ -20,6 +20,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .acp import AcpConnection, AcpError
+from . import devin_settings as ai
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 DB_PATH = Path(os.environ["MARKETING_STUDIO_DB"]) if os.environ.get("MARKETING_STUDIO_DB") else ROOT / "storage" / "marketing-studio.db"
@@ -102,6 +103,8 @@ class DevinMissionRun:
         self.mode = mode
         self.model = model
         self.thought = thought
+        self.requested_config = {"model": model, "thought_level": thought}
+        self.confirmed_config = None
         self.session_id: str | None = None
         self.status = "starting"  # starting | running | awaiting_permission | completed | failed | cancelled
         self.started_at = now_iso()
@@ -126,6 +129,7 @@ class DevinMissionRun:
             "status": self.status, "mode": self.mode, "session_id": self.session_id,
             "started_at": self.started_at, "ended_at": self.ended_at,
             "error": self.error, "usage": self.usage,
+            "requested_config": self.requested_config, "confirmed_config": self.confirmed_config,
             "events": self.events[events_since:], "event_count": len(self.events),
             "pending_permission": self.pending_permission,
         }
@@ -156,6 +160,7 @@ class MissionManager:
                 (run.run_id, run.project_id, run.mission_type, run.status, run.mode, run.session_id,
                  run.started_at, run.ended_at, json.dumps(run.usage), run.error,
                  json.dumps(run.events[-200:], ensure_ascii=False)))
+            ai.record(conn,"marketing",run.run_id,run.requested_config,run.confirmed_config)
             conn.commit()
             conn.close()
         except Exception:
@@ -178,6 +183,8 @@ class MissionManager:
                 params = (project_id,)
             q += " ORDER BY started_at DESC LIMIT 50"
             rows = [dict(r) for r in conn.execute(q, params).fetchall()]
+            for row in rows:
+                row.update(ai.evidence(conn,"marketing",row["run_id"]))
         finally:
             conn.close()
         return rows
@@ -191,6 +198,8 @@ class MissionManager:
         conn.row_factory = sqlite3.Row
         try:
             ctx = resolve_project(conn, project_id)
+            selected = ai.resolve(conn,model,thought)
+            model,thought = selected["model"],selected["thought_level"]
         finally:
             conn.close()
         cfg = ctx.raw_config
@@ -289,18 +298,9 @@ class MissionManager:
                 run.log("config", {"mode": run.mode})
             except AcpError as exc:
                 run.log("warning", {"text": f"mode {run.mode} refuse: {exc}"})
-            if run.model:
-                try:
-                    conn.set_config_option(run.session_id, "model", run.model)
-                    run.log("config", {"model": run.model})
-                except AcpError as exc:
-                    run.log("warning", {"text": f"modele refuse: {exc}"})
-            if run.thought:
-                try:
-                    conn.set_config_option(run.session_id, "thought_level", run.thought)
-                    run.log("config", {"thought_level": run.thought})
-                except AcpError as exc:
-                    run.log("warning", {"text": f"thought_level refuse: {exc}"})
+            options = ai.apply(conn,run.session_id,sess.get("configOptions"),run.requested_config)
+            run.confirmed_config = ai.confirmed(options)
+            run.log("model_config", {"requested":run.requested_config,"confirmed":run.confirmed_config})
 
             run.status = "running"
             run.log("prompt", {"text": run.prompt_text[:500]})

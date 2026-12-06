@@ -1,3 +1,4 @@
+import { DevinGlobalSettings } from '../components/DevinSettings'
 import { useState, useEffect } from 'react'
 import { get, post, put } from '../api'
 
@@ -62,6 +63,7 @@ export default function Settings({ project }) {
       </p>
       {msg && <p className="flash">{msg}</p>}
 
+      <DevinGlobalSettings />
       <div className="set-grid">
         <div className="set-card">
           <h3>Identité</h3>

@@ -347,6 +347,8 @@ def register_influencer_crm_routes(app):
             run = influencer_devin_manager.start(project_id, inp.mission_type, context, inp.influencer_id,
                                                  inp.conversation_id, inp.objective or inp.instructions,
                                                  inp.model, inp.thought, resume_session_id=resume, force=inp.force)
+        except ValueError as exc:
+            raise HTTPException(400,str(exc))
         except RuntimeError as exc:
             raise HTTPException(429, str(exc))
         return run.to_dict()
@@ -357,6 +359,8 @@ def register_influencer_crm_routes(app):
             m = row(conn, "SELECT * FROM influencer_devin_missions WHERE mission_id=? AND project_id=?", (mission_id, project_id))
             if not m:
                 return None
+            from .devin_settings import evidence
+            m.update(evidence(conn,"influencer",mission_id))
             for key in ("input_json", "result_json", "usage_json", "validation_errors"):
                 try:
                     m[key.replace("_json", "") if key.endswith("_json") else key] = json.loads(m.pop(key) or ("[]" if key == "validation_errors" else "{}"))

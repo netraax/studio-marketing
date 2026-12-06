@@ -18,6 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .acp import AcpConnection, AcpError
+from . import devin_settings as ai
 from engine.influencer_contracts import SCHEMA_VERSION, validate_structured_result
 from engine.influencer_crm import upsert_action
 
@@ -186,6 +187,8 @@ class InfluencerDevinRun:
         self.prompt_text = prompt_text
         self.model = model
         self.thought = thought
+        self.requested_config = {"model": model, "thought_level": thought}
+        self.confirmed_config = None
         self.resume_session_id = resume_session_id
         self.session_id: str | None = None
         self.status = "starting"
@@ -217,6 +220,7 @@ class InfluencerDevinRun:
             "session_id": self.session_id, "created_at": self.created_at,
             "started_at": self.started_at, "ended_at": self.ended_at,
             "error": self.error, "usage": self.usage,
+            "requested_config": self.requested_config, "confirmed_config": self.confirmed_config,
             "events": self.events[events_since:], "event_count": len(self.events),
             "streamed_text": "".join(self.message_parts)[-8000:],
         }
@@ -250,6 +254,7 @@ class InfluencerDevinManager:
                     1 if run.cancel_requested else 0,
                 ),
             )
+            ai.record(conn,"influencer",run.mission_id,run.requested_config,run.confirmed_config)
             conn.commit()
         finally:
             conn.close()
@@ -359,6 +364,12 @@ CONTEXTE MÉTIER SANITISÉ (JSON) :
             active = sum(1 for item in self.runs.values() if item.project_id == project_id and item.status in ("starting", "running"))
         if active >= MAX_CONCURRENT_PER_PROJECT:
             raise RuntimeError(f"limite de {MAX_CONCURRENT_PER_PROJECT} missions Devin simultanées atteinte pour cette marque")
+        pref_conn = sqlite3.connect(str(DB_PATH))
+        try:
+            selected = ai.resolve(pref_conn,model,thought)
+        finally:
+            pref_conn.close()
+        model,thought = selected["model"],selected["thought_level"]
         requested_hash = input_hash(context, mission_type, objective)
         prompt = self.build_prompt(mission_type, objective, context)
         if not force:
@@ -368,14 +379,17 @@ CONTEXTE MÉTIER SANITISÉ (JSON) :
                     """SELECT * FROM influencer_devin_missions
                     WHERE project_id=? AND mission_type=? AND COALESCE(influencer_id,0)=COALESCE(?,0)
                       AND COALESCE(conversation_id,0)=COALESCE(?,0) AND input_hash=? AND status='completed' AND result_valid=1
+                      AND model IS ? AND thought_level IS ?
                     ORDER BY ended_at DESC,created_at DESC LIMIT 1""",
-                    (project_id, mission_type, influencer_id or 0, conversation_id or 0, requested_hash),
+                    (project_id, mission_type, influencer_id or 0, conversation_id or 0, requested_hash, model, thought),
                 ).fetchone()
+                cached_config = ai.evidence(conn,"influencer",cached["mission_id"]) if cached else {}
             finally:
                 conn.close()
             if cached:
                 run = InfluencerDevinRun(cached["mission_id"], project_id, mission_type, influencer_id, conversation_id,
-                                         objective, context, prompt, model or cached["model"], thought or cached["thought_level"], resume_session_id)
+                                         objective, context, prompt, cached["model"], cached["thought_level"], resume_session_id)
+                run.confirmed_config = cached_config.get("confirmed_config")
                 run.status = "completed"
                 run.session_id = cached["session_id"]
                 run.created_at = cached["created_at"]
@@ -455,17 +469,10 @@ CONTEXTE MÉTIER SANITISÉ (JSON) :
             try:
                 conn.set_mode(run.session_id, "plan")
             except AcpError as exc:
-                run.log("warning", {"text": f"mode plan refusé: {exc}"})
-            if run.model:
-                try:
-                    conn.set_config_option(run.session_id, "model", run.model)
-                except AcpError as exc:
-                    run.log("warning", {"text": f"modèle refusé: {exc}"})
-            if run.thought:
-                try:
-                    conn.set_config_option(run.session_id, "thought_level", run.thought)
-                except AcpError as exc:
-                    run.log("warning", {"text": f"niveau de réflexion refusé: {exc}"})
+                raise AcpError("Mode plan requis pour le CRM : refus ACP") from exc
+            options = ai.apply(conn,run.session_id,sess.get("configOptions"),run.requested_config)
+            run.confirmed_config = ai.confirmed(options)
+            run.log("model_config", {"requested":run.requested_config,"confirmed":run.confirmed_config})
             run.status = "running"
             run.log("prompt", {"text": run.prompt_text[:500]})
             self._persist(run)

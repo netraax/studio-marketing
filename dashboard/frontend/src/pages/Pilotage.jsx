@@ -1,3 +1,4 @@
+import { DevinOverride, DevinConfigSummary } from '../components/DevinSettings'
 import { useState, useEffect, useRef } from 'react'
 import { get, post } from '../api'
 
@@ -74,6 +75,7 @@ function MissionLive({ project, runId, onClose }) {
         <button className="link" onClick={onClose}>fermer</button>
       </div>
 
+      <DevinConfigSummary run={data} />
       {data.usage?.totalTokens != null &&
         <p className="note">usage réel : {data.usage.totalTokens} tokens
           ({data.usage.inputTokens} entrée / {data.usage.outputTokens} sortie)</p>}
@@ -194,6 +196,7 @@ export default function Pilotage({ project, focus }) {
       {!liveRun && caps.cli_found && (
         <div className="launch-panel">
           <h3>{guided ? "Analyse proposée par votre plan de travail" : "Nouvelle mission"} — {project}</h3>
+          <p className="small dim">Configuration IA globale : {caps.preferences?.model || "défaut CLI"} · {caps.preferences?.thought_level || "défaut du modèle"}. Modifiable dans Paramètres.</p>
           {guided && <p className="note">Le type d’analyse est présélectionné par le guide. Vérifiez-le puis lancez Devin ; aucune publication automatique.</p>}
           <div className="form-grid">
             <label>Type de mission
@@ -210,18 +213,7 @@ export default function Pilotage({ project, focus }) {
                 {types.modes.filter(m => m !== 'bypass').map(m => <option key={m} value={m}>{m}</option>)}
               </select>
             </label>
-            <label>Modèle
-              <select value={form.model} onChange={e => setForm({ ...form, model: e.target.value })}>
-                <option value="">défaut CLI</option>
-                {caps.models.map(m => <option key={m} value={m}>{m}</option>)}
-              </select>
-            </label>
-            <label>Niveau de réflexion
-              <select value={form.thought_level} onChange={e => setForm({ ...form, thought_level: e.target.value })}>
-                <option value="">défaut CLI</option>
-                {caps.thought_levels.map(t => <option key={t} value={t}>{t}</option>)}
-              </select>
-            </label>
+            <DevinOverride model={form.model} thought={form.thought_level} onChange={(model,thought_level)=>setForm(f=>({...f,model,thought_level}))} />
           </div>}
           {form.mission_type === 'custom' &&
             <textarea rows={4} placeholder="prompt libre — doit utiliser les skills/moteur du projet"

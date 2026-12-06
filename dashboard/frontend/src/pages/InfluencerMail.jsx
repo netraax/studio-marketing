@@ -1,3 +1,4 @@
+import { DevinOverride, DevinConfigSummary } from '../components/DevinSettings'
 import { useEffect, useMemo, useState } from 'react'
 import { get, post, put } from '../api'
 import { navTo } from '../App'
@@ -225,7 +226,8 @@ function DevinPanel({dossier,tab,setTab,mission,setMission,startMission,instruct
   {mission&&<div className={`mission-strip ${mission.status}`}><strong>{mission.label||mission.mission_type}</strong><span>{mission.status}</span>{mission.error&&<small>{mission.error}</small>}{active&&<div className="progress compact-progress"><i style={{width:'55%'}}/></div>}{mission.result_valid===0&&mission.status==='completed'&&<small className="warning-text">résultat reçu mais rejeté par validation backend</small>}{mission.status==='completed'&&mission.result_valid!==0&&mission.result&&<MissionResultSummary result={mission.result}/>}</div>}
   <nav>{[['analysis','Analyse'],['drafts','Messages'],['reply','Réponse'],['actions','Actions'],['chat','Discussion'],['history','Historique']].map(([k,l])=><button key={k} className={tab===k?'active':''} onClick={()=>setTab(k)}>{l}</button>)}</nav>
   <div className="devin-scroll">
-   <div className="devin-config"><label>modèle<select value={model} onChange={e=>setModel(e.target.value)}><option value="">par défaut</option>{(caps?.models||[]).map(m=><option key={m} value={m}>{m}</option>)}</select></label><label>réflexion<select value={thought} onChange={e=>setThought(e.target.value)}><option value="">par défaut</option>{(caps?.thought_levels||[]).map(t=><option key={t} value={t}>{t}</option>)}</select></label></div>
+   <details><summary>Configuration IA de cette mission</summary><DevinOverride model={model} thought={thought} onChange={(m,t)=>{setModel(m);setThought(t)}} /></details>
+   {mission&&<DevinConfigSummary run={mission}/>} 
    <label className="instructions-box">Instructions personnalisées<textarea value={instructions} onChange={e=>setInstructions(e.target.value)} placeholder="ex. plus court, vouvoiement, ne pas proposer de rémunération, rédiger en anglais…"/></label>
    {tab==='analysis'&&<AnalysisView analysis={analysis} startMission={startMission}/>}
    {tab==='drafts'&&<DraftsView drafts={drafts} applyAiDraft={applyAiDraft} saveAiTemplate={saveAiTemplate} startMission={startMission}/>}

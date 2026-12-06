@@ -1,3 +1,4 @@
+import { DevinOverride } from '../components/DevinSettings'
 import { useState, useEffect, useCallback } from 'react'
 import { get, post } from '../api'
 
@@ -331,18 +332,7 @@ function CorrectionModal({ impl, caps, onClose, onLaunched }) {
         <textarea rows={3} value={extra} onChange={e => setExtra(e.target.value)}
           placeholder="Ex : utilise la constante de prix existante plutôt qu'une valeur en dur…" />
         <div className="modal-row">
-          {caps?.models?.length > 0 && (
-            <select value={model} onChange={e => setModel(e.target.value)}>
-              <option value="">modèle par défaut</option>
-              {caps.models.map(m => <option key={m} value={m}>{m}</option>)}
-            </select>
-          )}
-          {caps?.thought_levels?.length > 0 && (
-            <select value={thought} onChange={e => setThought(e.target.value)}>
-              <option value="">réflexion par défaut</option>
-              {caps.thought_levels.map(t => <option key={t} value={t}>{t}</option>)}
-            </select>
-          )}
+          <DevinOverride model={model} thought={thought} onChange={(m,t)=>{setModel(m);setThought(t)}} />
         </div>
         {err && <p className="flash error-flash">{err}</p>}
         <div className="actions">
@@ -613,20 +603,10 @@ const filteredAll = filter === 'tous' ? active : active.filter(r => (r.lifecycle
         </div>
       )}
 
-      {caps?.models?.length > 0 && (
-        <div className="impl-cfg">
-          <span className="small dim" title="les missions simples (correction ciblée, meta, titre) consomment moins avec un modèle rapide ; les tâches d'architecture ou multi-fichiers gardent le modèle par défaut">moteur des mises en œuvre :</span>
-          <select value={implCfg.model} onChange={e => setImplCfg({ ...implCfg, model: e.target.value })}>
-            <option value="">modèle par défaut (recommandé)</option>
-            {caps.models.map(m => <option key={m} value={m}>{m}</option>)}
-          </select>
-          <select value={implCfg.thought} onChange={e => setImplCfg({ ...implCfg, thought: e.target.value })}>
-            <option value="">réflexion par défaut</option>
-            {(caps.thought_levels || []).map(t => <option key={t} value={t}>{t}</option>)}
-          </select>
-          <span className="small dim">économie : modèle rapide + réflexion faible pour les corrections simples uniquement</span>
-        </div>
-      )}
+      <details className="impl-cfg">
+        <summary>Configuration IA des mises en œuvre (optionnelle)</summary>
+        <DevinOverride model={implCfg.model} thought={implCfg.thought} onChange={(model,thought)=>setImplCfg({model,thought})} />
+      </details>
       <div className="table-tools">
         <div className="filters">
           {[['tous', 'toutes'], ['en_attente', 'en attente'], ['approuvee', 'approuvées'],
