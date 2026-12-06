@@ -41,3 +41,16 @@ jobs:
           node-version: '24'
       - run: npm ci
       - run: npm run build
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install playwright
+      - run: python -m playwright install --with-deps chromium
+      - run: python scripts/test_global_devin_browser.py
+        working-directory: .
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: global-devin-settings-fixture
+          path: global-devin-settings-fixture.png
+          if-no-files-found: warn
